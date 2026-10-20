@@ -25,6 +25,7 @@ import { clashScore } from "./clash-geometry.js";
 import { bioemu2Steering } from "../../webgpu/bioemu2/steering.js";
 import { BioEmu2Graph } from "../../shared/bioemu2/graph.js";
 import { checkPhysicality } from "../../shared/bioemu2/physicality.js";
+import { energies, stepParameters } from "../../shared/bioemu2/potentials.js";
 
 const option = (args, name, fallback) => (args ?? []).find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 
@@ -98,6 +99,33 @@ export async function main(device, args) {
   const physicality = checkPhysicality(topology, new BioEmu2Graph(topology).bonds,
     result.samples.map((x) => Float64Array.from(x.subarray(0, atomKeys.length * 3))), "high_quality", declared);
   scored.forEach((s, i) => { s.physicality = physicality[i]; s.clash = clashScore(s.pdb, conformers); });
+  // a ligand's own bonds against its CCD template (the protein bond scorer reads no ligand), and - the measure of what
+  // steering bought - every default potential's energy on each sample at the schedule's end (t = 0), on the same
+  // tables for a steered and an unsteered arm
+  const ligandBonds = topology.bondIndex.filter(([a, b]) => topology.molType[a] === 3 && topology.molType[b] === 3
+    && topology.residueIdx[a] === topology.residueIdx[b]);
+  const tmpl = features.template_coords;
+  const ideal = ligandBonds.map(([a, b]) => Math.hypot(tmpl[a * 3] - tmpl[b * 3], tmpl[a * 3 + 1] - tmpl[b * 3 + 1], tmpl[a * 3 + 2] - tmpl[b * 3 + 2]));
+  let scoring = options.steering;
+  if (!args.includes("--no-potential-scores")) {
+    scoring ??= await bioemu2Steering("edm_gd", { features, topology }, ccd, { stereoUrl: option(args, "stereo", undefined) });
+  }
+  const atT0 = stepParameters(0, scoring?.specs);
+  scored.forEach((s, i) => {
+    const x = result.samples[i];
+    if (ligandBonds.length) {
+      let sq = 0;
+      ligandBonds.forEach(([a, b], k) => {
+        const d = Math.hypot(x[a * 3] - x[b * 3], x[a * 3 + 1] - x[b * 3 + 1], x[a * 3 + 2] - x[b * 3 + 2]);
+        sq += (d - ideal[k]) ** 2;
+      });
+      s.ligandBondRms = Math.sqrt(sq / ligandBonds.length);
+    }
+    if (scoring) {
+      const e = energies(Float64Array.from(x), scoring.tables, atT0, scoring.specs);
+      s.potentials = Object.fromEntries(scoring.specs.map(([kind], k) => [kind.replace("Potential", ""), Number(e[k].toFixed(3))]));
+    }
+  });
   for (const s of scored) {
     assertChainGeometry(s.geometry, { doc: "docs/BIOEMU2.md", allow: args.includes("--allow-broken-geometry") });
   }
@@ -112,6 +140,8 @@ export async function main(device, args) {
       bondRatios: s.bonds.ratios,
       physicality: s.physicality.ok ? "passed" : s.physicality.reason,
       clashscore: s.clash.score,
+      ligandBondRms: s.ligandBondRms === undefined ? null : Number(s.ligandBondRms.toFixed(3)),
+      potentials: s.potentials ?? null,
     })),
     sampler,
     physicalityPassed: scored.filter((s) => s.physicality.ok).length,
