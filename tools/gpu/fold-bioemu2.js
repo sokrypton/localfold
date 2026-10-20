@@ -21,6 +21,10 @@ import { fetchComponents, smilesTemplates } from "../../shared/bioemu2/inputs.js
 import { superpose } from "./superpose.js";
 import { bondGeometry } from "./bond-geometry.js";
 import { assertChainGeometry, chainGeometryOf } from "./chain-geometry.js";
+import { clashScore } from "./clash-geometry.js";
+import { bioemu2Steering } from "../../webgpu/bioemu2/steering.js";
+import { BioEmu2Graph } from "../../shared/bioemu2/graph.js";
+import { checkPhysicality } from "../../shared/bioemu2/physicality.js";
 
 const option = (args, name, fallback) => (args ?? []).find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 
@@ -54,6 +58,14 @@ export async function main(device, args) {
   await read.prefetch();
   const options = { samples: Number(option(args, "samples", "1")), steps: Number(option(args, "steps", "200")),
                     seed: Number(option(args, "seed", "1")), mode };
+  // --sampler=edm_gd|edm_fk steers (webgpu/bioemu2/steering.js); --potentials=<url> a --potentials file;
+  // --stereo=<url> where the bond-geometry YAML is read from (BioEmu2's repository by default)
+  const sampler = option(args, "sampler", "edm");
+  if (sampler !== "edm") {
+    const potentialsUrl = option(args, "potentials", null);
+    const potentials = potentialsUrl ? await (await fetch(potentialsUrl)).text() : null;
+    options.steering = await bioemu2Steering(sampler, { features, topology }, ccd, { potentials, stereoUrl: option(args, "stereo", undefined) });
+  }
   const t1 = performance.now();
   let result = await foldBioemu2(device, read, features, options);
   const foldMs = performance.now() - t1;
@@ -79,6 +91,13 @@ export async function main(device, args) {
     return { geometry, pdb, bonds, fit };
   };
   const scored = result.samples.map(score);
+  // BioEmu2's own physicality report (high_quality) and MolProbity's clashscore, per sample
+  const where = new Map(atomKeys.map((key, at) => [key.join("|"), at]));
+  const declared = (job.bondedAtomPairs ?? []).map(([a, b]) => [where.get(a.join("|")), where.get(b.join("|"))])
+    .filter(([a, b]) => a !== undefined && b !== undefined);
+  const physicality = checkPhysicality(topology, new BioEmu2Graph(topology).bonds,
+    result.samples.map((x) => Float64Array.from(x.subarray(0, atomKeys.length * 3))), "high_quality", declared);
+  scored.forEach((s, i) => { s.physicality = physicality[i]; s.clash = clashScore(s.pdb, conformers); });
   for (const s of scored) {
     assertChainGeometry(s.geometry, { doc: "docs/BIOEMU2.md", allow: args.includes("--allow-broken-geometry") });
   }
@@ -91,7 +110,11 @@ export async function main(device, args) {
       bondRms: Object.fromEntries(["mainchain", "sidechain", "peptide", "nucleic", "ligand"]
         .filter((k) => s.bonds[k].bonds > 0).map((k) => [k, Number(s.bonds[k].rms.toFixed(3))])),
       bondRatios: s.bonds.ratios,
+      physicality: s.physicality.ok ? "passed" : s.physicality.reason,
+      clashscore: s.clash.score,
     })),
+    sampler,
+    physicalityPassed: scored.filter((s) => s.physicality.ok).length,
     geometry: scored[0].geometry,
     // 🔴 A CHECKSUM OF THE FIRST SAMPLE'S ATOMS, the signature tools/gate-folds.mjs records: an arm that moved the
     // structure says so where a geometry summary would not

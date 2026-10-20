@@ -371,6 +371,21 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                 </select>
                 <input type="file" id="bioemu2-x0-file" accept=".pdb" hidden>
               </div>
+              <!-- BioEmu2's steered samplers (webgpu/bioemu2/steering.js): its physicality potentials guide the
+                   denoised estimate (edm_gd) and resample the particles (edm_fk); edm_fkc differentiates them
+                   through the denoiser, which needs a backward pass no backend here has. The samples are the
+                   particles. A potentials file is BioEmu2's own `--potentials` YAML. -->
+              <div class="fetch-option-group" id="bioemu2SamplerGroup" hidden>
+                <span class="fetch-option-title">Sampler</span>
+                <select id="bioemu2-sampler" title="EDM: BioEmu2's plain sampler. edm_gd: steer each denoised estimate with BioEmu2's physicality potentials. edm_fk: the same plus Feynman-Kac resampling across the samples. The bond-geometry tables are fetched from BioEmu2's repository the first time.">
+                  <option value="edm" selected>EDM</option>
+                  <option value="edm_gd">Steered (edm_gd)</option>
+                  <option value="edm_fk">Steered + resampling (edm_fk)</option>
+                  <option value="edm_fkc" disabled title="edm_fkc differentiates the potentials through the denoiser, and no backend here has the denoiser's backward pass yet">edm_fkc (unavailable)</option>
+                </select>
+                <span class="fetch-option-title" id="bioemu2-potentials-label" hidden>Potentials</span>
+                <input type="file" id="bioemu2-potentials" accept=".yaml,.yml" hidden title="A BioEmu2 --potentials YAML; none for the default potentials.">
+              </div>
               <div class="fetch-option-group" id="bioemu2ContactsGroup" hidden>
                 <span class="fetch-option-title">Contacts</span>
                 <input type="text" id="bioemu2-contacts" value="" placeholder='[{"token1":{"asym_id":"A","res_id":5},"token2":{"asym_id":"A","res_id":60},"max_distance":8}]'

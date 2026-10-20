@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import cdp  # noqa: E402
 
-MODELS = ["openbind0", "af3", "boltz2", "protenix2", "intellifold2", "rosettafold3", "opendde",
+MODELS = ["openbind0", "af3", "boltz2", "protenix2", "intellifold2", "rosettafold3", "opendde", "bioemu2",
           "ef2-fast-600m", "monomer", "multimer"]
 LIMIT_MIB = 2048
 SEQUENCE = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE"

@@ -51,6 +51,7 @@ import { foldBioemu2 } from "../webgpu/bioemu2/fold.js";
 import { alphaCarbonSpacings, bioemu2Pdb } from "../shared/bioemu2/structure.js";
 import { BioEmu2Graph } from "../shared/bioemu2/graph.js";
 import { checkPhysicality } from "../shared/bioemu2/physicality.js";
+import { bioemu2Steering } from "../webgpu/bioemu2/steering.js";
 import { chainGeometryOf, chainGeometryVerdict } from "../shared/af3/chain-geometry.js";
 import { ccdUrl, parseCcdComponent } from "../shared/af3/featurise/ccd-component.js";
 import { smilesComponent } from "../shared/chem/component.js";
@@ -949,7 +950,7 @@ const FOLD_CONTROLS = ["model-family", "af2Model", "plm-mode", "msa-mode",
                        "af3-count", "random-seed",
                        // BioEmu2's own: its mode, its sample count, its contacts and its propagation
                        "bioemu2-mode", "bioemu2-samples", "bioemu2-contacts", "bioemu2-lag",
-                       "bioemu2-propagation-steps", "bioemu2-propagate-from"];
+                       "bioemu2-propagation-steps", "bioemu2-propagate-from", "bioemu2-sampler"];
 
 /** What the form says now, in one object the session can carry. */
 function formInputs() {
@@ -2685,6 +2686,14 @@ function syncBioemu2Controls(shown = BIOEMU2_FAMILIES.includes(chosenFamily())) 
   if (node !== null) node.hidden = !(shown && propagating);
   const upload = document.getElementById("bioemu2-x0-file");
   if (upload !== null) upload.hidden = document.getElementById("bioemu2-propagate-from")?.value !== "upload";
+  // the sampler row, but not while propagating (a chain of frames runs unsteered); its file box only when steering
+  const samplerGroup = document.getElementById("bioemu2SamplerGroup");
+  if (samplerGroup !== null) samplerGroup.hidden = !(shown && !propagating);
+  const steered = (document.getElementById("bioemu2-sampler")?.value ?? "edm") !== "edm";
+  for (const id of ["bioemu2-potentials", "bioemu2-potentials-label"]) {
+    const node = document.getElementById(id);
+    if (node !== null) node.hidden = !steered;
+  }
 }
 
 /** The count dial, rebuilt for the sampler - see AF3_COUNTS for why. */
@@ -3989,6 +3998,14 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
     if (!(lagNs > 0)) throw new Error("The propagation lag must be a positive number of nanoseconds");
     propagation = { x0, lagNs, steps: lagSteps };
   }
+  // the steered samplers: their tables and specs (webgpu/bioemu2/steering.js), the bond-geometry YAML fetched once
+  const sampler = propagating ? "edm" : (document.getElementById("bioemu2-sampler")?.value ?? "edm");
+  let steering;
+  if (sampler !== "edm") {
+    status(`${modelName} · steering tables`);
+    const file = document.getElementById("bioemu2-potentials")?.files?.[0];
+    steering = await bioemu2Steering(sampler, featurised, featurised.ccd, { potentials: file ? await file.text() : null });
+  }
   throwIfAborted(signal);
   const loaded = await modelLoad;
   throwIfAborted(signal);
@@ -4028,7 +4045,7 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
   };
   const every = Math.max(1, Math.round(steps / 20));
   const result = await foldBioemu2(device, loaded.read, features, {
-    network, samples, steps, seed: randomSeed(), mode, propagation, passes: recycleCount() + 1,
+    network, samples, steps, seed: randomSeed(), mode, propagation, passes: recycleCount() + 1, steering,
     // the distogram's contact map exists before any structure does, and is shown as the trunk's is
     onContacts: (contact) => {
       if (signal.aborted) return;
@@ -4108,7 +4125,7 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
     tokens: tokenLayoutFrom(features.asym_id, features.residue_index),
     ...foldContext,
     settings: {
-      seed: foldContext.settings?.seed, mode: choice, samples, "diffusion steps": steps,
+      seed: foldContext.settings?.seed, mode: choice, sampler, samples, "diffusion steps": steps,
       "trunk passes": recycleCount() + 1, ...(propagation ? { "lag (ns)": propagation.lagNs, "propagation steps": propagation.steps } : {}),
       ...(contacts === "" ? {} : { contacts }),
       ...(physicality.length === 0 ? {} : { physicality: physicality.map((one) => (one.ok ? "passed" : `rejected: ${one.reason}`)) }),
@@ -4123,7 +4140,7 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
   const residues = chains.reduce((total, chain) => total + chain.length, 0);
   const named = (modifications ?? []).map((one) => `${one.code}${one.position}`);
   status(`${modelName} · ${residues} res` + (named.length === 0 ? "" : ` + ${named.join(", ")}`)
-    + ` · ${choice}` + (propagation ? ` ${propagation.lagNs} ns x ${propagation.steps}` : "")
+    + ` · ${choice}` + (sampler === "edm" ? "" : ` · ${sampler}`) + (propagation ? ` ${propagation.lagNs} ns x ${propagation.steps}` : "")
     + ` · ${samples} sample${samples === 1 ? "" : "s"} · ${steps} steps · ${seconds}s · no confidence head`
     + physicalityLine
     + (verdict.ok ? "" : " · NOT A CHAIN"));
@@ -5785,7 +5802,7 @@ document.getElementById("plm-mode")?.addEventListener("change", () => {
   syncMode();             // (the variant can grey the MSA row or give it back: what hangs off that row follows)
 });
 // BioEmu2's mode decides whether the propagation row shows, and its source whether the file box does
-for (const id of ["bioemu2-mode", "bioemu2-propagate-from"]) {
+for (const id of ["bioemu2-mode", "bioemu2-propagate-from", "bioemu2-sampler"]) {
   document.getElementById(id)?.addEventListener("change", () => syncBioemu2Controls());
 }
 // 🔴 URL FIRST, THEN BOTH SYNCS, IN THE LISTENER'S ORDER. `?model=` moves the

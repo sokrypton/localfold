@@ -21,7 +21,8 @@
  */
 import { Bioemu2Gpu } from "./network.js";
 import { BIOEMU2, BIOEMU2_SAMPLER } from "../../shared/bioemu2/weights.js";
-import { normalFrom } from "../../shared/af3/random.js";
+import { normalFrom, uniformFrom } from "../../shared/af3/random.js";
+import { steeredSample } from "../../shared/bioemu2/sampler.js";
 import { weightedRigidAlign } from "../../cpu/af3/diffusion/rigid-align.js";
 
 /** The sampler's sigmas: `steps` Karras points and a zero. */
@@ -176,7 +177,48 @@ export async function foldBioemu2(device, read, features, options = {}) {
     let done = 0;
     const onStep = (k, steps, denoised) => { done += 1; return progress("diffusion", done, total, denoised); };
     const common = { denoise, setCompanion: dn.setCompanion, mask, N, S: samples, schedule, stepScale, normal, onStep };
-    if (!propagation) {
+    const steering = options.steering ?? null;
+    if (steering) {
+      // 🔴 STEERED (edm_gd / edm_fk): shared/bioemu2/sampler.js's loop - held to af3-any-model's at its float32
+      // floor - with THIS denoiser, every particle in one call as above, and the potentials on the host.
+      // Propagation is refused, as BioEmu2's own propagation refuses resampling across a chain of frames.
+      if (propagation) throw new Error("BioEmu2 propagation runs unsteered here; use the edm sampler to propagate");
+      if (!["edm_gd", "edm_fk"].includes(steering.preset)) {
+        throw new Error(`BioEmu2 sampler ${steering.preset}: edm_gd or edm_fk (edm_fkc needs the denoiser's backward pass)`);
+      }
+      const uniform = uniformFrom((options.seed ?? 1) + 7919);
+      const draws = {
+        x0: () => Array.from({ length: samples }, () => Float64Array.from({ length: N * 3 }, () => normal())),
+        step: () => ({
+          rot: Array.from({ length: samples }, () => randomRotation(normal)),
+          trans: Array.from({ length: samples }, () => [normal(), normal(), normal()]),
+          eps: Array.from({ length: samples }, () => Float64Array.from({ length: N * 3 }, () => normal())),
+        }),
+        uniform: (k, groups) => Array.from({ length: groups }, () => uniform()),
+      };
+      const stacked = new Float32Array(samples * N * 3);
+      let denoiseMs = 0;
+      const steps = schedule.length - 1;
+      let step = 0;
+      const denoiseSteered = async (xs, sigma) => {
+        xs.forEach((x, s) => stacked.set(x, s * N * 3));
+        const d0 = performance.now();
+        const d = await denoise(stacked, sigma);
+        denoiseMs += performance.now() - d0;
+        step += 1;
+        await onStep(step, steps, d);
+        return Array.from({ length: samples }, (_, s) => Float64Array.from(d.subarray(s * N * 3, (s + 1) * N * 3)));
+      };
+      const weights = Float32Array.from(mask);
+      const align = (x, target) => Float64Array.from(weightedRigidAlign(Float32Array.from(x), Float32Array.from(target), weights, N));
+      const s0 = performance.now();
+      const xs = await steeredSample({
+        denoise: denoiseSteered, tables: steering.tables, mask, particles: samples, draws, align, numSteps: steps, stepScale,
+        resamplingInterval: steering.preset === "edm_gd" ? null : 3, specs: steering.specs, trace: options.steeringTrace ?? null });
+      timings.steeringHost = Math.round(performance.now() - s0 - denoiseMs);
+      timings.steeringDenoise = Math.round(denoiseMs);
+      for (const x of xs) frames.push(centre(Float32Array.from(x), mask, N));
+    } else if (!propagation) {
       for (const x of await sampleMany({ ...common, companions: null })) frames.push(centre(x, mask, N));
     } else {
       // each sample its own trajectory, chained: step k+1 starts from step k's endpoint, superposed on its start

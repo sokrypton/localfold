@@ -100,7 +100,8 @@ export async function bioemu2Features(jobJson, { alignment = null, pairedAlignme
     : parseContacts(typeof contacts === "string" ? JSON.parse(contacts) : contacts);
   const ccd = await fetchComponents(job, { signal });
   const templates = await smilesTemplates(job);
-  return { job, ...featuriseBioemu2(job, { ccd, mode, contacts: parsedContacts, smilesTemplates: templates }) };
+  // (the component reader rides along: a steered fold builds its ligand tables from the same components)
+  return { job, ccd, ...featuriseBioemu2(job, { ccd, mode, contacts: parsedContacts, smilesTemplates: templates }) };
 }
 
 /**
