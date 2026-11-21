@@ -21,6 +21,47 @@ const HERE = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(HERE, "../..");
 const { runDesign } = await import(`${ROOT}/webgpu/design/hunter-loop.js`);
 const { designChain } = await import(`${ROOT}/cpu/design/mpnn-bridge.js`);
+const { ALPHABET: PROTEIN_ALPHABET } = await import(`${ROOT}/cpu/design/mpnn/constants.js`);
+const { NA_ALPHABET } = await import(`${ROOT}/cpu/design/mpnn/na.js`);
+
+/** `contactBias` ({task: {cutoff, letters}}): per-POSITION MPNN logits, rebuilt from every structure MPNN reads - each
+ * binder residue whose CB (CA for glycine) is within `cutoff` A of a nucleobase heavy atom gets `letters` added (e.g.
+ * {R: 1, N: 0.7, K: 0.5, Q: 0.5}, the residues natural proteins read bases with). AF3 put non-AF3 DNA binders in the
+ * designed pose but one base step along the helix, or at another site, so the contacts that fix the register are the
+ * lever. Returns the [binder residues x letters] `logitBias` designChain adds, or undefined when the task has none. */
+const SUGAR_PHOSPHATE = new Set(["P", "OP1", "OP2", "OP3", "O5'", "C5'", "C4'", "O4'", "C3'", "O3'", "C2'", "C1'", "O2'"]);
+function contactBiasFor(pdb, task, model) {
+  const spec = config.contactBias?.[task];
+  if (spec === undefined) return undefined;
+  const alphabet = model.isNA ? NA_ALPHABET : PROTEIN_ALPHABET;
+  const binder = new Map(), bases = [];
+  for (const line of pdb.split("\n")) {
+    if (!line.startsWith("ATOM") && !line.startsWith("HETATM")) continue;
+    const name = line.slice(12, 16).trim(), chain = line[21], residue = line.slice(17, 20).trim();
+    const xyz = [Number(line.slice(30, 38)), Number(line.slice(38, 46)), Number(line.slice(46, 54))];
+    if (chain === "A") {
+      const key = line.slice(22, 27);
+      if (!binder.has(key)) binder.set(key, {});
+      if (name === "CA" || name === "CB") binder.get(key)[name] = xyz;
+    } else if (["DA", "DC", "DG", "DT"].includes(residue) && !SUGAR_PHOSPHATE.has(name) && !name.startsWith("H")) bases.push(xyz);
+  }
+  if (bases.length === 0) throw new Error("contactBias: the structure has no nucleobase atoms");
+  const V = alphabet.length, bias = new Float32Array(binder.size * V), cut2 = spec.cutoff ** 2;
+  const columns = Object.entries(spec.letters).map(([letter, value]) => {
+    const index = alphabet.indexOf(letter);
+    if (index < 0) throw new Error(`contactBias names ${letter}, which this designer's alphabet does not have`);
+    return [index, value];
+  });
+  let i = 0;
+  for (const atoms of binder.values()) {
+    const at = atoms.CB ?? atoms.CA;
+    if (at !== undefined && bases.some((b) => (b[0] - at[0]) ** 2 + (b[1] - at[1]) ** 2 + (b[2] - at[2]) ** 2 < cut2)) {
+      for (const [index, value] of columns) bias[i * V + index] += value;
+    }
+    i += 1;
+  }
+  return bias;
+}
 const { Weights } = await import(`${ROOT}/cpu/design/mpnn/weights.js`);
 const { Model } = await import(`${ROOT}/cpu/design/mpnn/model.js`);
 const { enableAcceleration } = await import(`${ROOT}/cpu/design/mpnn/accel.js`);
@@ -93,7 +134,9 @@ async function foldEf2(t, binder, { seed }) {
     return { ligand: c.ccd !== undefined ? { id, ccdCodes: [c.ccd] } : { id, smiles: c.smiles } };
   })];
   fs.writeFileSync(job, JSON.stringify({ dialect: "alphafold3", version: 2, name: "j", modelSeeds: [seed], sequences }));
-  await run(`${ROOT}/cuda/ef2/fold`, [file, `--job=${job}`, "--", `--seed=${seed}`], { maxBuffer: 1 << 26 });
+  // `ef2Model`: which ESMFold2 designs - unset, cuda/ef2/fold's default (the fast 600M tier); "ef2" for the released
+  // ESMFold2 itself (ESM-C 6B and its MSA encoder), the strictest judge of DNA binding measured here
+  await run(`${ROOT}/cuda/ef2/fold`, [file, `--job=${job}`, ...(config.ef2Model === undefined ? [] : [`--model=${config.ef2Model}`]), "--", `--seed=${seed}`], { maxBuffer: 1 << 26 });
   const pdb = fs.readFileSync(file, "utf8");
   const s = JSON.parse(fs.readFileSync(file.replace(".pdb", "_summary_confidences.json"), "utf8"));
   for (const f of fs.readdirSync(work)) if (f.startsWith(path.basename(file, ".pdb"))) fs.rmSync(path.join(work, f));
@@ -105,6 +148,37 @@ async function foldEf2(t, binder, { seed }) {
   const chainPairIptm = {};
   for (let i = 0; i < k; i += 1) for (let j = i + 1; j < k; j += 1) chainPairIptm[`${i + 1}|${j + 1}`] = Math.max(s.chain_pair_iptm[i][j], s.chain_pair_iptm[j][i]);
   return { pdb, binderPtm: s.chain_ptm[0], ipae, iptm, confidence: { iptm: s.iptm, ptm: s.ptm, meanPlddt: s.mean_plddt, chainPairIptm } };
+}
+
+/** `mixMpnn` ({task: {checkpoint, weight}}): a SECOND sequence designer's preferences mixed into MPNN's sampling - the
+ * second model (e.g. NA-MPNN beside LigandMPNN on a DNA binder) designs the same structure, its per-position logits are
+ * turned into log-probabilities over the twenty amino acids, reordered into the first model's alphabet, and added at
+ * `weight` as `logitBias`: a product of the two models' distributions (weight 1 trusts both equally, 0 is the first
+ * alone). The second model's logits are those along its own sample, conditioned on the same backbone and partners, so
+ * this is a one-pass approximation of a joint decode, not one. Returns undefined when the task has none. */
+const mixers = {};
+function mixBiasFor(pdb, task, model, context) {
+  const spec = config.mixMpnn?.[task];
+  if (spec === undefined) return undefined;
+  const second = (mixers[task] ??= new Model(Weights.fromArrayBuffer(bytes(`${ROOT}/web/public/mpnn/${spec.checkpoint}`))));
+  const r = designChain(second, { pdb, chain: "A", temperature: context.temperature, omit: context.omit, random: context.random,
+    kind: "protein", hold: context.hold });
+  const from = second.isNA ? NA_ALPHABET : PROTEIN_ALPHABET, to = model.isNA ? NA_ALPHABET : PROTEIN_ALPHABET;
+  const amino = "ACDEFGHIKLMNPQRSTVWY", n = r.logits.length / from.length, V = to.length, bias = new Float32Array(n * V);
+  for (let i = 0; i < n; i += 1) {
+    const row = [...amino].map((a) => r.logits[i * from.length + from.indexOf(a)]);
+    const max = Math.max(...row), logZ = max + Math.log(row.reduce((acc, x) => acc + Math.exp(x - max), 0));
+    [...amino].forEach((a, k) => { bias[i * V + to.indexOf(a)] = spec.weight * (row[k] - logZ); });
+  }
+  return bias;
+}
+/** The per-position logit biases a design call carries (`contactBias`, `mixMpnn`), summed; undefined when none apply. */
+function positionBiasFor(pdb, task, model, context) {
+  const parts = [contactBiasFor(pdb, task, model), mixBiasFor(pdb, task, model, context)].filter((b) => b !== undefined);
+  if (parts.length === 0) return undefined;
+  const sum = new Float32Array(parts[0].length);
+  for (const b of parts) { if (b.length !== sum.length) throw new Error("position biases of different shapes"); for (let i = 0; i < b.length; i += 1) sum[i] += b[i]; }
+  return sum;
 }
 
 /** Atoms by chain:residue:name: the binder's backbone, and every atom of the other chains. */
@@ -362,11 +436,18 @@ async function attempt(name, index) {
     // model alone. `check.passIpae` tightens the iPAE a checker must reach (a checker whose PAE runs lower than AF3's)
     const models = cfg.checkModel === undefined ? [undefined] : [].concat(cfg.checkModel);
     let k = 0;
+    // every checker's own verdict, kept as it is computed - the check SHORT-CIRCUITS, so a model after the first
+    // failure is absent rather than passing, and only a candidate that cleared them all carries the whole list.
+    // Recorded for the question the aggregate cannot answer: where two checkers AGREE, does the judge agree too?
+    const perModel = [];
     for (const [m, model] of models.entries()) {
       for (let j = 0; j < (cfg.check?.seeds ?? 1); j += 1, k += 1) {
         result = await assess(entry.sequence, entry.pdb, s0 + 104729 * j + 7919 * m, entry.positions, model);
         if (result.ipae > (cfg.check?.passIpae ?? Infinity)) result.pass = false;
         result.seedsPassed = k + (result.pass ? 1 : 0);
+        perModel.push({ model: model ?? null, seed: j, ipae: result.ipae, iptm: result.iptm,
+          motifRmsd: result.motifRmsd, clashes: result.clashes, pass: result.pass });
+        result.perModel = perModel;
         if (!result.pass) return result;
       }
     }
@@ -493,6 +574,8 @@ async function attempt(name, index) {
         ...(cfg.excludeP === undefined ? {} : { excludeP: cfg.excludeP }),
         // `omit`: letters MPNN may never write, per task (a DNA binder without D/E is basic) - the loop's own default is "C"
         ...(cfg.omit?.[t.task] === undefined ? {} : { omit: cfg.omit[t.task] }),
+        // `earlyOmit`: {task: {letters, until}} - letters withheld for the first `until` design cycles only
+        ...(cfg.earlyOmit?.[t.task] === undefined ? {} : { earlyOmit: cfg.earlyOmit[t.task] }),
         veto: ({ pdb }) => contactProblem(pdb, { chain: "A" }),
         fold: async (sequence, context) => {
           const t0 = Date.now();
@@ -562,7 +645,8 @@ async function attempt(name, index) {
           ...(statesOf.has(pdb) ? { states: statesOf.get(pdb).map((other) => ({ pdb: other })) } : {}),
           omit: context.omit, alanineBias: context.alanineBias, random: context.random, hold: context.hold, kind: context.kind,
           // `residueBias`: per task, MPNN logits added per letter (a DNA binder pushed toward K/R)
-          ...(cfg.residueBias?.[t.task] === undefined ? {} : { residueBias: cfg.residueBias[t.task] }) }),
+          ...(cfg.residueBias?.[t.task] === undefined ? {} : { residueBias: cfg.residueBias[t.task] }),
+          ...((b) => b === undefined ? {} : { logitBias: b })(positionBiasFor(pdb, t.task, mpnn, context)) }),
       });
       for await (const record of stream) {
         const terms = record.folded.terms;
@@ -649,7 +733,9 @@ async function attempt(name, index) {
       for (let k = 0; k < cfg.polish.draws; k += 1) {
         const random = mulberry(seedOf(`polish:${name}:${index}:${n}:${k}`));
         const designed = designChain(mpnn, { pdb: c.entry.pdb, chain: "A", temperature: cfg.polish.temperature ?? 0.1,
-          omit: cfg.omit?.[t.task] ?? "C", random, kind: "protein", hold: c.entry.positions });
+          omit: cfg.omit?.[t.task] ?? "C", random, kind: "protein", hold: c.entry.positions,
+          ...((b) => b === undefined ? {} : { logitBias: b })(positionBiasFor(c.entry.pdb, t.task, mpnn,
+            { temperature: cfg.polish.temperature ?? 0.1, omit: cfg.omit?.[t.task] ?? "C", random, hold: c.entry.positions })) });
         const r = await fold(t, designed.sequence, { steps: cfg.steps, recycles: cfg.recycles, seed: seed + 50000 + 97 * n + k });
         polished += 1;
         records.push({ restart: -1, cycle: n, polish: k, ipae: r.ipae, iptm: r.iptm, binderPtm: r.binderPtm });
@@ -669,8 +755,33 @@ async function attempt(name, index) {
   // (no passing check: the lowest interface PAE - for AME the nearest to passing, a guided design never)
   const fallbackKey = (e) => t.task !== "ame" ? e.ipae
     : e.guided ? Infinity : (e.motifRmsd ?? 99) / 1.5 + (e.clashes > 0 ? 5 : 0) + Math.max(0, e.ipae - 1.5);
+  // `fallbackModel`: when no check passed, rank the fallback on a SECOND model's opinion instead of the
+  // designer's own. Measured on TSI2F4's judged pool (lanes/SELECTION.note): within one target the designer's
+  // own interface PAE separates AF3-passing from failing designs at AUC 0.502 - a coin flip - where chai1's,
+  // from a model that took no part in the design, reads 0.636. `fallbackTop` bounds the cost: only that many
+  // eligible candidates, highest loop score first, are re-assessed.
+  let fallback = eligible;
+  if (chosen === null && cfg.fallbackModel !== undefined && eligible.length > 1) {
+    for (const m of [].concat(cfg.fallbackModel)) {
+      if (m === (config.evalModel ?? "af3")) throw new Error(`fallbackModel ${m} is the evaluator: that is selection by the judge`);
+    }
+    // a LIST takes the WORST opinion of several - a candidate is ranked on the model that likes it least, which
+    // is the min-iptm rule, the best signal measured (within-target AUC 0.689 against chai1's ipae alone at 0.636)
+    const models = [].concat(cfg.fallbackModel);
+    const ranked = [...eligible].sort((a, b) => (b.iptm ?? 0) - (a.iptm ?? 0)).slice(0, cfg.fallbackTop ?? 6);
+    const rescored = [];
+    for (const [i, e] of ranked.entries()) {
+      let worst;
+      for (const [m, model] of models.entries()) {
+        const r = await assess(e.sequence, e.pdb, evalSeed + 7919 * (i + 1) + 104729 * m, e.positions, model);
+        if (worst === undefined || r.ipae > worst.ipae) worst = r;
+      }
+      rescored.push({ ...e, ipae: worst.ipae, iptm: worst.iptm, motifRmsd: worst.motifRmsd, clashes: worst.clashes });
+    }
+    fallback = rescored;
+  }
   const best = chosen !== null ? chosen.entry
-    : eligible.length > 0 ? eligible.reduce((a, b) => (fallbackKey(b) < fallbackKey(a) ? b : a)) : null;
+    : fallback.length > 0 ? fallback.reduce((a, b) => (fallbackKey(b) < fallbackKey(a) ? b : a)) : null;
   const row = { target: name, task: t.task, attempt: index, length, config: cfg.tag, runs, polished, climbed, unguided, records, foldSeconds,
     checks: checked.map((c) => ({ restart: c.entry.restart, cycle: c.entry.cycle, ipae: c.result.ipae, iptm: c.result.iptm,
       rmsd: c.result.rmsd, ligandRmsd: c.result.ligandRmsd, motifRmsd: c.result.motifRmsd, clashes: c.result.clashes,
@@ -695,7 +806,8 @@ async function attempt(name, index) {
       ipae: e.ipae, iptm: e.iptm, binderPtm: e.binderPtm, motifRmsd: e.motifRmsd, clashes: e.clashes, score: e.score,
       submitted: e === best, pdb: e.pdb,
       check: c === undefined ? null : { ipae: c.ipae, iptm: c.iptm, rmsd: c.rmsd, ligandRmsd: c.ligandRmsd, centroid: c.centroid,
-        motifRmsd: c.motifRmsd, clashes: c.clashes, pass: c.pass, seedsPassed: c.seedsPassed } };
+        motifRmsd: c.motifRmsd, clashes: c.clashes, pass: c.pass, seedsPassed: c.seedsPassed,
+        perModel: c.perModel ?? null } };
   });
   const store = `${out}.candidates`;
   fs.mkdirSync(store, { recursive: true });
