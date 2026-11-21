@@ -462,6 +462,12 @@ async function attempt(name, index) {
   // docked folds, and a docked cycle was followed by a docked one 2 times in 68 against 92 in 290 without it
   const promisingOf = (e) => !e.guided && e.ipae <= cfg.check.ipae && (confidenceOnly || e.iptm >= cfg.check.iptm) && footprintProblem(e.pdb) === null
     && motifOk(e, cfg.check.motif);
+  // 🔴 `rankBy: "iptm"`: ORDER candidates by interface pTM rather than interface PAE. Three places rank candidates -
+  // which of a restart's eligible designs get checked, which polished draws get checked, and which design is
+  // submitted when no check passes - and all three used the design's own interface PAE, which is the WORST signal
+  // this port has measured: within one target, against AF3's own verdict on 311 judged designs, the designer's ipae
+  // separates passing from failing at AUC 0.479 (a coin flip) where its iptm reads 0.689. It costs no extra folds.
+  const rankOrder = (a, b) => (cfg.rankBy === "iptm" ? (b.iptm ?? 0) - (a.iptm ?? 0) : a.ipae - b.ipae);
   const records = [], eligible = [], checked = [];
   let unguided = 0;     // (AME: conditioned ligand atoms AF3 does not build, left out of the guide)
   let runs = 0, foldSeconds = 0;
@@ -671,7 +677,7 @@ async function attempt(name, index) {
       if (!controller.signal.aborted) throw error;
     }
     if (cfg.check !== undefined) {
-      const promising = mine.filter(promisingOf).sort((a, b) => a.ipae - b.ipae).slice(0, cfg.check.top);
+      const promising = mine.filter(promisingOf).sort(rankOrder).slice(0, cfg.check.top);
       for (const entry of promising) {
         const result = await checkAt(entry, seed * 7 + entry.cycle + 1000 * restart);
         checked.push({ entry, result });
@@ -744,7 +750,7 @@ async function attempt(name, index) {
           ...(t.task === "ame" ? motifTerms(t, c.entry.positions, r.pdb, r.pdb) : {}) });
       }
     }
-    for (const entry of pool.filter(promisingOf).sort((a, b) => a.ipae - b.ipae).slice(0, cfg.polish.top)) {
+    for (const entry of pool.filter(promisingOf).sort(rankOrder).slice(0, cfg.polish.top)) {
       const result = await checkAt(entry, seed * 7 + 777 + checked.length);
       checked.push({ entry, result });
       eligible.push(entry);
@@ -753,7 +759,11 @@ async function attempt(name, index) {
   }
   const chosen = checked.find((c) => c.result.pass) ?? null;
   // (no passing check: the lowest interface PAE - for AME the nearest to passing, a guided design never)
-  const fallbackKey = (e) => t.task !== "ame" ? e.ipae
+  // `fallbackBy: "iptm"`: rank the fallback on interface pTM (descending) rather than interface PAE. Measured on
+  // TSI2F4's judged pool, within one target and against AF3's own verdict, the designer's two numbers are not
+  // equally good - its iptm reads AUC 0.689 where its ipae reads 0.479, and no cross-model opinion beats either
+  // (chai1 0.608/0.619, boltz2 0.619/0.608, protenix2 0.608/0.580). This arm costs no extra folds at all.
+  const fallbackKey = (e) => t.task !== "ame" ? (cfg.fallbackBy === "iptm" ? -(e.iptm ?? 0) : e.ipae)
     : e.guided ? Infinity : (e.motifRmsd ?? 99) / 1.5 + (e.clashes > 0 ? 5 : 0) + Math.max(0, e.ipae - 1.5);
   // `fallbackModel`: when no check passed, rank the fallback on a SECOND model's opinion instead of the
   // designer's own. Measured on TSI2F4's judged pool (lanes/SELECTION.note): within one target the designer's
