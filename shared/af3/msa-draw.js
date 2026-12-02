@@ -24,7 +24,8 @@
  * and file order keeps two runs comparable by eye. The PRNG is not JAX's either - a seed here names a draw, not AF3's.
  *
  * Modes (`--msa-draw=` on the native ports, `msaDraw` on foldBatch):
- *   "pass"   - a fresh draw every pass (AF3's; the default)
+ *   "slot"   - the default: "pass", then each chain's gaps filled from its own undrawn rows (msaSlotSources below)
+ *   "pass"   - a fresh draw every pass (AF3's own)
  *   "once"   - pass 0's draw for every pass (this port's old behaviour, kept as the control arm)
  *   "prefix" - the pool's first rows, every pass (chai-1, which does not shuffle: af3-any-model's `if not chai1`)
  *   "native" - protenix's: a pass reads a COUNT of rows drawn uniformly from 1 to the whole pool, and that many rows
@@ -97,8 +98,69 @@ export function msaDrawRows(mode, seed, pass, rows, count) {
   if (mode === "native") return msaNativeRows(seed, pass, rows);
   const take = Math.min(rows, count);
   if (mode === "prefix" || rows <= count) return Int32Array.from({ length: take }, (_, row) => row);
-  if (mode !== "pass" && mode !== "once") throw new Error(`msaDraw: "${mode}" is not pass, once, prefix or native`);
+  if (mode !== "pass" && mode !== "once" && mode !== "slot") throw new Error(`msaDraw: "${mode}" is not slot, pass, once, prefix or native`);
   return msaDraw(seed, mode === "once" ? 0 : pass, rows, count);
+}
+
+/**
+ * 🔴 THE SLOT DRAW, EVERY FOLD'S DEFAULT (msaSlotSources in msa_draw.h is the twin, integer for integer): the
+ * alignment merged per chain AT DRAW TIME. A pass draws its rows as above (chai-1: its prefix), then every chain
+ * whose part of a drawn row holds no residue takes that part from one of the chain's OWN rows that has residues there
+ * and that the pass did not draw - a fresh order every pass (chai-1, which never shuffles: file order). A paired row
+ * stays whole; only gaps are filled, the query row never. AF3's featuriser stacks every chain's unpaired rows into
+ * one pool before any draw, so a chain with 13 homologs beside chains with 10-14k (CASP17's 9oef/9oeg antigen) is in
+ * about one of a pass's 1,024 rows and every model of the lineage, AlphaFold 3 included, docks it at DockQ ~0.03;
+ * drawn per chain it is in every pass, and the interface goes to 0.5-0.7. Protenix keeps its own (msaNativeRows).
+ */
+export function msaChainIndex(asymId) {
+  const seen = [], chainOf = new Int32Array(asymId.length);
+  for (let k = 0; k < asymId.length; k += 1) {
+    let at = seen.indexOf(asymId[k]);
+    if (at < 0) { at = seen.length; seen.push(asymId[k]); }
+    chainOf[k] = at;
+  }
+  return { chainOf, chains: seen.length };
+}
+
+/** which pool rows hold a residue in which chain (rows x chains): mask on, code neither the gap 21 nor 31 */
+export function msaChainOccupancy(msa, msaMask, tokens, chainOf, chains) {
+  const rows = msa.length / tokens, occ = new Uint8Array(rows * chains);
+  for (let r = 0; r < rows; r += 1) for (let k = 0; k < tokens; k += 1) {
+    const at = r * tokens + k;
+    if (msaMask[at] > 0 && msa[at] !== 21 && msa[at] !== 31) occ[r * chains + chainOf[k]] = 1;
+  }
+  return occ;
+}
+
+/** for drawn row k and chain c, the pool row chain c's part of row k is read from (row k's own where it holds one) */
+export function msaSlotSources(chosen, occ, rows, chains, seed, pass, shuffle) {
+  const S = chosen.length, src = new Int32Array(S * chains), picked = new Uint8Array(rows);
+  for (let k = 0; k < S; k += 1) for (let c = 0; c < chains; c += 1) src[k * chains + c] = chosen[k];
+  for (const r of chosen) picked[r] = 1;
+  for (let c = 0; c < chains; c += 1) {
+    const donors = [];
+    for (let r = 1; r < rows; r += 1) if (!picked[r] && occ[r * chains + c]) donors.push(r);
+    if (shuffle) {
+      let state = mix32((seedKey(seed) + Math.imul(pass + 1, 0x9e3779b9) + Math.imul(c + 1, 0x85ebca6b)) >>> 0);
+      for (let a = 0; a + 1 < donors.length; a += 1) {
+        state = (state + 0x9e3779b9) >>> 0;
+        const b = a + Math.floor((mix32(state) * (donors.length - a)) / 4294967296);
+        const held = donors[a]; donors[a] = donors[b]; donors[b] = held;
+      }
+    }
+    let d = 0;
+    for (let k = 0; k < S && d < donors.length; k += 1)
+      if (chosen[k] !== 0 && !occ[chosen[k] * chains + c]) src[k * chains + c] = donors[d++];
+  }
+  return src;
+}
+
+/** the drawn rows widened, each chain's cells from its source row (msaSlotSources) - gatherRows' slot twin */
+export function gatherSlotRows(array, width, chosen, src, chainOf, chains) {
+  const out = new array.constructor(chosen.length * width);
+  for (let k = 0; k < chosen.length; k += 1) for (let j = 0; j < width; j += 1)
+    out[k * width + j] = array[src[k * chains + chainOf[j]] * width + j];
+  return out;
 }
 
 /** whether a seed's fold applies protenix's MC dropout at all - once a run, at `odds` (dialect recycleMcDropoutOdds) */

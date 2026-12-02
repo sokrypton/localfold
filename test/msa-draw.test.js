@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { msaDraw, msaDrawRows, gatherRows, packMsa, msaNativeRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold,
-  mcDropoutKeep } from "../shared/af3/msa-draw.js";
+  mcDropoutKeep, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows } from "../shared/af3/msa-draw.js";
 
 test("a draw is `count` distinct rows of the pool, ascending", () => {
   const rows = msaDraw(42, 3, 5630, 1024);
@@ -43,7 +43,7 @@ test("the modes: once repeats pass 0, prefix takes the first rows, a shallow poo
   assert.deepEqual(msaDrawRows("pass", 5, 9, 100, 10), msaDraw(5, 9, 100, 10));
   assert.deepEqual(Array.from(msaDrawRows("prefix", 5, 9, 100, 4)), [0, 1, 2, 3]);
   assert.deepEqual(Array.from(msaDrawRows("pass", 5, 9, 3, 10)), [0, 1, 2]);
-  assert.throws(() => msaDrawRows("shuffle", 5, 0, 100, 10), /not pass, once, prefix or native/);
+  assert.throws(() => msaDrawRows("shuffle", 5, 0, 100, 10), /not slot, pass, once, prefix or native/);
 });
 
 test("gatherRows takes whole rows, in the order asked", () => {
@@ -86,4 +86,35 @@ test("protenix's MC dropout: decided once a seed at its odds, and a pass's mask 
   let kept = 0;
   for (let row = 0; row < 1000; row += 1) for (let channel = 0; channel < 128; channel += 1) kept += mcDropoutKeep(key, row, channel, threshold);
   assert.equal(kept, 76757);        // (the C++'s count, the same hash)
+});
+
+test("the slot draw: each chain's gaps in a drawn row filled from its own undrawn rows, as msa_draw.h fills them", () => {
+  // 3000 rows over 3 chains (60 tokens: 30, 20, 10); chain 0 in every row, chain 1 in every third, chain 2 in rows
+  // r % 97 == 5 and the query - the C++ golden program in the commit that added this
+  const P = 3000, n = 60, asym = Int32Array.from({ length: n }, (_, k) => (k < 30 ? 7 : k < 50 ? 3 : 9));
+  const msa = new Int32Array(P * n), mask = new Float32Array(P * n).fill(1);
+  for (let r = 0; r < P; r += 1) for (let k = 0; k < n; k += 1) {
+    const c = k < 30 ? 0 : k < 50 ? 1 : 2;
+    const has = r === 0 || c === 0 || (c === 1 && r % 3 === 0) || (c === 2 && r % 97 === 5);
+    msa[r * n + k] = has ? (r * 7 + k) % 20 : 21;
+  }
+  const { chainOf, chains } = msaChainIndex(asym);
+  assert.equal(chains, 3);
+  const occ = msaChainOccupancy(msa, mask, n, chainOf, chains);
+  let o = 0; occ.forEach((v, i) => { o += v * (i + 1); });
+  assert.equal(o, 18131876);
+  const golden = [[0, 0, true, 296, 12, 2993, 550998635], [42, 3, true, 1169, 246, 2946, 553262132],
+                  [4294967297, 1, true, 199, 1704, 2994, 562827732], [5, 2, false, 296, 261, 255, 80821257]];
+  for (const [seed, pass, shuffle, a, b, c, sum] of golden) {
+    const chosen = msaDrawRows(shuffle ? "pass" : "prefix", seed, pass, P, 256);
+    const src = msaSlotSources(chosen, occ, P, chains, seed, pass, shuffle);
+    let w = 0; src.forEach((v, i) => { w += v * ((i % 9973) + 1); });
+    assert.deepEqual([src[5], src[7], src[767], w], [a, b, c, sum], `seed ${seed} pass ${pass}`);
+  }
+  // a filled cell is the donor's, and a row that already holds a chain keeps its own
+  const chosen = msaDrawRows("pass", 42, 3, P, 256), src = msaSlotSources(chosen, occ, P, chains, 42, 3, true);
+  const rows = gatherSlotRows(msa, n, chosen, src, chainOf, chains);
+  for (let k = 0; k < chosen.length; k += 1) for (let j = 0; j < n; j += 1)
+    assert.equal(rows[k * n + j], msa[src[k * chains + chainOf[j]] * n + j]);
+  assert.ok(chosen.every((r, k) => !occ[r * chains + 0] || src[k * chains] === r));
 });
