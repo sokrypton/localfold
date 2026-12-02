@@ -21,7 +21,8 @@ import { createWebGL2Context } from "../../runtime/context.js";
 import { Execution } from "../../runtime/execution.js";
 import { foldAf3Async, releaseAf3Weights, uploadAf3WeightsSteps } from "./fold.js";
 import { drainAsync, laggedPause } from "../../runtime/steps.js";
-import { gatherRows, msaDrawRows, msaNativeRows } from "../../../shared/af3/msa-draw.js";
+import { gatherRows, msaDrawRows, msaNativeRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows }
+  from "../../../shared/af3/msa-draw.js";
 import { af3TmScores, chainTmInfo, tmPerBinFor, tmScoreD0, tmTermsFromLogits, tokenFrameMask }
   from "../../../shared/heads/tm-score.js";
 import { errorBinCentres, MAX_ERROR_BIN, NUM_BINS } from "../confidence/confidence.js";
@@ -187,18 +188,24 @@ export function foldMsa(batch, dialect, options = {}) {
   const { tokens } = batch;
   const pool = batch.msa.length / tokens;
   const cap = Math.min(options.numMsa ?? 1024, batch.numMsa ?? Infinity);
-  const drawMode = batch.numMsa === undefined || dialect.chaiMsaFeatures === true
-    ? "prefix" : (options.msaDraw ?? "pass");
+  const chaiRows = dialect.chaiMsaFeatures === true;
+  const drawMode = batch.numMsa === undefined || chaiRows ? "prefix" : (options.msaDraw ?? "slot");
   const native = dialect.msaNativeSample === true && batch.numMsa !== undefined
     && options.msaDraw !== "prefix";
+  // the slot draw, the default (msa-draw.js msaSlotSources), as webgpu/af3/fold.js draws it
+  const slot = !native && batch.numMsa !== undefined && (options.msaDraw ?? "slot") === "slot" && pool > cap
+    && batch.asymId !== undefined;
+  const chains = slot ? msaChainIndex(batch.asymId) : null;
+  const occ = slot ? msaChainOccupancy(batch.msa, batch.msaMask, tokens, chains.chainOf, chains.chains) : null;
   const drawSeed = options.seed ?? 20260831;
   const msaOfPass = (pass) => {
     const chosen = native ? msaNativeRows(drawSeed, options.msaDraw === "once" ? 0 : pass, pool)
       : msaDrawRows(drawMode, drawSeed, pass, pool, cap);
     const rows = native ? Math.min(pool, 2 ** Math.ceil(Math.log2(chosen.length))) : chosen.length;
+    const src = slot ? msaSlotSources(chosen, occ, pool, chains.chains, drawSeed, pass, !chaiRows) : null;
     const widen = (array, pad) => {
       const out = new Float32Array(rows * tokens).fill(pad);
-      out.set(gatherRows(array, tokens, chosen));
+      out.set(src ? gatherSlotRows(array, tokens, chosen, src, chains.chainOf, chains.chains) : gatherRows(array, tokens, chosen));
       return out;
     };
     return { codes: widen(batch.msa, 21), deletions: widen(batch.deletionMatrix, 0),

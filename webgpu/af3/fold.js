@@ -227,7 +227,7 @@ export async function buildTargetFeat(batch, weights, device) {
 }
 
 import { uniformFrom, normalFrom } from "../../shared/af3/random.js";
-import { msaDrawRows, msaNativeRows, gatherRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
+import { msaDrawRows, msaNativeRows, gatherRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
   from "../../shared/af3/msa-draw.js";
 export { uniformFrom, normalFrom } from "../../shared/af3/random.js";
 
@@ -740,8 +740,8 @@ async function foldHolding(device, batch, weights, options, held) {
   // `msaDraw: "prefix"`; `"once"` is the old single draw, the control arm.
   const msaPool = batch.sequences;
   const msaCap = Math.min(options.numMsa ?? 1024, batch.numMsa ?? Infinity);
-  const msaDrawMode = batch.numMsa === undefined || weights.trunk.dialect.chaiMsaFeatures === true
-    ? "prefix" : (options.msaDraw ?? "pass");
+  const chaiRows = weights.trunk.dialect.chaiMsaFeatures === true;
+  const msaDrawMode = batch.numMsa === undefined || chaiRows ? "prefix" : (options.msaDraw ?? "slot");
   // (the pool is held at a byte a cell, as AF3 holds it - featurise.js; the rows a pass reads are widened to what the
   // trunk uploads, int32 codes and float32 deletions and mask)
   //
@@ -751,14 +751,22 @@ async function foldHolding(device, batch, weights, options, held) {
   // than one a pass.
   const nativeMsa = weights.trunk.dialect.msaNativeSample === true && batch.numMsa !== undefined
     && options.msaDraw !== "prefix";
+  // 🔴 AND THE SLOT DRAW OVER IT, the default (msa-draw.js msaSlotSources): each chain's gaps in a pass's rows filled
+  // from that chain's own undrawn rows - chai-1's prefix in file order - as cuda/af3 and metal/af3 fill them
+  const slotMsa = !nativeMsa && batch.numMsa !== undefined && (options.msaDraw ?? "slot") === "slot"
+    && msaPool > msaCap && batch.asymId !== undefined;
+  const slotChains = slotMsa ? msaChainIndex(batch.asymId) : null;
+  const slotOcc = slotMsa ? msaChainOccupancy(batch.msa, batch.msaMask, tokens, slotChains.chainOf, slotChains.chains) : null;
   const msaRowsOf = (pass) => {
     const seed = options.seed ?? 20260831;
     const chosen = nativeMsa ? msaNativeRows(seed, options.msaDraw === "once" ? 0 : pass, msaPool)
       : msaDrawRows(msaDrawMode, seed, pass, msaPool, msaCap);
     const rows = nativeMsa ? Math.min(msaPool, 2 ** Math.ceil(Math.log2(chosen.length))) : chosen.length;
+    const src = slotMsa ? msaSlotSources(chosen, slotOcc, msaPool, slotChains.chains, seed, pass, !chaiRows) : null;
     const widen = (array, Type, pad) => {
       const out = new Type(rows * tokens).fill(pad);
-      out.set(gatherRows(array, tokens, chosen));
+      out.set(src ? gatherSlotRows(array, tokens, chosen, src, slotChains.chainOf, slotChains.chains)
+        : gatherRows(array, tokens, chosen));
       return out;
     };
     return { sequences: rows, msa: widen(batch.msa, Int32Array, 21), msaMask: widen(batch.msaMask, Float32Array, 0),
