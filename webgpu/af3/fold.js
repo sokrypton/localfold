@@ -269,8 +269,13 @@ async function expandToStructuralTokens(device, batch, trunk, targetFeat, weight
     layout, { single: trunk.single, pair: trunk.pair, targetFeat, asymId: batch.asymId,
               pairBuffer: trunkPairAllocation?.buffer },
     expander, structuralFeatures, batch.tokens, { keepPair: true });
-  // The expander has read it (its readback of the single has completed).
-  held.drop(trunkPairAllocation);
+  // 🔴 THE TRUNK'S RESIDUE PAIR IS NOT DROPPED HERE ANY MORE: OpenDDE's
+  // confidence head reads it. Native OpenDDE v1's `pair_output_space` is
+  // "residue" - select_pair_output_branch hands the head the trunk's residue
+  // single and pair from before this expansion - and this port ran the head on
+  // the structural sub-tokens instead (as af3-any-model did until b089b48), so
+  // a 60-residue chain read pLDDT 88 against native's 76-78 and the confidence
+  // barely moved between samples. The fold releases it after the head.
   held.hold(expanded.pairAllocation);
 
   // A subtoken's target_feat is its parent's plus a role embedding - the same
@@ -353,6 +358,8 @@ async function expandToStructuralTokens(device, batch, trunk, targetFeat, weight
 
   return {
     layout, structural, attentionBias,
+    // (the confidence head's: the trunk's residue pair - its device allocation, or the host copy - and single)
+    residuePair: trunkPairAllocation, residuePairHost: trunk.pair, residueSingle: trunk.single,
     headInput: {
       shape: structural.shape, dialect: weights.diffusion.dialect,
       conditioning, atomMask: structural.predDenseAtomMask, seqMask,
@@ -1368,17 +1375,29 @@ async function foldHolding(device, batch, weights, options, held) {
   // it - see `releasePairInput` in opendde-confidence.js - or here, whichever
   // comes first; the head is not the only path that reaches the release.
   const releaseRefinedPair = () => held.drop(structural?.headInput.refinedPair);
+  // ...and the trunk's residue pair, the head's input on OpenDDE (see openddeScores)
+  const releaseResiduePair = () => { if (structural?.residuePair !== undefined) { held.drop(structural.residuePair); structural.residuePair = undefined; } };
   const openddeScores = async () => {
     const layout = structural.layout;
-    const n = layout.tokens;
-    const beta = structural.structural.tokenAtomsToPseudoBeta;
+    // 🔴 ON THE RESIDUES, as native OpenDDE v1 runs this head (see
+    // expandToStructuralTokens): the trunk's residue pair and single, the
+    // residue s_inputs, each residue's pseudo-beta off the sample mapped back
+    // onto the residues, the residue masks, and NO structural attention bias.
+    // Its PAE is then per residue pair and its pLDDT per residue atom slot, so
+    // nothing is gathered back through `residueRepToken`.
+    const n = tokens;
+    const residueAtoms = new Float32Array(tokens * dense * 3);
+    for (let index = 0; index < tokens * dense; index += 1) {
+      const from = layout.residueAtomGather[index];
+      if (from < 0) continue;
+      for (let axis = 0; axis < 3; axis += 1) residueAtoms[index * 3 + axis] = sampled[from * 3 + axis];
+    }
+    const beta = batch.tokenAtomsToPseudoBeta;
     const coordinates = new Float32Array(n * 3);
     for (let token = 0; token < n; token += 1) {
       if (!beta.mask[token]) continue;
       const from = Number(beta.indices[token]) * 3;
-      for (let axis = 0; axis < 3; axis += 1) {
-        coordinates[token * 3 + axis] = sampled[from + axis];
-      }
+      for (let axis = 0; axis < 3; axis += 1) coordinates[token * 3 + axis] = residueAtoms[from + axis];
     }
     const atomToToken = new Int32Array(n * dense);
     const atomToSlot = new Int32Array(n * dense);
@@ -1388,94 +1407,57 @@ async function foldHolding(device, batch, weights, options, held) {
         atomToSlot[token * dense + slot] = slot;
       }
     }
+    const pairInput = structural.residuePair !== undefined
+      ? { pairBuffer: structural.residuePair.buffer, releasePairInput: releaseResiduePair }
+      : { pair: structural.residuePairHost };
     // 🔴 THE HEAD'S REAL INPUTS, FOR THE ARM ITS ORACLE CANNOT BE.
     // `dump_af3_opendde_confidence.py` SYNTHESISES the atom layout and feeds
-    // seeded normals for z and s_inputs - its own header says so - so the head
-    // is gated on its arithmetic and never on a real trunk's pair. That is the
-    // same shape of gap that hid ESMFold2's missing
-    // `relative_position_encoding` behind a 1e-7 agreement; see docs/EF2FAST.md.
-    // Only when asked: the pair alone is tokens^2 x 384 floats.
+    // seeded normals for z and s_inputs, so the head is gated on its
+    // arithmetic and never on a real trunk's pair. Only when asked: the pair
+    // alone is tokens^2 x 384 floats.
     let confidenceInputs;
     if (options.returnConfidenceInputs === true) {
-      // ...the head's own width, which is where it reads it from too. The
-      // allocation does not carry an element count.
       const channels = weights.openddeConfidence.pairChannels;
-      const back = device.createBuffer({ label: "opendde.confidence-pair-rb",
-        size: n * n * channels * 4,
-        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-      const encoder = device.createCommandEncoder({ label: "opendde.confidence-pair" });
-      encoder.copyBufferToBuffer(structural.headInput.refinedPair.buffer, 0,
-                                 back, 0, n * n * channels * 4);
-      device.queue.submit([encoder.finish()]);
-      await back.mapAsync(GPUMapMode.READ);
+      let pairHost = structural.residuePairHost;
+      if (structural.residuePair !== undefined) {
+        const back = device.createBuffer({ label: "opendde.confidence-pair-rb",
+          size: n * n * channels * 4,
+          usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const encoder = device.createCommandEncoder({ label: "opendde.confidence-pair" });
+        encoder.copyBufferToBuffer(structural.residuePair.buffer, 0, back, 0, n * n * channels * 4);
+        device.queue.submit([encoder.finish()]);
+        await back.mapAsync(GPUMapMode.READ);
+        pairHost = new Float32Array(back.getMappedRange().slice(0));
+        back.unmap();
+        back.destroy();
+      }
       confidenceInputs = {
-        tokens: n, channels, dense,
-        pair: new Float32Array(back.getMappedRange().slice(0)),
-        singleInputs: structural.headInput.targetFeat,
-        single: structural.headInput.trunkSingle,
-        coordinates, seqMask: structural.structural.seqMask,
-        atomToToken, atomToSlot, extraPairBias: structural.attentionBias,
-        tmTokens: tokens,
+        tokens: n, channels, dense, pair: pairHost,
+        singleInputs: targetFeat, single: structural.residueSingle,
+        coordinates, seqMask: batch.seqMask, atomToToken, atomToSlot, tmTokens: tokens,
       };
-      back.unmap();
-      back.destroy();
     }
     const raw = await openddeConfidence(device, {
-      tokens: n, singleInputs: structural.headInput.targetFeat,
-      single: structural.headInput.trunkSingle,
-      pairBuffer: structural.headInput.refinedPair.buffer,
-      releasePairInput: releaseRefinedPair,
-      coordinates, seqMask: structural.structural.seqMask,
+      tokens: n, singleInputs: targetFeat, single: structural.residueSingle,
+      ...pairInput,
+      coordinates, seqMask: batch.seqMask,
       atomToToken, atomToSlot, atomCount: n * dense,
-      extraPairBias: structural.attentionBias,
-      // AF3's interface TM term's tables (chain_pair_iptm, chain_ptm): each structural token in its parent
-      // residue's chain, d0 from the RESIDUE tokens' counts - af3-any-model gathers the logits to residue
-      // pairs before tmscore_adjusted_pae, and the term is a function of each pair's logits alone
+      // AF3's interface TM term's tables (chain_pair_iptm, chain_ptm), on the residues
       tmChainInfo: chainTmInfo(
-        Array.from(layout.parent, (from) => (from >= 0 ? batch.asymId[from] : -1)),
-        Array.from(layout.parent, (from) => (from >= 0 ? batch.seqMask[from] : 0)),
+        Array.from(batch.asymId), Array.from(batch.seqMask),
         Array.from({ length: weights.openddeConfidence.paeBins },
           (unused, bin) => (32 / weights.openddeConfidence.paeBins) * (bin + 0.5)),
         { chainOf: batch.asymId, live: batch.seqMask }),
-      // 🔴 THE TOKEN COUNT pTM IS REPORTED OVER, which is the RESIDUE tokens
-      // and not this head's structural ones: d0 is a function of how many
-      // tokens the score covers, and the two part company the moment a ligand
-      // or a modified residue expands the structural set. Passing it is what
-      // turns the head's PAE distribution into a tm-adjusted PAE - see the
-      // note at the return below.
       tmTokens: tokens,
     }, weights.openddeConfidence, weights.trunk.dialect);
-    // ...and our own answer beside the inputs, so the comparison needs nothing
-    // else: the arm is "their head on our pair" against "our head on our pair".
     if (confidenceInputs !== undefined) {
       confidenceInputs.oursPae = raw.pae;
       confidenceInputs.oursPlddt = raw.plddt;
     }
-
-    // Per-atom scores, scattered onto the residue layout.
-    const plddt = new Float32Array(tokens * dense);
-    for (let index = 0; index < tokens * dense; index += 1) {
-      const from = layout.residueAtomGather[index];
-      if (from >= 0) plddt[index] = raw.plddt[from];
-    }
-    // Per-pair matrices, on the residue tokens that represent them.
-    const rep = layout.residueRepToken;
-    const pae = new Float32Array(tokens * tokens);
-    for (let i = 0; i < tokens; i += 1) {
-      for (let j = 0; j < tokens; j += 1) pae[i * tokens + j] = raw.pae[rep[i] * n + rep[j]];
-    }
-    // ...and the TM-adjusted PAE through the same gather, because pTM is
-    // reduced over the residue tokens the rest of the pipeline reports.
-    const tmAdjusted = raw.tm === undefined ? undefined : new Float32Array(tokens * tokens);
-    const tmInterface = raw.tmChain === undefined ? undefined : new Float32Array(tokens * tokens);
-    if (tmAdjusted !== undefined) {
-      for (let i = 0; i < tokens; i += 1) {
-        for (let j = 0; j < tokens; j += 1) {
-          tmAdjusted[i * tokens + j] = raw.tm[rep[i] * n + rep[j]];
-          if (tmInterface !== undefined) tmInterface[i * tokens + j] = raw.tmChain[rep[i] * n + rep[j]];
-        }
-      }
-    }
+    const plddt = raw.plddt;
+    const pae = raw.pae;
+    const tmAdjusted = raw.tm;
+    const tmInterface = raw.tmChain;
     // 🔴 A DIAGNOSTIC, because a confidence that does not move with the
     // structure is a confidence that is not reading it.
     let span = 0;
@@ -1527,6 +1509,7 @@ async function foldHolding(device, batch, weights, options, held) {
   // this is the one point at which nothing can still read it. At 384 structural
   // tokens it is 216 MiB.
   releaseRefinedPair();
+  releaseResiduePair();
 
   // The confidence head reads the sample back.
   const beta = batch.tokenAtomsToPseudoBeta;
