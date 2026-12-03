@@ -37,6 +37,7 @@ import { pipelineCacheForDevice } from "../../runtime/pipeline-cache.js";
 import { SOURCES, carriesTensor } from "../../../shared/weights/weight-sources.js";
 import { boltz2ContactTable } from "../../../shared/af3/featurise/constraints.js";
 import { rowPieces } from "./sequential-groups.js";
+import { boltzBondTypes } from "../../../shared/af3/boltz-bond-type.js";
 
 const GRID_WIDTH = 32_768;
 /** channels^2 x pairs a dispatch of the pair kernel, each its own submission: about 2 ms on an A10 and 6 ms on a T4. */
@@ -714,7 +715,7 @@ export class Af3EmbedderGpu {
         }) : null;
         const packed = new Float32Array(pairs * (table === null ? 2 : 3) + (table?.table.length ?? 0));
         packed.set(contact, 0);
-        if (input.bondOrderMatrix !== undefined) packed.set(input.bondOrderMatrix, pairs);
+        if (input.bondOrderMatrix !== undefined) packed.set(boltzBondTypes(input.bondOrderMatrix), pairs);
         if (table !== null) {
           packed.set(table.index, 2 * pairs);
           packed.set(table.table, 3 * pairs);

@@ -40,6 +40,7 @@ import { DeferredValidation } from "../../runtime/validation.js";
 const asFloats = (values) =>
   (values instanceof Float32Array ? values : Float32Array.from(values));
 import { boltz2ContactTable } from "../../../shared/af3/featurise/constraints.js";
+import { boltzBondTypes } from "../../../shared/af3/boltz-bond-type.js";
 import { chainTmInfo, tmPerBinFor, tmScoreD0 } from "../../../shared/heads/tm-score.js";
 // 🔴 THE ONE THING THIS FILE SHARES WITH THE CPU REFERENCE, and it is a
 // STATISTIC rather than a kernel: rf3's confidence inputs are normalised on the
@@ -1337,7 +1338,7 @@ export class Af3ConfidenceHeadGpu {
         }) : null;
         const bondData = new Float32Array(pairs * (table === null ? 2 : 3) + (table?.table.length ?? 0));
         if (input.bondMatrix !== undefined) bondData.set(input.bondMatrix, 0);
-        if (input.bondOrderMatrix !== undefined) bondData.set(input.bondOrderMatrix, pairs);
+        if (input.bondOrderMatrix !== undefined) bondData.set(boltzBondTypes(input.bondOrderMatrix), pairs);
         if (table !== null) {
           bondData.set(table.index, 2 * pairs);
           bondData.set(table.table, 3 * pairs);

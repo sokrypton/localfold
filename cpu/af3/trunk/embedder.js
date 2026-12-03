@@ -31,6 +31,7 @@
  * block and will still fold to something plausible.
  */
 import { layerNorm, linear } from "./pairformer.js";
+import { boltzBondType } from "../../../shared/af3/boltz-bond-type.js";
 
 /** AF3's relative encoding: 139 one-hot columns per token pair. */
 export function relativeEncoding(tokens, features, maxRelativeIdx = 32,
@@ -203,8 +204,7 @@ export function embed(input, weights) {
   if (weights.tokenBondsTypeEmbed !== undefined) {
     const orders = input.bondOrderMatrix;
     for (let index = 0; index < pairs; index += 1) {
-      const order = orders === undefined ? 0 : (orders[index] | 0);
-      const row = (order >= 0 && order < 7 ? order : 0) * pairChannels;
+      const row = (orders === undefined ? 0 : boltzBondType(orders[index] | 0)) * pairChannels;
       for (let c = 0; c < pairChannels; c += 1) {
         pair[index * pairChannels + c] += weights.tokenBondsTypeEmbed[row + c]
           + weights.contactEncodingUnspecified[c];

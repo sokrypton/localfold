@@ -28,6 +28,7 @@
  */
 import { layerNorm, linear } from "../trunk/pairformer.js";
 import { relativeEncoding } from "../trunk/embedder.js";
+import { boltzBondType } from "../../../shared/af3/boltz-bond-type.js";
 
 const NUM_BINS = 64;
 const MAX_ERROR_BIN = 31.0;
@@ -310,9 +311,8 @@ function boltz2Reembed(input, weights, tokens, pairChannels, singleChannels, pai
     for (let j = 0; j < tokens; j += 1) {
       const index = i * tokens + j;
       const base = index * pairChannels;
-      const bondOrder = input.bondOrderMatrix === undefined
-        ? 0 : (input.bondOrderMatrix[index] | 0);
-      const bondRow = (bondOrder >= 0 && bondOrder < 7 ? bondOrder : 0) * pairChannels;
+      const bondRow = (input.bondOrderMatrix === undefined
+        ? 0 : boltzBondType(input.bondOrderMatrix[index] | 0)) * pairChannels;
       const bond = input.bondMatrix === undefined ? 0 : input.bondMatrix[index];
       for (let c = 0; c < pairChannels; c += 1) {
         product[c] = prodIn1[i * pairChannels + c] * prodIn2[j * pairChannels + c];
