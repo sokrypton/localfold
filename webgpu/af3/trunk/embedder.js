@@ -38,6 +38,7 @@ import { SOURCES, carriesTensor } from "../../../shared/weights/weight-sources.j
 import { boltz2ContactTable } from "../../../shared/af3/featurise/constraints.js";
 import { rowPieces } from "./sequential-groups.js";
 import { boltzBondTypes } from "../../../shared/af3/boltz-bond-type.js";
+import { PAIRED_CODE_OFFSET, markPairedCodes } from "../../../shared/af3/msa-draw.js";
 
 const GRID_WIDTH = 32_768;
 /** channels^2 x pairs a dispatch of the pair kernel, each its own submission: about 2 ms on an A10 and 6 ms on a T4. */
@@ -435,7 +436,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let row = id.x + id.y * GRID_WIDTH * 64u;
   if (row >= SEQUENCES * TOKENS) { return; }
   let token = row % TOKENS;
-  let code = codes[row];
+  ${shape.msaPairedCells === true ? `// (a cell's species-pairing flag rides in the code: PAIRED_CODE_OFFSET, shared/af3/msa-draw.js)
+  let paired = codes[row] >= ${PAIRED_CODE_OFFSET / 2};
+  let code = select(codes[row], codes[row] - ${PAIRED_CODE_OFFSET}, paired);` : "let code = codes[row];"}
   let raw = deletions[row];
   let clamped = min(max(raw, 0.0), 1.0);
   // ...arctan-squashed, not clipped, so a deep deletion column stays distinct.
@@ -450,7 +453,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (code == ${DN_CODE}) {
       total += weights[W_MSA + 30u * C_M + c] + weights[W_DN_MSA + c];
     }`}
-${msaFeatureWidth > 34 && pairedQueryRow ? `    // boltz2's paired flag: column 34, 1 on the query row and 0 elsewhere.
+${msaFeatureWidth > 34 && shape.msaPairedCells === true ? `    // Boltz-2's and RoseTTAFold3's species-pairing flag, a cell at a time (family-msa.js)
+    if (paired) { total += weights[W_MSA + 34u * C_M + c]; }` : ""}\
+${msaFeatureWidth > 34 && shape.msaPairedCells !== true && pairedQueryRow ? `    // boltz2's paired flag: column 34, 1 on the query row and 0 elsewhere.
     // rosettafold3 has the column and leaves it ZERO, so this term is absent
     // there and the kernel is byte-identical to a 34-column one.
     // See msaFeatures in embedder.js.
@@ -619,6 +624,9 @@ export class Af3EmbedderGpu {
                     msaPairedQueryRow: (weights.dialect.msaPairedQueryRow
                       || (weights.dialect.msaPairedQueryRowAligned === true && sequences > 1))
                       && input.msaQueryDrawn !== false,
+                    // ...or, where the family built its own MSA (family-msa.js), the flag a cell
+                    msaPairedCells: input.msaPaired !== undefined
+                      && weights.msaActivations.length / msaChannels > 34,
                     // (protenix's MC dropout on the recycled term, this pass: {key, threshold, scale} - fold.js)
                     recycleDropout: input.recycleDropout !== undefined,
                     // (boltz2's pocket and contact constraints: the per-pair term read from a table - see below)
@@ -632,7 +640,7 @@ export class Af3EmbedderGpu {
       // dimension above can see it; see `embedderOrder`.
       + `:bt${hasBondTypes(weights)}:mw${shape.msaFeatureWidth}`
       // ...and the paired column's VALUE, which is a term in the source.
-      + `:pq${shape.msaPairedQueryRow}`
+      + `:pq${shape.msaPairedQueryRow}:pc${shape.msaPairedCells}`
       // ...and boltz2's DN row, a term in the source likewise
       + `:dn${hasDnRow(weights)}`
       // ...and protenix's MC dropout, which binds an eighth buffer and multiplies the recycled term
@@ -669,7 +677,9 @@ export class Af3EmbedderGpu {
           if (codeRows[at] === 30 && input.isDna[at % tokens]) codeRows[at] = DN_CODE;
         }
       }
-      const codes = keep(this.allocator.upload("af3-embed.codes", codeRows, storage));
+      // (after the DN mark, which reads the plain code)
+      const codes = keep(this.allocator.upload("af3-embed.codes",
+        shape.msaPairedCells ? markPairedCodes(codeRows, input.msaPaired) : codeRows, storage));
       const deletions = keep(this.allocator.upload("af3-embed.deletions",
         Float32Array.from(input.deletionMatrix), storage));
       // 🔴 ALWAYS PRESENT, even on pass one - see the note at the top. And in

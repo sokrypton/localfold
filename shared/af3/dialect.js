@@ -324,6 +324,9 @@ export const ALPHAFOLD3 = Object.freeze({
   parallelPairformer: false,
   groupedOuterProduct: false,
   chaiMsaFeatures: false,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: null,
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -479,6 +482,9 @@ export const OPENBIND0 = Object.freeze({
   parallelPairformer: false,
   groupedOuterProduct: false,
   chaiMsaFeatures: false,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: null,
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -701,6 +707,9 @@ export const OPENDDE = Object.freeze({
   parallelPairformer: false,
   groupedOuterProduct: false,
   chaiMsaFeatures: false,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: null,
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -926,6 +935,9 @@ export const PROTENIX2 = Object.freeze({
   parallelPairformer: false,
   groupedOuterProduct: false,
   chaiMsaFeatures: false,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: null,
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -1166,6 +1178,9 @@ export const BOLTZ2 = Object.freeze({
   parallelPairformer: false,
   groupedOuterProduct: false,
   chaiMsaFeatures: false,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: "boltz2",
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -1314,6 +1329,9 @@ export const INTELLIFOLD2 = Object.freeze({
   parallelPairformer: false,
   groupedOuterProduct: false,
   chaiMsaFeatures: false,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: "intellifold2",
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -1544,6 +1562,9 @@ export const ROSETTAFOLD3 = Object.freeze({
   parallelPairformer: false,
   groupedOuterProduct: false,
   chaiMsaFeatures: false,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: "rosettafold3",
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -1666,6 +1687,9 @@ export const CHAI1 = Object.freeze({
   parallelPairformer: true,
   groupedOuterProduct: true,
   chaiMsaFeatures: true,
+  // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
+  // AlphaFold 3's pool
+  familyMsa: null,
   chaiDiffusionConditioning: true,
   chaiSampler: true,
   chaiConfidence: true,
@@ -1812,6 +1836,7 @@ export function featuriserDialect(dialect) {
     atomizedBackboneBonds: dialect.atomizedBackboneBonds,
     modifiedAsOneToken: dialect.modifiedAsOneToken,
     chaiMsaFeatures: dialect.chaiMsaFeatures,
+    familyMsa: dialect.familyMsa,
     constraintFamily: dialect.constraintFamily,
   };
 }

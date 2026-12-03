@@ -209,3 +209,32 @@ export function packMsa(msa, msaMask, deletionMatrix) {
   }
   return packed;
 }
+
+/**
+ * A pass's per-cell species-pairing flags (`batch.msaPaired`, family-msa.js): the chosen rows' own, and 0 in a cell the
+ * slot draw filled from another row of that chain (`src`), as cpp/featurise/msa_draw.h unpackSlotRow has it.
+ */
+export function gatherPairedRows(paired, width, chosen, src = null, chainOf = null, chains = 0) {
+  const out = new Uint8Array(chosen.length * width);
+  for (let k = 0; k < chosen.length; k += 1) {
+    for (let j = 0; j < width; j += 1) {
+      const from = src === null ? chosen[k] : src[k * chains + chainOf[j]];
+      out[k * width + j] = from === chosen[k] ? paired[chosen[k] * width + j] : 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * How a residue code carries its cell's paired flag on its way to an embedder: a paired cell's code is offset by
+ * PAIRED_CODE_OFFSET, and a code at or above PAIRED_CODE_OFFSET / 2 is a paired one (every code from -1024 to 1023,
+ * the gap, the DN mark and an out-of-range one included, comes back intact).
+ */
+export const PAIRED_CODE_OFFSET = 2048;
+
+/** codes with each paired cell's offset added (a new array of the codes' type) */
+export function markPairedCodes(codes, paired) {
+  const out = codes.slice();
+  for (let at = 0; at < out.length; at += 1) if (paired[at]) out[at] += PAIRED_CODE_OFFSET;
+  return out;
+}

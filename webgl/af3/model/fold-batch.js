@@ -21,7 +21,7 @@ import { createWebGL2Context } from "../../runtime/context.js";
 import { Execution } from "../../runtime/execution.js";
 import { foldAf3Async, releaseAf3Weights, uploadAf3WeightsSteps } from "./fold.js";
 import { drainAsync, laggedPause } from "../../runtime/steps.js";
-import { gatherRows, msaDrawRows, msaNativeRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows }
+import { gatherRows, msaDrawRows, msaNativeRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows }
   from "../../../shared/af3/msa-draw.js";
 import { af3TmScores, chainTmInfo, tmPerBinFor, tmScoreD0, tmTermsFromLogits, tokenFrameMask }
   from "../../../shared/heads/tm-score.js";
@@ -209,7 +209,14 @@ export function foldMsa(batch, dialect, options = {}) {
       return out;
     };
     return { codes: widen(batch.msa, 21), deletions: widen(batch.deletionMatrix, 0),
-             mask: widen(batch.msaMask, 0), sequences: rows, queryDrawn: chosen[0] === 0 };
+             mask: widen(batch.msaMask, 0), sequences: rows, queryDrawn: chosen[0] === 0,
+             // (Boltz-2's and RoseTTAFold3's species-pairing flag a cell - family-msa.js; a slot-filled cell reads 0)
+             ...(batch.msaPaired === undefined ? {} : { paired: (() => {
+               const out = new Uint8Array(rows * tokens);
+               out.set(src ? gatherPairedRows(batch.msaPaired, tokens, chosen, src, chains.chainOf, chains.chains)
+                 : gatherPairedRows(batch.msaPaired, tokens, chosen));
+               return out;
+             })() }) };
   };
   return !native && pool <= cap ? msaOfPass(0) : msaOfPass;
 }

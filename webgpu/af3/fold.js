@@ -227,7 +227,7 @@ export async function buildTargetFeat(batch, weights, device) {
 }
 
 import { uniformFrom, normalFrom } from "../../shared/af3/random.js";
-import { msaDrawRows, msaNativeRows, gatherRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
+import { msaDrawRows, msaNativeRows, gatherRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
   from "../../shared/af3/msa-draw.js";
 export { uniformFrom, normalFrom } from "../../shared/af3/random.js";
 
@@ -770,7 +770,14 @@ async function foldHolding(device, batch, weights, options, held) {
       return out;
     };
     return { sequences: rows, msa: widen(batch.msa, Int32Array, 21), msaMask: widen(batch.msaMask, Float32Array, 0),
-             deletionMatrix: widen(batch.deletionMatrix, Float32Array, 0), queryDrawn: chosen[0] === 0 };
+             deletionMatrix: widen(batch.deletionMatrix, Float32Array, 0), queryDrawn: chosen[0] === 0,
+             // (Boltz-2's and RoseTTAFold3's species-pairing flag a cell - family-msa.js; a slot-filled cell reads 0)
+             ...(batch.msaPaired === undefined ? {} : { msaPaired: (() => {
+               const out = new Uint8Array(rows * tokens);
+               out.set(src ? gatherPairedRows(batch.msaPaired, tokens, chosen, src, slotChains.chainOf, slotChains.chains)
+                 : gatherPairedRows(batch.msaPaired, tokens, chosen));
+               return out;
+             })() }) };
   };
   // ...and protenix's MC dropout on the recycled pair's projection: decided once a seed, a fresh mask every pass
   const dropoutRate = weights.trunk.dialect.recycleMcDropout ?? 0;
@@ -1019,6 +1026,7 @@ async function foldHolding(device, batch, weights, options, held) {
       deletionMatrix: passMsa.deletionMatrix,
       msaMask: passMsa.msaMask,
       msaQueryDrawn: passMsa.queryDrawn,
+      msaPaired: passMsa.msaPaired,
       recycleDropout: recycleDropoutOf(pass),
       // (and which tokens are DNA: boltz2's DN row is added where a DNA column reads class 30 - embedder.js)
       isDna: batch.isDna,

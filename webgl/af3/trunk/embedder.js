@@ -48,6 +48,7 @@ import { ONE_TARGET, PRELUDE, sized, part, memoSource } from "../../runtime/exec
 import { add } from "../../runtime/elementwise.js";
 import { layerNorm } from "../../kernels/layer-norm.js";
 import { linear } from "../../kernels/linear.js";
+import { PAIRED_CODE_OFFSET } from "../../../shared/af3/msa-draw.js";
 
 /** @typedef {import("../../runtime/storage.js").Tensor} Tensor */
 
@@ -206,7 +207,7 @@ void main() {
  *     column 34  boltz2's `is_paired`, 1 on the QUERY ROW where it exists
  */
 const msaEmbedSourceUncached = (
-  sequences, tokens, width, msaChannels, pairedQueryRow, dnRow = false,
+  sequences, tokens, width, msaChannels, pairedQueryRow, dnRow = false, pairedCells = false,
 ) => sized({ L: tokens, ELEMENTS: sequences * tokens * msaChannels }, `${PRELUDE}${ONE_TARGET}
 const int C4 = ${msaChannels / 4};
 const int WIDTH = ${width};
@@ -226,14 +227,18 @@ void main() {
 
   vec4 total = fetch4(fromTargetTex, token * C4 + group);
   int code = int(fetch1(codeTex, row));
-  if (code >= 0 && code < 32) total += fetch4(weightTex, code * C4 + group);
+${pairedCells ? `  // (a cell's species-pairing flag rides in the code: PAIRED_CODE_OFFSET, shared/af3/msa-draw.js)
+  bool paired = code >= ${PAIRED_CODE_OFFSET / 2};
+  if (paired) code -= ${PAIRED_CODE_OFFSET};
+` : ""}  if (code >= 0 && code < 32) total += fetch4(weightTex, code * C4 + group);
 ${dnRow ? `  // boltz2's DN: a DNA column's class 30, marked ${DN_CODE} on the host - class 30's row plus Boltz's DNA-unknown one
   if (code == ${DN_CODE}) total += fetch4(weightTex, 30 * C4 + group) + fetch4(dnTex, group);` : ""}
   float deletions = fetch1(deletionTex, row);
   total += clamp(deletions, 0.0, 1.0) * fetch4(weightTex, 32 * C4 + group);
   total += atan(deletions / 3.0) * (2.0 / 3.14159265358979323846)
     * fetch4(weightTex, 33 * C4 + group);
-${width > 34 && pairedQueryRow
+${width > 34 && pairedCells ? "  if (paired) total += fetch4(weightTex, 34 * C4 + group);"
+    : width > 34 && pairedQueryRow
     ? "  if (sequence == 0) total += fetch4(weightTex, 34 * C4 + group);"
     : "  // no is_paired column, or the query row does not carry it."}
   result = total;
@@ -420,7 +425,7 @@ export function embed(execution, call) {
   execution.dispatch({
     source: msaEmbedSource(
       sequences, tokens, msaFeatureWidth, msaChannels, call.msaPairedQueryRow === true,
-      w.boltz2DnMsa !== undefined),
+      w.boltz2DnMsa !== undefined, call.msaPairedCells === true && msaFeatureWidth > 34),
     output: msa,
     inputs: {
       codeTex: msaCodes, deletionTex: deletions,

@@ -93,7 +93,7 @@ export function relativeEncoding(tokens, features, maxRelativeIdx = 32,
  * from af3-any-model's with the z-init exact at 5.05e-8.
  */
 export function msaFeatures(rows, deletionMatrix, sequences, tokens, width = 34,
-                            pairedQueryRow = false) {
+                            pairedQueryRow = false, pairedCells = null) {
   const output = new Float32Array(sequences * tokens * width);
   for (let index = 0; index < sequences * tokens; index += 1) {
     const base = index * width;
@@ -107,7 +107,8 @@ export function msaFeatures(rows, deletionMatrix, sequences, tokens, width = 34,
     // The paired flag, where the model has one AND its convention puts the
     // query row in it. Row 0 is the query. rosettafold3 carries the column and
     // leaves it identically zero - see `msaPairedQueryRow` in dialect.js.
-    if (width > 34 && pairedQueryRow && index < tokens) output[base + 34] = 1;
+    // ...or, where the family built its own MSA, the flag a cell (Boltz-2, RoseTTAFold3: family-msa.js)
+    if (width > 34 && (pairedCells !== null ? pairedCells[index] !== 0 : pairedQueryRow && index < tokens)) output[base + 34] = 1;
   }
   return output;
 }
@@ -241,7 +242,8 @@ export function embed(input, weights) {
                                msaFeatureWidth,
                                weights.dialect?.msaPairedQueryRow === true
                                // (rf3: once an alignment adds a row - atomworks' residue_is_paired on the query row)
-                               || (weights.dialect?.msaPairedQueryRowAligned === true && sequences > 1));
+                               || (weights.dialect?.msaPairedQueryRowAligned === true && sequences > 1),
+                               input.msaPaired ?? null);
   const msa = linear(features, rows, msaFeatureWidth, msaChannels, weights.msaActivations);
   // boltz2's DN row: Boltz's DNA unknown, added where a DNA column reads class 30 (af3-any-model's boltz2_dn_msa)
   if (weights.boltz2DnMsa != null) {

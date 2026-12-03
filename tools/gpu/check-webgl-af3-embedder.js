@@ -31,6 +31,7 @@
  * the pair as it is at this point, so the trunk composes the two. Mistaking
  * this for "templates are optional" is the week this project already lost.
  */
+import { markPairedCodes } from "../../shared/af3/msa-draw.js";
 import { embed as cpuEmbed } from "../../cpu/af3/trunk/embedder.js";
 import { Af3EmbedderGpu } from "../../webgpu/af3/trunk/embedder.js";
 import { setHalfPrecision } from "../../webgpu/runtime/device-profile.js";
@@ -67,6 +68,9 @@ export async function main(device, args) {
   // rosettafold3 no". `--msa-width=35` without `--paired-query-row` is
   // rosettafold3, which carries the column and leaves it identically zero.
   const pairedQueryRow = flag(args, "paired-query-row");
+  // 🔴 `--paired-cells`: the flag a CELL, as Boltz-2's and RoseTTAFold3's own MSA carries it (family-msa.js) - each
+  // backend reads it out of the code (msa-draw.js PAIRED_CODE_OFFSET), the reference out of `msaPaired`
+  const pairedCells = flag(args, "paired-cells") && msaFeatureWidth > 34;
   const pairs = tokens * tokens;
   const rows = sequences * tokens;
 
@@ -136,6 +140,9 @@ export async function main(device, args) {
     msaRows[index] = Math.floor(random() * 34) - 1;
     deletionMatrix[index] = random() * 6;
   }
+  const msaPaired = pairedCells ? Uint8Array.from({ length: rows }, () => (random() < 0.5 ? 1 : 0)) : undefined;
+  const flippedPaired = msaPaired === undefined ? undefined : msaPaired.map((v) => 1 - v);
+  const codesFor = (paired) => (paired === undefined ? msaRows : markPairedCodes(msaRows, paired));
   // A sparse contact matrix, as the existing WGSL gate builds: a few covalent
   // links inside the second chain.
   const bondMatrix = withBonds ? new Float32Array(pairs) : undefined;
@@ -172,12 +179,13 @@ export async function main(device, args) {
   const ours = embed(execution, {
     targetFeat: targetTensor,
     identity,
-    msaCodes: upload(msaRows, "af3.embed.codes"),
+    msaCodes: upload(codesFor(msaPaired), "af3.embed.codes"),
     deletions: upload(deletionMatrix, "af3.embed.deletions"),
     previousPair: upload(previousPair, "af3.embed.previous-pair"),
     previousSingle: upload(previousSingle, "af3.embed.previous-single"),
     weights: uploaded, tokens, sequences, pairInitFromSingle,
     ...(msaFeatureWidth > 34 ? { msaPairedQueryRow: pairedQueryRow } : {}),
+    ...(pairedCells ? { msaPairedCells: true } : {}),
     ...(bondMatrix === undefined
       ? {} : { bondMatrix: upload(bondMatrix, "af3.embed.bonds") }),
   });
@@ -200,12 +208,13 @@ export async function main(device, args) {
     const flipped = embed(execution, {
       targetFeat: targetTensor,
       identity,
-      msaCodes: upload(msaRows, "af3.embed.codes.flipped"),
+      msaCodes: upload(codesFor(flippedPaired), "af3.embed.codes.flipped"),
       deletions: upload(deletionMatrix, "af3.embed.deletions.flipped"),
       previousPair: upload(previousPair, "af3.embed.previous-pair.flipped"),
       previousSingle: upload(previousSingle, "af3.embed.previous-single.flipped"),
       weights: other, tokens, sequences, pairInitFromSingle,
-      msaPairedQueryRow: !pairedQueryRow,
+      msaPairedQueryRow: pairedCells ? pairedQueryRow : !pairedQueryRow,
+      ...(pairedCells ? { msaPairedCells: true } : {}),
       ...(bondMatrix === undefined
         ? {} : { bondMatrix: upload(bondMatrix, "af3.embed.bonds.flipped") }),
     });
@@ -225,6 +234,7 @@ export async function main(device, args) {
     features: { residueIndex, tokenIndex, asymId, entityId, symId },
     msaRows, deletionMatrix, previousPair, previousSingle,
     ...(bondMatrix === undefined ? {} : { bondMatrix }),
+    ...(msaPaired === undefined ? {} : { msaPaired }),
   };
   const expected = cpuEmbed(
     { ...input, templateEmbedding: new Float32Array(pairs * pairChannels) }, weights);
@@ -265,6 +275,7 @@ export async function main(device, args) {
     },
     pairInitFromSingle,
     pairedQueryRow: msaFeatureWidth > 34 ? pairedQueryRow : "no is_paired column",
+    pairedCells: pairedCells ? `${msaPaired.reduce((a, b) => a + b, 0)} of ${rows} cells` : false,
     pairedMoves,
     bonds: withBonds
       ? bondMatrix.reduce((a, b) => a + b, 0) : "none (the term is zero, the weight is not)",

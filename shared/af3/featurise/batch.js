@@ -8,6 +8,7 @@
 import { af3MsaFromA3m } from "./msa-features.js";
 import { featuriseProtein } from "./featurise.js";
 import { applyChaiMsa } from "./chai-msa.js";
+import { applyBoltzMsa, applyRf3Msa, boltzChainMsa, perChainTexts } from "./family-msa.js";
 import { applyConstraints } from "./constraints.js";
 
 /**
@@ -175,6 +176,23 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     }));
     if (texts === null || !applyChaiMsa(batch, chains, texts, options.msaColumnKinds?.some((kind) => kind !== "protein") === true)) {
       batch.msaMask.fill(0); batch.profile.fill(0); batch.deletionMean.fill(0);
+    }
+  }
+  // 🔴 BOLTZ-2, INTELLIFOLD-2 AND ROSETTAFOLD3 BUILD THEIR OWN MSA, and Boltz-2 and RoseTTAFold3 read a species-pairing
+  // flag a CELL (batch.msaPaired) - family-msa.js, colabfold-cuda's boltz_pool.h and rf3_pool.h twin for twin. On
+  // AlphaFold 3's pool with the flag on the query row alone, every paired row of a complex read "unpaired".
+  const familyMsa = options.familyMsa ?? null;
+  if (familyMsa !== null && alignment !== null && alignment !== undefined) {
+    const sequences = sequence.split(":");
+    const kinds = sequences.map((_, c) => options.chainKinds?.[c] ?? "protein");
+    const texts = perChainTexts(alignment, sequences, kinds,
+      options.msaColumnKinds?.some((kind) => kind !== "protein") === true);
+    if (familyMsa === "rosettafold3") applyRf3Msa(batch, sequences, kinds, texts.paired, texts.unpaired);
+    else {
+      const if2 = familyMsa === "intellifold2";
+      const msas = sequences.map((_, c) => (kinds[c] === "protein" && (texts.unpaired[c] || texts.paired[c])
+        ? boltzChainMsa(texts.paired[c], texts.unpaired[c], if2 ? 16384 : 8192) : []));
+      applyBoltzMsa(batch, msas, if2);
     }
   }
   // 🔴 THE JOB'S POCKET AND CONTACT CONSTRAINTS, built on the finished batch as the family's own featuriser builds them,

@@ -60,7 +60,7 @@ import { af3TmScores, chainTmInfo, tmPerBinFor, tmScoreD0, tmTermsFromLogits, to
 // structure". A second Box-Muller here would make every fold a different sample
 // from the same distribution and leave nothing to compare.
 import { normalFrom } from "../../../shared/af3/random.js";
-import { mcDropoutApplies, mcDropoutKey, mcDropoutThreshold } from "../../../shared/af3/msa-draw.js";
+import { mcDropoutApplies, mcDropoutKey, mcDropoutThreshold, markPairedCodes } from "../../../shared/af3/msa-draw.js";
 import { chiralCentres, coverageOf, multichainMaskFor } from "../../../shared/af3/featurise/template-features.js";
 import { boltz2ContactTable } from "../../../shared/af3/featurise/constraints.js";
 import { fusedTemplateFeatures } from "../../../shared/af3/featurise/template-fused-features.js";
@@ -771,18 +771,22 @@ export function* foldAf3Steps(execution, call) {
   const msaOfPass = typeof msa === "function" ? msa : null;
   // (boltz2: a DNA column's class 30 marked DN_CODE, where the bundle carries Boltz's DNA-unknown row - embedder.js)
   const dnRow = hostWeights.trunk.embedder.boltz2DnMsa !== undefined && hostWeights.trunk.embedder.boltz2DnMsa !== null;
-  const markedCodes = (values) => {
-    if (!dnRow) return values;
-    if (batch.isDna === undefined) throw new Error("boltz2's DN row needs the batch's isDna");
+  const markedCodes = (values, paired) => {
+    if (!dnRow && paired === undefined) return values;
     const out = Float32Array.from(values);
-    for (let at = 0; at < out.length; at += 1) if (out[at] === 30 && batch.isDna[at % tokens]) out[at] = DN_CODE;
-    return out;
+    if (dnRow) {
+      if (batch.isDna === undefined) throw new Error("boltz2's DN row needs the batch's isDna");
+      for (let at = 0; at < out.length; at += 1) if (out[at] === 30 && batch.isDna[at % tokens]) out[at] = DN_CODE;
+    }
+    // (Boltz-2's and RoseTTAFold3's species-pairing flag a cell, after the DN mark - family-msa.js, PAIRED_CODE_OFFSET)
+    return paired === undefined ? out : markPairedCodes(out, paired);
   };
+  let msaPairedCells = msaOfPass === null ? msa.paired !== undefined : false;
   let msaCodes, deletions, msaMask;
   let sequences = msaOfPass === null ? msa.sequences : 0;
   let msaQueryDrawn = msaOfPass === null ? msa.queryDrawn !== false : true;
   if (msaOfPass === null) {
-    msaCodes = upload(markedCodes(msa.codes), "af3.msa.codes");
+    msaCodes = upload(markedCodes(msa.codes, msa.paired), "af3.msa.codes");
     deletions = upload(msa.deletions, "af3.msa.deletions");
     msaMask = upload(msa.mask, "af3.msa.mask");
   }
@@ -854,8 +858,9 @@ export function* foldAf3Steps(execution, call) {
       const drawn = msaOfPass(pass);
       sequences = drawn.sequences;
       msaQueryDrawn = drawn.queryDrawn !== false;
+      msaPairedCells = drawn.paired !== undefined;
       passMsa = [
-        execution.upload(Float32Array.from(markedCodes(drawn.codes)), "af3.msa.codes"),
+        execution.upload(Float32Array.from(markedCodes(drawn.codes, drawn.paired)), "af3.msa.codes"),
         execution.upload(Float32Array.from(drawn.deletions), "af3.msa.deletions"),
         execution.upload(Float32Array.from(drawn.mask), "af3.msa.mask"),
       ];
@@ -874,6 +879,7 @@ export function* foldAf3Steps(execution, call) {
       // its row 0, as webgpu/af3/fold.js has it)
       msaPairedQueryRow: (flags.msaPairedQueryRow || (flags.msaPairedQueryRowAligned && sequences > 1))
         && msaQueryDrawn,
+      msaPairedCells,
       // the token bonds (every family's z-init term, zero for a bond-free input) and boltz2's bond orders
       bondMatrix: batchTensors.bondMatrix, bondOrderMatrix: batchTensors.bondOrderMatrix,
       contactTerms: batchTensors.contactTerms,
