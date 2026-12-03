@@ -1376,11 +1376,17 @@ export function featuriseProtein(sequence, options = {}) {
   for (let token = 0; token < tokens; token += 1) {
     if (ownProfile(token)) continue;
     const depth = depthOf(token);
+    // counted, then divided once, as AF3's compute_msa_profile counts (a float32 add of 1/depth a row drifts by ~1e-4
+    // at depth 10k); the deletion sum likewise
+    const counts = new Float64Array(RESTYPES);
+    let deletions = 0;
     for (let row = 0; row < depth; row += 1) {
       const code = codeAt(row, token);
-      if (code >= 0 && code < RESTYPES) profile[token * RESTYPES + code] += 1 / depth;
-      deletionMean[token] += deletionAt(row, token) / depth;
+      if (code >= 0 && code < RESTYPES) counts[code] += 1;
+      deletions += deletionAt(row, token);
     }
+    for (let k = 0; k < RESTYPES; k += 1) if (counts[k] > 0) profile[token * RESTYPES + k] = counts[k] / depth;
+    deletionMean[token] = deletions / depth;
   }
 
   // (at its code in the alignment's QUERY ROW, which is its aatype except where a dialect gives

@@ -57,8 +57,8 @@ function records(text) {
 
 /**
  * The texts' rows, per protein chain: the chain's slice of every PAIRED row (if it has a paired alignment at all) and
- * of every UNPAIRED row it has a residue in (the merged unpaired block is block-diagonal - a row is one chain's homolog
- * with gaps elsewhere).
+ * of every UNPAIRED row it has a residue in (the merged unpaired block is dense, row k of every chain side by side, so a
+ * row that is all gap in a chain's columns is a pad, not one of that chain's homologs).
  */
 function chainRows(texts, offsets, lengths, chain) {
   const width = offsets[offsets.length - 1] + lengths[lengths.length - 1];

@@ -75,8 +75,10 @@ const CODES_OF_KIND = { protein: AF3_MSA_CODES, rna: AF3_RNA_MSA_CODES, dna: AF3
  * `unpaired_msa`, and the model's `msa` is the first followed by the second.
  * The paired block's rows line up ACROSS chains - row s is one species in every
  * chain - which is what lets the model read coevolution between chains; the
- * unpaired block is block-diagonal, each chain's homologs against gaps
- * everywhere else. A merged single alignment can only be the unpaired block.
+ * unpaired block is DENSE, each chain's k-th homolog beside every other chain's
+ * k-th (AF3 supplement section 2.3, merging_features.merge_msa_features: "the
+ * network sees many more MSA sequences per-chain"; AlphaFold-Multimer's was
+ * block-diagonal). A merged single alignment can only be the unpaired block.
  *
  * 🔴 AN ABSENT PAIRED BLOCK IS THE QUERY, NOT NOTHING (`Msa.sequences or
  * [query_sequence]`), and AF3 keeps the unpaired block's own query row as well.
@@ -93,7 +95,7 @@ const CODES_OF_KIND = { protein: AF3_MSA_CODES, rna: AF3_RNA_MSA_CODES, dna: AF3
  *
  * A complex needs no special case here: the rows of a merged complex A3M are
  * already the full token length, with gaps where a chain has no homolog. Which
- * merge produced them - paired or block-diagonal - is the caller's decision,
+ * merge produced them - paired or dense - is the caller's decision,
  * and is what the two arguments distinguish.
  *
  * @param {{paired?: string|null, unpaired?: string|null,
@@ -111,32 +113,120 @@ const CODES_OF_KIND = { protein: AF3_MSA_CODES, rna: AF3_RNA_MSA_CODES, dna: AF3
  *   deduplication and before the crop, which is where AF3 computes it.
  */
 /**
- * A block's rows as OpenFold3 reads its main MSA: per chain, the first `cap` rows (the chain's query first), deduplicated
- * on the aligned (insertion-free) row. `chainOfColumn` names each column's chain; absent, every column is one chain.
+ * A block's rows as OpenFold3 reads its main MSA (openbind0's `mainMsaCap`; af3-any-model prepare_input's of3_main_msa):
+ * EACH CHAIN'S OWN rows - its query, then every row whose segment is not a pad - the first `cap` of them, deduplicated on
+ * the aligned (insertion-free) segment, then the chains stacked side by side again, row k beside row k, a shorter one
+ * padded with gaps. The block is dense (mergeRowAlignedChainA3ms, AF3's own layout), so a row is NOT one chain's: this
+ * used to give a row to the chain of its first filled column, which on a complex capped and deduplicated every chain's
+ * rows as the first chain's. Protein and RNA chains, as the reference; a DNA chain's rows pass through.
+ * `chainOfColumn` names each column's chain; absent, every column is one chain.
  */
-export function capMainMsa(parsed, cap, chainOfColumn) {
-  const chainOf = (row) => {
-    const aligned = parsed.sequences[row];
-    for (let column = 0; column < aligned.length; column += 1) {
-      if (aligned[column] !== "-") return chainOfColumn === undefined ? 0 : chainOfColumn[column];
-    }
-    return chainOfColumn === undefined ? 0 : chainOfColumn[0];
-  };
-  const counted = new Map(), seen = new Map();
-  const keep = [0];
-  for (let row = 1; row < parsed.depth; row += 1) {
-    const chain = chainOf(row);
-    if (!seen.has(chain)) { seen.set(chain, new Set([parsed.sequences[0]])); counted.set(chain, 1); }
-    const n = counted.get(chain);
-    counted.set(chain, n + 1);
-    if (n >= cap || seen.get(chain).has(parsed.sequences[row])) continue;
-    seen.get(chain).add(parsed.sequences[row]);
-    keep.push(row);
+export function capMainMsa(parsed, cap, chainOfColumn, columnKinds) {
+  const length = parsed.length ?? parsed.sequences[0].length;
+  const ranges = [];
+  for (let column = 0; column < length; column += 1) {
+    const chain = chainOfColumn === undefined ? 0 : chainOfColumn[column];
+    if (ranges.length === 0 || ranges[ranges.length - 1].chain !== chain) ranges.push({ chain, from: column, to: column });
+    ranges[ranges.length - 1].to = column + 1;
   }
-  if (keep.length === parsed.depth) return parsed;
-  return { ...parsed, descriptions: keep.map((r) => parsed.descriptions[r]),
-           rawSequences: keep.map((r) => parsed.rawSequences[r]), sequences: keep.map((r) => parsed.sequences[r]),
-           deletionMatrix: keep.map((r) => parsed.deletionMatrix[r]), depth: keep.length };
+  const lists = ranges.map(({ from, to }) => {
+    const capped = (columnKinds?.[from] ?? "protein") !== "dna";
+    const rows = [];
+    for (let row = 0; row < parsed.depth; row += 1) {
+      const one = { sequence: parsed.sequences[row].slice(from, to), deletions: parsed.deletionMatrix[row].slice(from, to) };
+      if (row > 0 && /^-*$/.test(one.sequence)) continue;      // (a pad, not one of the chain's records)
+      rows.push(one);
+    }
+    if (!capped) return rows;
+    const seen = new Set();
+    return rows.slice(0, cap).filter((one) => (seen.has(one.sequence) ? false : (seen.add(one.sequence), true)));
+  });
+  const depth = Math.max(...lists.map((rows) => rows.length));
+  const sequences = [], deletionMatrix = [];
+  for (let row = 0; row < depth; row += 1) {
+    let sequence = "";
+    const deletions = [];
+    ranges.forEach(({ from, to }, k) => {
+      const one = lists[k][row];
+      sequence += one === undefined ? "-".repeat(to - from) : one.sequence;
+      for (let at = 0; at < to - from; at += 1) deletions.push(one === undefined ? 0 : one.deletions[at]);
+    });
+    sequences.push(sequence);
+    deletionMatrix.push(deletions);
+  }
+  if (depth === parsed.depth && sequences.every((one, row) => one === parsed.sequences[row])) return parsed;
+  return { ...parsed, descriptions: sequences.map((_, row) => `row ${row}`), rawSequences: sequences.slice(), sequences,
+           deletionMatrix, depth };
+}
+
+/**
+ * A complex's paired rows as AF3's species pairing keeps them (msa_pairing.create_paired_features), the rows being the
+ * species (ColabFold pairs by row; an all-gap segment is its "no hit here"): the query, then only rows with a hit in at
+ * least two chains (`num_chains <= 1: continue`), those in more chains first and, within that, in their own order
+ * (AF3 ranks by the summed log row index). On ColabFold's own output this changes nothing; a pairedMsa given for one
+ * chain alone pairs with nothing and is dropped, as AF3 drops it.
+ */
+export function pairedByHits(paired, chainOfColumn) {
+  const length = paired.length ?? paired.sequences[0].length;
+  const ranges = [];
+  for (let column = 0; column < length; column += 1) {
+    const chain = chainOfColumn === undefined ? 0 : chainOfColumn[column];
+    if (ranges.length === 0 || ranges[ranges.length - 1].chain !== chain) ranges.push({ chain, from: column, to: column });
+    ranges[ranges.length - 1].to = column + 1;
+  }
+  const hits = (row) => ranges.filter(({ from, to }) => /[^-]/.test(paired.sequences[row].slice(from, to))).length;
+  const order = [];
+  for (let row = 1; row < paired.depth; row += 1) { const k = hits(row); if (k >= 2) order.push({ row, k }); }
+  order.sort((x, y) => y.k - x.k || x.row - y.row);
+  const keep = [0, ...order.map((one) => one.row)];
+  if (keep.length === paired.depth && keep.every((row, at) => row === at)) return paired;
+  return { ...paired, descriptions: keep.map((r) => paired.descriptions[r]), rawSequences: keep.map((r) => paired.rawSequences[r]),
+           sequences: keep.map((r) => paired.sequences[r]), deletionMatrix: keep.map((r) => paired.deletionMatrix[r]),
+           depth: keep.length };
+}
+
+/**
+ * AF3's resolve_msa_overlaps on a complex (msa_pairing.deduplicate_unpaired_sequences, run when the fold has more than
+ * one unique protein sequence): each chain's unpaired rows that repeat its query or one of its paired rows - the chain's
+ * own columns, compared code for code - are dropped, and the chains stacked side by side again. AF3 does it per chain
+ * BEFORE stacking, so a chain's rows move up independently; dropping whole dense rows (this port's old rule: the
+ * unpaired block's first row) left a query-identical homolog in, and on an unpaired-only complex the query twice.
+ */
+export function dedupeUnpairedAgainstPaired(unpaired, paired, chainOfColumn, keyOf) {
+  const length = unpaired.length ?? unpaired.sequences[0].length;
+  const ranges = [];
+  for (let column = 0; column < length; column += 1) {
+    const chain = chainOfColumn === undefined ? 0 : chainOfColumn[column];
+    if (ranges.length === 0 || ranges[ranges.length - 1].chain !== chain) ranges.push({ chain, from: column, to: column });
+    ranges[ranges.length - 1].to = column + 1;
+  }
+  const lists = ranges.map(({ from, to }) => {
+    const seen = new Set([keyOf(unpaired.sequences[0], from, to)]);
+    if (paired !== null) for (let row = 0; row < paired.depth; row += 1) seen.add(keyOf(paired.sequences[row], from, to));
+    const rows = [];
+    for (let row = 1; row < unpaired.depth; row += 1) {
+      const sequence = unpaired.sequences[row].slice(from, to);
+      if (/^-*$/.test(sequence)) continue;                     // (a pad, not one of the chain's records)
+      if (seen.has(keyOf(unpaired.sequences[row], from, to))) continue;
+      rows.push({ sequence, deletions: unpaired.deletionMatrix[row].slice(from, to) });
+    }
+    return rows;
+  });
+  const depth = Math.max(0, ...lists.map((rows) => rows.length));
+  const sequences = [], deletionMatrix = [];
+  for (let row = 0; row < depth; row += 1) {
+    let sequence = "";
+    const deletions = [];
+    ranges.forEach(({ from, to }, k) => {
+      const one = lists[k][row];
+      sequence += one === undefined ? "-".repeat(to - from) : one.sequence;
+      for (let at = 0; at < to - from; at += 1) deletions.push(one === undefined ? 0 : one.deletions[at]);
+    });
+    sequences.push(sequence);
+    deletionMatrix.push(deletions);
+  }
+  return { ...unpaired, descriptions: sequences.map((_, row) => `row ${row}`), rawSequences: sequences.slice(), sequences,
+           deletionMatrix, depth };
 }
 
 /**
@@ -219,13 +309,29 @@ export function af3MsaFromA3m(alignment, options = {}) {
   // 🔴 OPENFOLD3's MAIN MSA (openbind0's `mainMsaCap`): each chain's first N rows of its unpaired alignment,
   // deduplicated ignoring insertions, are all it reads - its profile and deletion mean included - where AlphaFold 3
   // keeps every row (af3-any-model b84aa69: on msa_gappy 6530 of 21577 rows, profile max|d| 0.18 without). The block
-  // here is block-diagonal - each chain's rows fill its own columns under one full-length query - so a row's chain is
-  // the chain of its first filled column, and a chain's own query (row zero) counts as its first row.
+  // here is dense (row k of every chain side by side), so capMainMsa cuts each chain's own columns, caps and
+  // deduplicates them, and stacks them again - a chain's own query (row zero) counts as its first row.
   const capped = (parsed) => (parsed === null || !(options.mainMsaCap > 0) ? parsed
-    : capMainMsa(parsed, options.mainMsaCap, options.chainOfColumn));
+    : capMainMsa(parsed, options.mainMsaCap, options.chainOfColumn, columnKinds));
   const protenix = (parsed) => (options.protenixUnpairedMsa === true
     ? pairedIntoUnpaired(parsed, parse(texts.paired), options.chainOfColumn, columnKinds) : parsed);
-  const unpaired = protenix(capped(parse(texts.unpaired)));
+  let unpaired = protenix(capped(parse(texts.unpaired)));
+  const unpairedAsGiven = unpaired;   // (the profile's rows when no separate profile block: before any dedup, as AF3's)
+  // 🔴 AF3's PAIRING RULE (features.py: need_msa_pairing = more than one unique protein sequence; `options.pairing`).
+  // Without it AF3 reads no paired MSA at all and removes nothing; with it, each chain's unpaired rows that repeat its
+  // query or a paired row go (dedupeUnpairedAgainstPaired). Protenix's and OpenDDE's unpaired MSA carries their paired
+  // rows by design (pairedIntoUnpaired) and is left as it is; genuine Protenix is what decides those.
+  let pairedRows = options.pairing === false && options.protenixUnpairedMsa !== true ? null : paired;
+  const resolved = options.pairing === true && unpaired !== null && options.protenixUnpairedMsa !== true;
+  if (resolved && pairedRows !== null) pairedRows = pairedByHits(pairedRows, options.chainOfColumn);
+  if (resolved) {
+    const keyOf = (aligned, from, to) => {
+      let key = "";
+      for (let column = from; column < to; column += 1) key += String.fromCharCode(65 + codeOf(aligned, column));
+      return key;
+    };
+    unpaired = dedupeUnpairedAgainstPaired(unpaired, pairedRows, options.chainOfColumn, keyOf);
+  }
   // 🔴 THE PROFILE IS COMPUTED BEFORE DEDUPLICATION, over the chain's FULL
   // unpaired alignment. AF3's features.py calls get_profile_features on every
   // chain and only then runs msa_pairing.deduplicate_unpaired_sequences, so the
@@ -233,7 +339,7 @@ export function af3MsaFromA3m(alignment, options = {}) {
   // what survives is the natural reading and it is a different feature - on a
   // target with good pairing most of the unpaired block is removed, so most of
   // the profile would be missing from it.
-  let unpairedProfile = (texts.unpairedProfile ? protenix(capped(parse(texts.unpairedProfile))) : null) ?? unpaired;
+  let unpairedProfile = (texts.unpairedProfile ? protenix(capped(parse(texts.unpairedProfile))) : null) ?? unpairedAsGiven;
   // (rf3: atomworks' MSA is one block a chain - its query, its paired rows, its unpaired rows, none dropped - and its
   // profile is over that block; the rows the model reads stay this port's, the profile's are atomworks')
   if (options.rf3ProfileMsa === true && paired !== null) {
@@ -268,8 +374,13 @@ export function af3MsaFromA3m(alignment, options = {}) {
   // 🔴 NOTHING IS PINNED, AND THE QUERY IS SAFE ANYWAY. featuriseProtein writes the query as row zero of the finished
   // array and these blocks are appended after it; the trunk's draw then treats row zero like any other, as AF3's
   // gumbel shuffle does (see msa-draw.js).
-  const pairedBlock = paired === null ? 1 : paired.depth + 1;
-  const pairedPool = paired === null ? 0 : Math.min(paired.depth, Math.min(pairedBlock, AF3_MSA_SIZE / 2) - 1);
+  // 🔴 ...AND ON A COMPLEX THE PAIRED BLOCK HOLDS THE QUERY ONCE: AF3 pairs by species and the paired A3M's own first row
+  // (its query) carries none, so it is not a pairing row - measured against AF3's pipeline pairing 9yw4's rows itself.
+  // The "one row taller" block above is the no-pairing case (a monomer), where every paired row is read as it is.
+  const pairedFrom = resolved && pairedRows !== null ? 1 : 0;
+  const pairedBlock = pairedRows === null ? 1 : pairedRows.depth + 1 - pairedFrom;
+  const pairedPool = pairedRows === null ? 0
+    : pairedFrom + Math.min(pairedRows.depth - pairedFrom, Math.min(pairedBlock, AF3_MSA_SIZE / 2) - 1);
   const unpairedPool = unpaired === null ? 0 : Math.min(unpaired.depth, AF3_MSA_SIZE - Math.min(pairedBlock, AF3_MSA_SIZE / 2));
 
   const msa = [];
@@ -297,7 +408,7 @@ export function af3MsaFromA3m(alignment, options = {}) {
 
   // The paired block contributes its rows AFTER the first: row zero is the
   // query, and featuriseProtein has already written it from the sequence.
-  append(paired, 0, pairedPool);
+  append(pairedRows, pairedFrom, pairedPool);
   // +1 because unpairedFrom indexes the full array, whose row zero is the query.
   const unpairedFrom = msa.length + 1;
   // 🔴 AND THE UNPAIRED BLOCK SKIPS ITS OWN QUERY WHEN THERE IS A PAIRED ONE.
@@ -307,7 +418,8 @@ export function af3MsaFromA3m(alignment, options = {}) {
   // twice and leaves the batch one row taller than AF3's, which is exactly how
   // it was found. With no paired block the unpaired query IS row zero's source
   // and must stay.
-  const unpairedStart = paired === null ? 0 : 1;
+  // (resolved: the query is gone from it already, with every other repeat of a paired row)
+  const unpairedStart = resolved || pairedRows === null ? 0 : 1;
   append(unpaired, unpairedStart, unpairedPool);
   const unpairedRows = msa.length + 1 - unpairedFrom;
 

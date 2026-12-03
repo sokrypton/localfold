@@ -54,10 +54,12 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
       ...(options.protenixUnpairedMsa === true ? { protenixUnpairedMsa: true } : {}),
       ...(options.rf3ProfileMsa === true ? { rf3ProfileMsa: true } : {}),
       ...(options.if2ProfileMsa === true ? { if2ProfileMsa: true } : {}),
-      ...((options.mainMsaCap ?? null) === null && options.protenixUnpairedMsa !== true && options.rf3ProfileMsa !== true
-          && options.if2ProfileMsa !== true ? {} : {
-        chainOfColumn: sequence.split(":").flatMap((chain, index) => Array(chain.length).fill(index)),
-      }),
+      // AF3's pairing rule: more than one unique protein sequence (features.py need_msa_pairing)
+      pairing: new Set(sequence.split(":").filter((_, c) => (options.chainKinds?.[c] ?? "protein") === "protein")).size > 1,
+      // each column's chain: the chains the alignment spans (every polymer chain where the columns name their kinds, the
+      // protein chains otherwise)
+      chainOfColumn: sequence.split(":").flatMap((chain, index) => (options.msaColumnKinds !== undefined
+        || (options.chainKinds?.[index] ?? "protein") === "protein" ? Array(chain.length).fill(index) : [])),
     });
   const batch = featuriseProtein(sequence, {
     ...(options.ligands === undefined ? {} : { ligands: options.ligands }),
