@@ -9,6 +9,7 @@
 import { ccdUrl } from "../af3/featurise/ccd-component.js";
 import { STANDARD_COMPONENTS } from "../af3/featurise/standard-components.js";
 import { smilesComponent } from "../chem/component.js";
+import { inchiRoundTrip } from "../chem/inchi-roundtrip.js";
 import { CROSSLINKER_COMPONENTS } from "../chem/crosslinkers.js";
 
 /**
@@ -43,31 +44,38 @@ const SYMBOLS = ["H", "HE", "LI", "BE", "B", "C", "N", "O", "F", "NE", "NA", "MG
   "SR", "Y", "ZR", "NB", "MO", "TC", "RU", "RH", "PD", "AG", "CD", "IN", "SN", "SB", "TE", "I"];
 
 /**
- * Each SMILES ligand's template, from this port's own conformer (shared/chem): its atoms in SMILES order, named
- * element-and-counter, centred on their mean. BioEmu2 itself draws an unseeded RDKit conformer named by canonical
- * rank, so no port reproduces that draw; see shared/bioemu2/featurise.js.
+ * Each SMILES ligand's template as BioEmu2 builds it (af3-any-model's bioemu2_features.py smiles_template): the
+ * molecule RDKit's InChI round trip returns - MolFromInchi(MolToInchi(MolFromSmiles(smiles))), so InChI's canonical
+ * atom order, its normalised charges and bonds - named as smiles_template names it (inchi-roundtrip.js, which holds
+ * all of that to RDKit and to af3-any-model's own template). The coordinates are this port's conformer (shared/chem),
+ * each round-trip atom on its SMILES atom (`order`), centred on their mean: BioEmu2 embeds an unseeded RDKit conformer,
+ * a random draw no port reproduces. colabfold-cpp's bioemu2_export.h smilesTemplate is the twin.
  */
 export async function smilesTemplates(job) {
   const out = {};
   for (const chain of job.chains) {
     if (chain.smiles == null) continue;
     const component = await smilesComponent(chain.smiles);
-    const counts = {};
-    const names = component.atoms.map((a) => {
-      const symbol = SYMBOLS[a.element - 1] ?? "X";
-      counts[symbol] = (counts[symbol] ?? 0) + 1;
-      return `${symbol}${counts[symbol]}`;
+    const trip = inchiRoundTrip(chain.smiles);
+    const heavy = [];
+    trip.atoms.forEach((atom, i) => { if (atom.element !== 1) heavy.push(i); });
+    const placed = heavy.map((i, k) => {
+      const from = trip.order[i];
+      const atom = from >= 0 ? component.atoms[from] : undefined;
+      if (atom === undefined || atom.element !== trip.bioemu2.element[k]) {
+        throw new Error(`BioEmu2: SMILES ${chain.smiles}: the InChI round trip's atom ${i} has no matching SMILES atom`);
+      }
+      return atom;
     });
-    const n = component.atoms.length;
+    const n = placed.length;
     const mean = [0, 0, 0];
-    for (const a of component.atoms) { mean[0] += a.x / n; mean[1] += a.y / n; mean[2] += a.z / n; }
+    for (const a of placed) { mean[0] += a.x / n; mean[1] += a.y / n; mean[2] += a.z / n; }
     const coords = new Float32Array(n * 3);
-    component.atoms.forEach((a, i) => {
+    placed.forEach((a, i) => {
       coords[i * 3] = a.x - mean[0]; coords[i * 3 + 1] = a.y - mean[1]; coords[i * 3 + 2] = a.z - mean[2];
     });
-    out[chain.id] = { names, element: component.atoms.map((a) => a.element),
-                      charge: component.atoms.map((a) => a.charge ?? 0), coords,
-                      bonds: component.bonds.map((b) => [b.from, b.to]) };
+    out[chain.id] = { names: trip.bioemu2.names, element: trip.bioemu2.element, charge: trip.bioemu2.charge, coords,
+                      bonds: trip.bioemu2.bonds };
   }
   return out;
 }

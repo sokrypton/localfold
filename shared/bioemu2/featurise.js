@@ -29,12 +29,12 @@
  *     first for a heteromer that has them), 4092 rows, deletion value
  *     pi/2 * atan(d / 3) - not AF3's 2/pi.
  *
- * 🔴 A SMILES LIGAND IS NOT EXACT AND CANNOT BE. The vendor draws its conformer
- * with an UNSEEDED ETKDG and names its atoms by RDKit's canonical rank, in the
- * InChI round trip's order, so two vendor runs disagree with each other. Here
- * the caller hands in a component (shared/chem's conformer), whose atoms keep
- * their SMILES order and element-and-counter names. The model reads the name
- * as an atom feature, so this is a modelling difference and it is the only one.
+ * 🔴 A SMILES LIGAND IS EXACT BUT FOR ITS COORDINATES. The vendor builds it from RDKit's InChI round trip
+ * (MolFromInchi(MolToInchi(MolFromSmiles))): InChI's canonical atom order, its normalised charges and bonds, the
+ * atoms named by canonical rank - all of which shared/chem/inchi-roundtrip.js reproduces without RDKit and inputs.js
+ * smilesTemplates hands in (equal to af3-any-model's own smiles_template, names, elements, charges and bonds). The
+ * conformer is an UNSEEDED ETKDG in the vendor, a random draw: here it is shared/chem's, each atom placed on its
+ * SMILES atom.
  */
 import { loopOf, ELEMENT_SYMBOLS } from "../af3/featurise/ccd-component.js";
 import { STANDARD_COMPONENTS } from "../af3/featurise/standard-components.js";
