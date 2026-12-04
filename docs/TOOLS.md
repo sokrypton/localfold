@@ -6,7 +6,7 @@ line of the named file's own header, copied rather than written, so an entry
 cannot drift from the thing it describes. To change an entry, change the
 file's header and regenerate.
 
-This is the exhaustive list. **CLAUDE.md's table is the one to read first** -
+This is the exhaustive list. **docs/TOOLS-GUIDE.md's table is the one to read first** -
 it is organised by the question a tool answers and says which arms are traps,
 which is what you want when you know what you are asking. Come here when you
 do not know whether a tool already exists.
