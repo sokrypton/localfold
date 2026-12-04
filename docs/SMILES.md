@@ -704,6 +704,105 @@ unique names and holds together under the sampler, and it will not see a
 conformer that is subtly rather than grossly wrong.
 `check-smiles-conformer.mjs` is what resolves that, at 0.03 A against RDKit.
 
+## 🔴 RDKit's canonical atom ranks, and the molecule RDKit actually builds (2026-12-04)
+
+Boltz-2, IntelliFold-2, ESMFold2 and BioEmu2 name a SMILES ligand's atoms the
+way their genuine featurisers do - `Chem.AddHs(Chem.MolFromSmiles(s))`, then
+`AllChem.CanonicalRankAtoms`, then `SYMBOL + str(rank + 1)` per heavy atom - and
+an atom name is a model input. `shared/chem/canon-rank.js` is RDKit's
+`Canon::rankMolAtoms` (new_canon.h/.cpp, Release_2026_03_6) at the Python
+defaults, comparator for comparator, including the state the comparators
+mutate and `hanoi`'s merge order; colabfold-cuda's `cpp/featurise/canon_rank.h`
+is its twin. `npm run test:canon-rank` (`tools/check-canon-rank.mjs`, oracle
+`tools/oracle/dump_rdkit_canon_rank.py`):
+
+```
+RDKit 2026.03.6: 1905 SMILES of 162 molecules - 162 exact in every writing
+ranks        1905/1905 equal to CanonicalRankAtoms
+molecule     1905/1905 equal to RDKit's AddHs(MolFromSmiles) - atoms, neighbour order, tags, rings, charges, bond types, E/Z
+bond types   1905/1905 molecules (26068 bonds) equal to RDKit's
+native twin  ranks 1905/1905, bond orders 1905/1905 equal to this port
+```
+
+over the 74-molecule corpus, 88 more chosen for the branch they decide (CASP
+ligands, ions, E/Z pairs, ring stereo, spurious tags, perceived aromaticity,
+hypervalent forms, degree-regular cages) and RDKit's own re-writings of each -
+tie breaking reads the ATOM ORDER, so a ranking right on one writing and wrong
+on another is wrong. The `molecule` line asserts the INPUT whole, because a
+chiral tag moves a rank only where it breaks a symmetric tie: the wrong hand on
+a unique atom ranks the same and is still the wrong molecule.
+
+A stress run over 4000 CCD components nobody chose (`--ccd components.cif`,
+11864 SMILES): **3968 exact in every writing; of the 32 that are not, 31 are
+metal complexes and one is rifabutin** (below). The C++ twin equals the
+JavaScript on all 11864, and `tools/chem-probe.mjs` against `chem-probe` - the
+whole component, names, coordinates and bonds - is byte-identical over 2518.
+
+Every arm watched failing when removed (ranks / molecule, of 1905): no E/Z
+1895 / 1855, inverted tags 1574 / 1311, no tag inversion quirk 1905 / 1859, no
+tag clean-up 1904 / 1901, no ring-stereo survival 1843 / 1843, no
+special-symmetry pass 1862, no chirality pass 1848, no aromaticity 1256 / 1141,
+no tie breaking 138, signed charges 1810, RDKit's kept `[H]` merged 1897 /
+1897, no clean-up 1903 / 1901, closures ordered by opener 1905 / 1558.
+
+🔴 **THE HARD HALF WAS THE MOLECULE, NOT THE ALGORITHM.** `rdkit-view.js`
+re-derives what RDKit's molecule carries and `parseSmiles` did not:
+
+- **Aromaticity is PERCEIVED**, on the Kekule structure, by RDKit's default
+  model (Aromaticity.cpp: donor types, Hueckel over fused combinations, fusing
+  bonds left out). `C1=CC=CC=C1` is aromatic, azulene's fusing bond is not, and
+  a bond between aromatic atoms of two DIFFERENT rings is SINGLE.
+- **RDKit's bond order**: chain bonds as created, then the ring closures in
+  DIGIT order (its bookmarks are a map on the number), then as they closed -
+  ATP's reused `1` comes before the purine's `2`. A closure begins at its
+  closing atom unless the OPENING digit carried a bond order (`C=1CCCC1`,
+  `c-2`), when it begins at the opener; a `/` there does not count.
+- **Chiral tags relative to that order**, hydrogen last, kept only where the
+  legacy stereo perception keeps them (legacy CIP ranks, R/S, E/Z, the
+  ring-stereo special cases, a tag on a non-centre removed) - and RDKit's own
+  quirk: a degree-three centre with no bracket H, ONE ring-closure digit and no
+  multiple bond takes an extra swap (`chiralAtomNeedsTagInversion`, "F[C@]1CCO1
+  needs to remain @"), so a bridgehead `[N@]2` or a sulfonium `[S@+]2` reads
+  the other hand from the geometry. Found by the CCD run (RJG, NK1, DDD).
+- **AddHs clears computed properties**, so `_ringStereoAtoms` is gone and the
+  ranking's ring-stereo branches never fire - measured, not assumed.
+- **RDKit compares a charge as `unsigned int`**: a negative charge ranks above
+  every positive one. Read as signed, acetate's two oxygens swap.
+- **RDKit keeps some `[H]` as atoms** (an isotope; a `/` mark defining a double
+  bond's stereo, `[H]/N=C...`, the commonest CCD failure before it), and they are ranked.
+
+🔴 **FOUR FIXES THAT REACH EVERY FAMILY, NOT JUST THE NAMES.**
+- **Bond types.** A component's orders were the WRITTEN case: a bond between
+  two lowercase atoms was AROMATIC, so 9yv2's pyrrole-pyrazole link and any
+  aryl-aryl bond written without `-` were AROMATIC where RDKit (and genuine
+  Boltz-2) has SINGLE, and a Kekule-written benzene was 1s and 2s.
+  `smilesComponent` takes RDKit's perceived types (`rdkitBondOrders`) - 10 of
+  1769 SMILES change, 34 bonds (porphine, 9yv2, biphenyl, terphenyl, bipyridyl,
+  Kekule benzene/toluene/pyridone, azulene, a heme fragment).
+- **RDKit's `cleanUp`** runs first, so a hypervalent `O=N(=O)c1ccccc1` is the
+  zwitterion `O=[N+]([O-])c1ccccc1` every RDKit featuriser reads (likewise
+  `N#N`, `C=P(=O)X`, perchlorate) - charges and orders.
+- **A closure's direction** in the component follows RDKit's begin atom, which
+  is the opener after `=1`/`-2`.
+- **A merged `[H]` keeps its written place** (`"H"`, -2 in C++):
+  `N[C@](C)([H])O` - the hydrogen third - had read it second and built the
+  wrong enantiomer.
+
+`test:smiles` (74/74, 43/43, 1148 re-writings), `test:smiles-batch` (20/20),
+`test:batch` and `npm test` (1605/0) all pass with them.
+
+**Where it stops, said out loud.** A metal bonded to a hypervalent atom: RDKit's
+`cleanUpOrganometallics` turns that bond DATIVE, changing its type and the rings
+(a dative bond closes none), and a dative arrow `->` - how RDKit re-writes one -
+is refused by the parser. 31 of the 32 CCD disagreements are this (Ru, Pt, Fe,
+Co, Ir, Cu, Zn, Mg complexes, aqua ions, and curium, which the element table
+lacks). The 32nd is **rifabutin** (RBT): two 24-membered rings of equal size
+where RDKit's `symmetrizeSSSR` keeps one and `smallestRings` keeps both, so
+ring COUNTS differ - its ranks are still exact; matching it means porting
+RDKit's own findSSSR and its "extra rings". Two approximations reached by
+nothing measured: a three-coordinate N's SP3/conjugation test (it decides only
+an N in a three-ring or at a bridgehead) and RDKit's radical assignment.
+
 ## Still open
 
 - **Bonded chemistry**, which is `bondedAtomPairs` in the job format and three

@@ -19,6 +19,7 @@
  */
 
 import { parseSmiles } from "./smiles.js";
+import { rdkitBondOrders } from "./rdkit-view.js";
 import { chiralCentres, doubleBondStereo } from "./stereo.js";
 import {
   distanceBounds, smoothBounds, embedBounds, refineCoordinates, planarQuadruples,
@@ -126,6 +127,7 @@ export async function smilesComponent(smiles, options = {}) {
     leaving: false,
   }));
   nameAtoms(atoms, graph);
+  const orders = rdkitBondOrders(graph);
 
   return {
     code,
@@ -134,12 +136,18 @@ export async function smilesComponent(smiles, options = {}) {
     // AF3's bond-order feature takes - not their Kekule 1s and 2s, so a SMILES ligand and its
     // dictionary twin hand the model the same bond orders
     // ...and a RING-CLOSURE bond from the atom that closes the ring to the one that opened it, as
-    // RDKit creates it (C1CC1: (0,1) (1,2) (2,0)) and so as AlphaFold 3's SMILES path lists it - the
+    // RDKit creates it (C1CC1: (0,1) (1,2) (2,0); but C=1CCCC1, a bond order at the opening digit,
+    // begins at the opener: (0,4)) and so as AlphaFold 3's SMILES path lists it - the
     // direction is a feature for a model that does not symmetrise its bonds (AF3's kitchen-sink job:
     // its SMILES ligand's three ring bonds came out reversed against the reference's batch)
-    bonds: graph.bonds.map((bond) => ({
-      from: bond.ring ? bond.to : bond.from, to: bond.ring ? bond.from : bond.to,
-      order: bond.aromatic ? 4 : Math.round(bond.order),
+    // ...and AROMATIC only where RDKit's aromaticity model PERCEIVES it, the bond orders every
+    // genuine featuriser reads off `Chem.MolFromSmiles`: a bond between aromatic atoms of two
+    // different rings (9yv2's pyrrole-pyrazole link, any aryl-aryl bond written without `-`) is
+    // SINGLE, where taking the written case had typed it AROMATIC
+    bonds: graph.bonds.map((bond, k) => ({
+      from: bond.ring && !bond.fromOpener ? bond.to : bond.from,
+      to: bond.ring && !bond.fromOpener ? bond.from : bond.to,
+      order: orders[k],
     })),
     smiles,
     conformerError: best.error,

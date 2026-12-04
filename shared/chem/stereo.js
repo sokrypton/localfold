@@ -83,6 +83,25 @@ export function chiralCentres(graph) {
  */
 function neighbourOrder(graph, lists, centre) {
   const atom = graph.atoms[centre];
+  const order = writtenNeighbourOrder(graph, lists, centre);
+  if (order === null) return null;
+  // A centre needs exactly four things to be tetrahedral. Three means one
+  // implicit hydrogen that the bracket did not declare, which for a chiral
+  // centre is a contradiction rather than something to infer: `[C@](C)(N)O`
+  // has three neighbours and no `H`, and OpenSMILES leaves it undefined.
+  if (order.length !== 4) return null;
+  // ...and more than one hydrogen on a centre makes it not a centre at all.
+  if (atom.hydrogens > 1) return null;
+  return order;
+}
+
+/**
+ * The written order alone, of whatever length: `canon-rank.js` reads a
+ * three-coordinate centre (a sulfoxide's `[S@]`) too, which a conformer does
+ * not drive.
+ */
+export function writtenNeighbourOrder(graph, lists, centre) {
+  const atom = graph.atoms[centre];
   // 🔴 THE PARSER'S WRITTEN ORDER, NOT THE BOND ORDER. See the note on
   // `writtenNeighbours` in smiles.js: a ring-closure bond is written as a
   // digit on the opening atom and CREATED when the ring closes, so sorting by
@@ -91,27 +110,22 @@ function neighbourOrder(graph, lists, centre) {
   // two, ATP's ribose, glucose, three of cholesterol's, penicillin's and
   // NAD's - every one of them a ring opening, with the geometry otherwise
   // perfect. Measured by `tools/check-stereo-vs-rdkit.mjs`.
-  const written = (graph.writtenNeighbours?.[centre] ?? [])
-    .filter((entry) => typeof entry === "number");
+  // A hydrogen written as its own atom (`[H]`) and merged into the count keeps
+  // its written place as the marker "H" - see `mergeExplicitHydrogens`.
+  const entries = (graph.writtenNeighbours?.[centre] ?? [])
+    .filter((entry) => typeof entry === "number" || entry === "H");
+  const written = entries.filter((entry) => typeof entry === "number");
   if (written.length !== lists[centre].length) return null;
   const neighbourOf = (bond) =>
     (graph.bonds[bond].from === centre ? graph.bonds[bond].to : graph.bonds[bond].from);
 
-  const order = written.map(neighbourOf);
+  const order = entries.map((entry) => (entry === "H" ? "H" : neighbourOf(entry)));
   // The implicit hydrogen takes the place right after the preceding atom, or
   // the very first place when the centre opens the string.
-  if (atom.hydrogens > 0) {
+  if (atom.hydrogens > 0 && !entries.includes("H")) {
     const hasPreceding = order.length > 0 && order[0] < centre;
     order.splice(hasPreceding ? 1 : 0, 0, "H");
   }
-
-  // A centre needs exactly four things to be tetrahedral. Three means one
-  // implicit hydrogen that the bracket did not declare, which for a chiral
-  // centre is a contradiction rather than something to infer: `[C@](C)(N)O`
-  // has three neighbours and no `H`, and OpenSMILES leaves it undefined.
-  if (order.length !== 4) return null;
-  // ...and more than one hydrogen on a centre makes it not a centre at all.
-  if (atom.hydrogens > 1) return null;
   return order;
 }
 

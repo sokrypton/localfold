@@ -96,7 +96,7 @@ const BOND_SYMBOLS = { "-": 1, "=": 2, "#": 3, $: 4, ":": 1.5, "/": 1, "\\": 1 }
  *   `components` labels each atom with its disconnected fragment, since `.`
  *   is legal and a two-fragment ligand is a real thing (a salt).
  */
-export function parseSmiles(text) {
+export function parseSmiles(text, options = {}) {
   if (typeof text !== "string") throw new Error("a SMILES must be a string");
   const smiles = text.trim();
   if (smiles === "") throw new Error("an empty SMILES");
@@ -220,6 +220,12 @@ export function parseSmiles(text) {
         : (isDirection(here) ? oppositeOf(here) : null);
       addBond(open.atom, previous, order, direction, true);
       const created = bonds.length - 1;
+      bonds[created].label = Number.parseInt(label, 10);
+      // RDKit begins a ring-closure bond at the CLOSING atom - unless the
+      // opening digit carried a bond ORDER (`C=1CCCC1`, `c-2`), when it begins
+      // at the opener. A `/` `\\` at the opener does not count. Measured.
+      bonds[created].fromOpener = open.symbol !== null && open.symbol !== undefined
+        && !isDirection(open.symbol);
       const at = writtenNeighbours[open.atom].indexOf(open.slot);
       if (at >= 0) writtenNeighbours[open.atom][at] = created;
       writtenNeighbours[previous].push(created);
@@ -262,7 +268,8 @@ export function parseSmiles(text) {
   // token per HEAVY atom and `parseCcdComponent` drops hydrogens before
   // anyone sees them. Merged here, before kekulisation, because the count
   // changes what valence every neighbour has left.
-  mergeExplicitHydrogens(atoms, bonds, writtenNeighbours);
+  mergeExplicitHydrogens(atoms, bonds, writtenNeighbours,
+                         options.rdkitHydrogens === true);
 
   // 🔴 KEKULISE FIRST, THEN COUNT HYDROGENS. See the note at the top of
   // kekulize.js: hydrogens counted off bonds worth 1.5 gave caffeine three it
@@ -270,6 +277,7 @@ export function parseSmiles(text) {
   // promotes it to 5. With integer orders the same atoms sum to 3 and take
   // none. The order is not a preference; it is the difference between right
   // and wrong for every aromatic nitrogen that carries a substituent.
+  rdkitCleanUp(atoms, bonds, writtenNeighbours);
   kekulize({ atoms, bonds });
   fillImplicitHydrogens(atoms, bonds);
   // ...and only then the resonance, which needs the hydrogens to know that an
@@ -279,6 +287,108 @@ export function parseSmiles(text) {
     atoms, bonds, writtenNeighbours,
     components: fragmentsOf(atoms.length, bonds),
   };
+}
+
+/**
+ * The bonds in RDKit's order: every chain bond as it was created, then every
+ * ring closure, by its DIGIT and then in the order that digit closed - RDKit
+ * keeps its ring-closure bookmarks in a map keyed on the number and adds those
+ * bonds after the whole string is read. Measured on RDKit 2026.03.6: `C1CC1C`
+ * lists (2,0) after (2,3), `C12CCC2CC1` lists (5,0) before (3,0), and ATP's
+ * reused `1` puts its ribose closure before the purine's `2`. An atom's
+ * neighbours, in RDKit, are in this order - which decides which of two equal
+ * oxygens a clean-up charges, and is what `canon-rank.js` walks.
+ */
+export function rdkitBondOrder(bonds) {
+  const chain = [];
+  const closures = [];
+  bonds.forEach((bond, index) => (bond.ring ? closures : chain).push(index));
+  closures.sort((x, y) => (bonds[x].label - bonds[y].label) || (x - y));
+  return [...chain, ...closures];
+}
+
+/**
+ * RDKit's `MolOps::cleanUp`, which `MolFromSmiles` runs before anything else:
+ * a neutral five-valent nitrogen with a double bond to a neutral oxygen
+ * becomes the zwitterion (`CN(=O)=O` -> `C[N+](=O)[O-]`, and an N#N the same
+ * way to N=[N+]=[N-]), a neutral five-valent three-coordinate phosphorus with
+ * double bonds to an O and to a C or N gives up the O's, and a neutral halogen
+ * at valence 3, 5 or 7 with only oxygens gives up every double bond
+ * (perchlorate). 🔴 THESE ARE THE CHARGES AND BOND ORDERS A GENUINE FEATURISER
+ * READS, because it reads RDKit's molecule: `O=N(=O)c1ccccc1` written
+ * hypervalent folds as the same nitrobenzene as `O=[N+]([O-])c1ccccc1`.
+ */
+function rdkitCleanUp(atoms, bonds, writtenNeighbours) {
+  const order = rdkitBondOrder(bonds);
+  const around = atoms.map(() => []);
+  for (const index of order) {
+    around[bonds[index].from].push(index);
+    around[bonds[index].to].push(index);
+  }
+  const other = (index, atom) => (bonds[index].from === atom ? bonds[index].to : bonds[index].from);
+  const valence = (atom) => {
+    let accum = (atoms[atom].hydrogens ?? 0);
+    for (const index of around[atom]) accum += bonds[index].order;
+    return Number.isInteger(accum) ? accum : Math.ceil(accum);
+  };
+  const considered = [];
+  atoms.forEach((atom, i) => {
+    if (atom.symbol !== "N" || atom.charge !== 0 || valence(i) !== 5) return;
+    considered.push(i);
+    for (const index of around[i]) {
+      const o = other(index, i);
+      if (atoms[o].symbol === "O" && atoms[o].charge === 0 && bonds[index].order === 2) {
+        bonds[index].order = 1;
+        atom.charge = 1;
+        atoms[o].charge = -1;
+        break;
+      }
+    }
+  });
+  for (const i of considered) {
+    for (const index of around[i]) {
+      const o = other(index, i);
+      if (atoms[o].symbol === "N" && atoms[o].charge === 0 && bonds[index].order === 3) {
+        bonds[index].order = 2;
+        atoms[i].charge = 1;
+        atoms[o].charge = -1;
+        break;
+      }
+    }
+  }
+  atoms.forEach((atom, i) => {
+    if (atom.symbol === "P") {
+      if (atom.charge !== 0 || valence(i) !== 5 || around[i].length !== 3) return;
+      let toOxygen = -1;
+      let toCarbonOrNitrogen = false;
+      for (const index of around[i]) {
+        const o = other(index, i);
+        if (atoms[o].symbol === "O" && atoms[o].charge === 0 && bonds[index].order === 2) {
+          toOxygen = index;
+        } else if ((atoms[o].symbol === "C" || atoms[o].symbol === "N")
+          && around[o].length >= 2 && bonds[index].order === 2) {
+          toCarbonOrNitrogen = true;
+        }
+      }
+      if (toCarbonOrNitrogen && toOxygen >= 0) {
+        atoms[other(toOxygen, i)].charge = -1;
+        bonds[toOxygen].order = 1;
+        atom.charge = 1;
+      }
+    } else if (atom.symbol === "CL" || atom.symbol === "BR" || atom.symbol === "I") {
+      const ev = valence(i);
+      if (atom.charge !== 0 || (ev !== 7 && ev !== 5 && ev !== 3)) return;
+      if (!around[i].every((index) => atoms[other(index, i)].symbol === "O")) return;
+      let charge = 0;
+      for (const index of around[i]) {
+        if (bonds[index].order !== 2) continue;
+        bonds[index].order = 1;
+        charge += 1;
+        atoms[other(index, i)].charge = -1;
+      }
+      atom.charge = charge;
+    }
+  });
 }
 
 const isDirection = (symbol) => symbol === "/" || symbol === "\\";
@@ -421,7 +531,7 @@ function fillImplicitHydrogens(atoms, bonds) {
  * count would delete the molecule. Only a hydrogen with exactly one neighbour
  * that is NOT itself a hydrogen is a substituent.
  */
-function mergeExplicitHydrogens(atoms, bonds, writtenNeighbours) {
+function mergeExplicitHydrogens(atoms, bonds, writtenNeighbours, rdkitHydrogens) {
   const neighbours = atoms.map(() => []);
   bonds.forEach((bond, index) => {
     neighbours[bond.from].push({ atom: bond.to, bond: index });
@@ -436,6 +546,17 @@ function mergeExplicitHydrogens(atoms, bonds, writtenNeighbours) {
     // A charged or mapped hydrogen is being singled out deliberately; folding
     // it into a count would throw that away silently.
     if (atom.charge !== 0) return;
+    // With `rdkitHydrogens`, keep what RDKit's RemoveHs (inside
+    // `MolFromSmiles`) keeps, because that is the molecule
+    // `shared/chem/canon-rank.js` ranks: an isotope-labelled hydrogen, and one
+    // whose `/` `\\` mark defines a double bond's stereo (`[H]/N=C...`: its
+    // host has no other neighbour on that side).
+    if (rdkitHydrogens) {
+      if (atom.isotope !== 0) return;
+      const bond = bonds[neighbours[index][0].bond];
+      if (bond.direction !== null && neighbours[host].length === 2
+        && neighbours[host].some((step) => bonds[step.bond].order === 2)) return;
+    }
     atoms[host].hydrogens = (atoms[host].hydrogens ?? 0) + 1;
     drop.add(index);
   });
@@ -462,9 +583,13 @@ function mergeExplicitHydrogens(atoms, bonds, writtenNeighbours) {
   const keptWritten = [];
   writtenNeighbours.forEach((list, index) => {
     if (drop.has(index)) return;
+    // 🔴 A MERGED HYDROGEN KEEPS ITS WRITTEN PLACE, as the marker "H": a
+    // centre's handedness is read off the order its neighbours were WRITTEN,
+    // and `N[C@](C)([H])O` has its hydrogen third, not where an implicit one
+    // would go. Dropping the entry moved it, and inverted the centre.
     keptWritten.push(list
-      .map((entry) => (typeof entry === "number" ? bondMoved[entry] : entry))
-      .filter((entry) => entry !== -1));
+      .map((entry) => (typeof entry !== "number" ? entry
+        : bondMoved[entry] === -1 ? "H" : bondMoved[entry])));
   });
   const keptAtoms = atoms.filter((_, index) => !drop.has(index));
   atoms.length = 0; atoms.push(...keptAtoms);
