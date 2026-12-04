@@ -154,6 +154,9 @@ export function featuriseForEsmfold2(input, options = {}) {
     // glycan's O1 at its glycosidic C1 - 77 tokens to 78 on tools/fixtures/glycan-standalone.json)
     declaredBondLeavingAtoms: true,
     modifiedTerminalLast: true,
+    // every standard residue and nucleotide on biohub's ccd.pkl "Computed" conformer, raw: esm's prepare_input uses it
+    // "as-is" - no centring, rotation or shift (esmfold2-conformers.js)
+    esmfold2Conformers: true,
   });
   const tokens = batch.tokens;
   const dense = batch.dense;

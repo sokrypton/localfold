@@ -740,9 +740,25 @@ export const CHIRAL_ANGLE = Math.asin(1 / Math.sqrt(3));
 /** ILE and THR, whose CB carries a second stereocentre. See the note above. */
 const CB_STEREOCENTRE_AATYPES = new Set([9, 16]);
 
-export function chiralCentres(aatype, atomMask, tokens, dense = NUM_DENSE) {
+export function chiralCentres(aatype, atomMask, tokens, dense = NUM_DENSE, keys = null, refPos = null) {
   const centers = [];
   const angles = [];
+  // 🔴 THE FEATURISER's KEYS WHEN IT GIVES THEM (featuriseProtein `chiralKeys`: every CCD stereocentre - a nucleotide's,
+  // a glycan's, a ligand's - as RoseTTAFold3's featuriser builds them), each sign the conformer's: the signed volume of
+  // its three neighbours about the centre, the sign genuine RoseTTAFold3's ideal dihedral takes on every one of 9yw4's,
+  // 10zt's and 9yrb's keys (atomworks chirals.py get_rf2aa_chiral_features)
+  if (keys !== null && keys !== undefined && refPos !== null && refPos !== undefined) {
+    for (let at = 0; at < keys.length; at += 4) {
+      const [c, i, j, k] = [keys[at], keys[at + 1], keys[at + 2], keys[at + 3]];
+      const p = (n, d) => refPos[n * 3 + d] - refPos[c * 3 + d];
+      const volume = p(i, 0) * (p(j, 1) * p(k, 2) - p(j, 2) * p(k, 1))
+        - p(i, 1) * (p(j, 0) * p(k, 2) - p(j, 2) * p(k, 0))
+        + p(i, 2) * (p(j, 0) * p(k, 1) - p(j, 1) * p(k, 0));
+      centers.push(c, i, j, k);
+      angles.push(Math.sign(volume) * CHIRAL_ANGLE);
+    }
+    return { centers: Int32Array.from(centers), angles: Float32Array.from(angles), count: angles.length };
+  }
   const emit = (base, pivot, x, y, z) => {
     // 🔴 EVERY ATOM OF THE QUADRUPLE HAS TO BE REAL. A centre naming a slot the
     // residue does not fill would take its gradient against a zero coordinate,

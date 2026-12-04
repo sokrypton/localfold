@@ -206,6 +206,8 @@ export function parseCcdComponent(text) {
       // rather than acted on, because which end a residue sits at is not a
       // property of the component. See polymerResidue below.
       leaving: (at(row, "pdbx_leaving_atom_flag") ?? "N").toUpperCase() === "Y",
+      // (a CCD stereocentre - RoseTTAFold3's chiral features read them: featurise.js chiralKeysOf)
+      stereo: ["R", "S"].includes((at(row, "pdbx_stereo_config") ?? "N").toUpperCase()),
     });
     Object.assign(atoms[atoms.length - 1], {
       x: coordinate(row, "x"), y: coordinate(row, "y"), z: coordinate(row, "z"),

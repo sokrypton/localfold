@@ -86,8 +86,12 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
       ? {} : { declaredBondFeature: options.declaredBondFeature }),
     ...(options.chaiConformers === undefined
       ? {} : { chaiConformers: options.chaiConformers }),
-    // (OpenDDE's and protenix's U(-1, 1) move of each conformer, drawn from the fold's seed)
-    ...(options.translateConformers === true ? { translateConformers: true, conformerSeed: options.seed ?? 0 } : {}),
+    ...(options.protenixConformers === undefined ? {} : { protenixConformers: options.protenixConformers }),
+    ...(options.boltz2ConformerSets === undefined ? {} : { boltz2ConformerSets: options.boltz2ConformerSets }),
+    ...(options.intellifold2Conformers === undefined ? {} : { intellifold2Conformers: options.intellifold2Conformers }),
+    // (OpenDDE's and protenix's U(-1, 1) move of each conformer, and boltz2's draw among its stored ones: the fold's seed)
+    ...(options.translateConformers === true || options.boltz2ConformerSets === true
+      ? { translateConformers: options.translateConformers === true, conformerSeed: options.seed ?? 0 } : {}),
     ...(options.declaredBondLeavingAtoms === undefined
       ? {} : { declaredBondLeavingAtoms: options.declaredBondLeavingAtoms }),
     ...(options.keepLigandLeavingAtoms === undefined

@@ -74,6 +74,9 @@ export const ALPHAFOLD3 = Object.freeze({
   // chai-1's standard residues and nucleotides on chai-lab's own conformers (chai1-conformers.js, af3-any-model 9e7446b)
   // rather than the CCD's ideal ones
   chaiConformers: false,
+  protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   // OpenDDE's and protenix's inference augmentation: each centred conformer moved by U(-1, 1) per axis (featurise.js)
   translateConformers: false,
   // protenix's and OpenDDE's remove_leaving_atoms: the CCD leaving group at each declared bond's atom dropped before
@@ -388,6 +391,9 @@ export const OPENBIND0 = Object.freeze({
   ccdUnknownResidue: true,
   declaredBondFeature: false,
   chaiConformers: false,
+  protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   translateConformers: false,
   declaredBondLeavingAtoms: true,   // (of3: the CCD leaving group at each declared bond)
   keepLigandLeavingAtoms: true,   // (of3 builds a CCD ligand whole: an unbonded sugar keeps O1)
@@ -572,6 +578,9 @@ export const OPENDDE = Object.freeze({
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
+  protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   translateConformers: true,
   declaredBondLeavingAtoms: true,
   keepLigandLeavingAtoms: true,   // (an unbonded sugar keeps O1: af3-any-model colab, against its batch)
@@ -877,6 +886,9 @@ export const PROTENIX2 = Object.freeze({
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
+  protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   translateConformers: true,
   declaredBondLeavingAtoms: true,
   keepLigandLeavingAtoms: true,   // (an unbonded sugar keeps O1: af3-any-model colab, against its batch)
@@ -1119,6 +1131,9 @@ export const BOLTZ2 = Object.freeze({
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
+  protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: true,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   translateConformers: false,
   declaredBondLeavingAtoms: false,
   keepLigandLeavingAtoms: true,
@@ -1241,6 +1256,9 @@ export const INTELLIFOLD2 = Object.freeze({
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
+  protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: true,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   translateConformers: false,
   declaredBondLeavingAtoms: false,
   keepLigandLeavingAtoms: true,
@@ -1457,6 +1475,9 @@ export const ROSETTAFOLD3 = Object.freeze({
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
+  protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   translateConformers: false,
   declaredBondLeavingAtoms: true,   // (atomworks: the CCD leaving group at each declared bond)
   keepLigandLeavingAtoms: true,   // (an unbonded sugar keeps O1: af3-any-model colab, against its batch)
@@ -1604,6 +1625,9 @@ export const CHAI1 = Object.freeze({
   ccdUnknownResidue: false,
   declaredBondFeature: true,
   chaiConformers: true,
+  protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
+  boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   translateConformers: false,
   declaredBondLeavingAtoms: false,
   keepLigandLeavingAtoms: true,
@@ -1807,6 +1831,9 @@ export function featuriserDialect(dialect) {
     ccdUnknownResidue: dialect.ccdUnknownResidue,
     declaredBondFeature: dialect.declaredBondFeature,
     chaiConformers: dialect.chaiConformers,
+    protenixConformers: dialect.protenixConformers,
+    boltz2ConformerSets: dialect.boltz2ConformerSets,
+    intellifold2Conformers: dialect.intellifold2Conformers,
     translateConformers: dialect.translateConformers,
     declaredBondLeavingAtoms: dialect.declaredBondLeavingAtoms,
     keepLigandLeavingAtoms: dialect.keepLigandLeavingAtoms,

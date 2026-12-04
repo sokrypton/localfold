@@ -246,7 +246,7 @@ describe("CCD component", () => {
     // `leaving` marks an atom the polymer loses on forming a peptide bond; a
     // glycerol has none, being a ligand. See polymerResidue.
     assert.deepEqual(gol.atoms[0],
-      { name: "C1", element: 6, charge: 0, leaving: false, x: -1.249, y: -0.665, z: 0.295 });
+      { name: "C1", element: 6, charge: 0, leaving: false, stereo: false, x: -1.249, y: -0.665, z: 0.295 });
   });
 
   it("prefers the ideal conformer over the model one", () => {

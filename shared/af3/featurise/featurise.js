@@ -44,6 +44,11 @@ import { conformerFor, aatypeFor, RESIDUE_TYPES } from "./reference-conformers.j
 import { UNK_CCD_CONFORMER } from "./reference-conformers-unk.js";
 import { BOLTZ2_RAW_CONFORMERS } from "./boltz2-conformers.js";
 import { CHAI1_CONFORMERS } from "./chai1-conformers.js";
+import { PROTENIX_CONFORMERS } from "./protenix-conformers.js";
+import { CHIRAL_KEYS } from "./chiral-keys.js";
+import { INTELLIFOLD2_CONFORMERS } from "./intellifold2-conformers.js";
+import { ESMFOLD2_CONFORMERS } from "./esmfold2-conformers.js";
+import { BOLTZ2_CONFORMER_SETS } from "./boltz2-conformer-sets.js";
 import { uniformFrom } from "../random.js";
 import { declaredBondLeaving, declaredLigandLeavingAtoms, glycanO1Leaving } from "./declared-leaving.js";
 import { polymerResidue, parentLetter, parseCcdComponent, ELEMENT_SYMBOLS } from "./ccd-component.js";
@@ -251,6 +256,35 @@ const PROTEIN_LETTERS = "ARNDCQEGHILKMFPSTWYV";
 function proteinLetterAatype(letter) {
   const at = letter === null || letter === undefined || letter.length !== 1 ? -1 : PROTEIN_LETTERS.indexOf(letter);
   return at >= 0 ? at : 20;
+}
+
+/**
+ * A component's chiral plane-pair keys, as its own atom indices - RoseTTAFold3's featuriser (atomworks
+ * ml/transforms/chirals.py with take_first_chiral_subordering false, rf3's configs/datasets/base.yaml): every
+ * stereocentre (the CCD's pdbx_stereo_config R or S) with 3 or 4 explicit heavy neighbours, those sorted by atom order,
+ * each tetrahedral side (i, j, k) of them and each pair in it, (c, pair..., the third), all keys sorted.
+ * `from`/`count` restrict it to one component of a ligand chain (a glycan's residue).
+ */
+export function chiralKeysOf(atoms, bonds, from = 0, count = atoms.length) {
+  const neighbours = new Map();
+  for (const { from: a, to: b } of bonds) {
+    if (a < from || a >= from + count || b < from || b >= from + count) continue;
+    neighbours.set(a, [...(neighbours.get(a) ?? []), b]);
+    neighbours.set(b, [...(neighbours.get(b) ?? []), a]);
+  }
+  const keys = [];
+  for (let c = from; c < from + count; c += 1) {
+    if (atoms[c].stereo !== true) continue;
+    const bonded = [...(neighbours.get(c) ?? [])].sort((x, y) => x - y);
+    if (bonded.length !== 3 && bonded.length !== 4) continue;
+    for (let a = 0; a < bonded.length; a += 1) for (let b = a + 1; b < bonded.length; b += 1)
+      for (let d = b + 1; d < bonded.length; d += 1) {
+        const side = [bonded[a], bonded[b], bonded[d]];
+        for (const [p, q, r] of [[0, 1, 2], [0, 2, 1], [1, 2, 0]]) keys.push([c, side[p], side[q], side[r]]);
+      }
+  }
+  keys.sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3]);
+  return keys;
 }
 
 export function featuriseProtein(sequence, options = {}) {
@@ -707,9 +741,10 @@ export function featuriseProtein(sequence, options = {}) {
   // each ligand chain's first token and its components (one, unless it is several bonded
   // components - see ligandChain), for the bond endpoints below
   const ligandStart = [];
+  const ligandIdentity = [];   // (each ligand's entity key, for rf3's bonded units below)
   const partsOf = (ligand) => ligand.residues
     ?? [{ code: ligand.code, from: 0, count: ligand.atoms.length }];
-  for (const ligand of ligands) {
+  for (const [index, ligand] of ligands.entries()) {
     asym += 1;
     ligandStart.push(ligandToken);
     // ...AND ITS BONDS TRAVEL WITH IT, because a writer needs them too. The
@@ -736,10 +771,14 @@ export function featuriseProtein(sequence, options = {}) {
     // model told that six carbons and a glycerol are two copies of one thing.
     // Keying on what the component IS rather than on what it is called fixes
     // that and cannot change a dictionary fold, where the two are equivalent.
-    const identity = `${ligand.code}|${ligand.atoms.length}|`
-      + `${ligand.atoms.map((atom) => `${atom.element}:${atom.charge}`).join(",")}|`
-      + `${ligand.bonds.map((bond) => `${bond.from}-${bond.to}:${bond.order}`).join(",")}`;
+    // (the entity is the ligand as the job gives it, before a declared bond takes a leaving atom from one copy: AF3,
+    // Protenix and Boltz keep every copy of a job entry one entity - 9sql's seven cacodylates, 9yrb's eight NAGs)
+    const given = (options.ligands ?? [])[index] ?? ligand;
+    const identity = `${given.code}|${given.atoms.length}|`
+      + `${given.atoms.map((atom) => `${atom.element}:${atom.charge}`).join(",")}|`
+      + `${given.bonds.map((bond) => `${bond.from}-${bond.to}:${bond.order}`).join(",")}`;
     if (!entityOfLigand.has(identity)) entityOfLigand.set(identity, entityOfLigand.size);
+    ligandIdentity.push(identity);
     const entity = entityOfLigand.get(identity);
     const copy = (copiesOfEntity.get(entity) ?? 0) + 1;
     copiesOfEntity.set(entity, copy);
@@ -946,7 +985,6 @@ export function featuriseProtein(sequence, options = {}) {
   // still has - hydrogens included, its leaving group gone - plus the declared bonds, minus its default valence. The
   // amide N of a glycosylated Asn keeps both hydrogens and gains the C1 bond: +1 where the CCD says 0.
   if (options.declaredBondCharge === true && (options.bonds ?? []).length > 0) {
-    const VALENCE = { H: 1, C: 4, N: 3, O: 2, F: 1, Cl: 1, Br: 1, B: 3 };
     const ORDER = { SING: 1, DOUB: 2, TRIP: 3, QUAD: 4 };
     const counted = new Map();
     for (const bond of options.bonds) {
@@ -966,8 +1004,11 @@ export function featuriseProtein(sequence, options = {}) {
         const part = parts.length === 1 ? parts[0] : parts[end.residue - 1];
         if (part === undefined) return null;
         const at = ligand.atoms.slice(part.from, part.from + part.count).findIndex((one) => one.name === end.atom);
+        // (the component's graph as the job gave it: the leaving atoms this bond removes are still in it)
+        const whole = (options.ligands ?? [])[k] ?? ligand;
+        const wholePart = partsOf(whole).length === 1 ? partsOf(whole)[0] : partsOf(whole)[end.residue - 1];
         return at < 0 ? null
-          : { flat: (ligandStart[k] + part.from + at) * DENSE, graph: part.graph ?? ligand.graph };
+          : { flat: (ligandStart[k] + part.from + at) * DENSE, graph: wholePart?.graph ?? whole.graph };
       }
       let global = end.residue - 1;
       for (let before = 0; before < end.asym; before += 1) global += chainLengths[before];
@@ -998,7 +1039,7 @@ export function featuriseProtein(sequence, options = {}) {
       if (where === null || where.graph === undefined) continue;
       const { names, elements, leaving, bonds: edges } = where.graph;
       const atom = names.indexOf(end.atom);
-      if (atom < 0 || !(elements[atom] in VALENCE)) continue;
+      if (atom < 0) continue;   // (any element: the rule below counts bonds and hydrogens, not a valence table - arsenic too)
       const neighbours = names.map(() => []);
       for (const [x, y, order] of edges) {
         const a = names.indexOf(x), b = names.indexOf(y);
@@ -1006,17 +1047,50 @@ export function featuriseProtein(sequence, options = {}) {
         neighbours[a].push([b, order]);
         neighbours[b].push([a, order]);
       }
-      const gone = new Set();
-      const todo = neighbours[atom].filter(([m]) => leaving[m]).map(([m]) => m);
-      while (todo.length > 0) {
-        const m = todo.pop();
-        if (gone.has(m)) continue;
-        gone.add(m);
-        for (const [next] of neighbours[m]) if (leaving[next] && next !== atom) todo.push(next);
+      // (the leaving groups the bond removes: one a unit of bond order, in the CCD's atom order - atomworks'
+      // _remove_ccd_leaving_atoms over _leaving_groups_from_topology; a cacodylate's AS has two, O1 and O2, and loses O1)
+      const groups = [];
+      for (const [first] of neighbours[atom]) {
+        if (!leaving[first] || groups.some((g) => g.has(first))) continue;
+        const group = new Set(), todo = [first];
+        while (todo.length > 0) {
+          const m = todo.pop();
+          if (group.has(m)) continue;
+          group.add(m);
+          for (const [next] of neighbours[m]) if (leaving[next] && next !== atom) todo.push(next);
+        }
+        groups.push(group);
       }
-      let degree = n;
-      for (const [m, order] of neighbours[atom]) if (!gone.has(m)) degree += ORDER[order] ?? 1;
-      refCharge[where.flat] = degree - VALENCE[elements[atom]];
+      groups.sort((a, b) => Math.min(...a) - Math.min(...b));
+      const gone = new Set(groups.slice(0, n).flatMap((g) => [...g]));
+      // 🔴 AS atomworks' LINK CHEMISTRY DOES IT (io/utils/link_chemistry.py), NOT BY VALENCE ARITHMETIC: each new bond is
+      // paid for by a leaving group removed at it, else by a hydrogen it displaces (_displace_hydrogens), and only an
+      // atom with neither is neutralised from -1. Counting the CCD's hydrogens as kept made a glycosylated Asn's ND2 +1
+      // (9yrb's eight) where genuine RoseTTAFold3 leaves it 0, and kept a bonded cacodylate's O2 at -1 (9sql) where it reads 0.
+      let need = n;
+      for (const [m, order] of neighbours[atom]) if (gone.has(m)) need -= ORDER[order] ?? 1;
+      if (need > 0) need -= Math.min(need, neighbours[atom].filter(([m]) => elements[m] === "H" && !gone.has(m)).length);
+      if (need > 0 && refCharge[where.flat] === -1) refCharge[where.flat] = 0;
+      // (and a leaving group heavier than the new bond - a C=O's O leaving for one single bond: its order comes back on
+      // a single-bonded O/S/N neighbour of the atom's own, which gives up a hydrogen or its -1 - link_chemistry.py
+      // _restore_leaving_bond_orders_or_raise; 9sql's bonded cacodylate keeps O2 and it reads 0, not -1)
+      const raised = new Set();
+      for (let deficit = -need; deficit > 0; deficit -= 1) {
+        let pick = null;
+        for (const [m, order] of neighbours[atom]) {
+          if (gone.has(m) || raised.has(m) || order !== "SING" || !["O", "S", "N"].includes(elements[m])) continue;
+          const onlyHere = neighbours[m].every(([k]) => k === atom || elements[k] === "H");
+          const hasH = neighbours[m].some(([k]) => elements[k] === "H");
+          if (!onlyHere) continue;
+          const other = located({ ...end, atom: names[m] });
+          if (other === null) continue;
+          if (!hasH && refCharge[other.flat] !== -1) continue;
+          if (pick === null || (pick.hasH && !hasH)) pick = { m, hasH, flat: other.flat };   // (min over has_h: a charged one first)
+        }
+        if (pick === null) break;
+        raised.add(pick.m);
+        if (!pick.hasH) refCharge[pick.flat] = 0;
+      }
     }
   }
 
@@ -1161,6 +1235,40 @@ export function featuriseProtein(sequence, options = {}) {
   // the ligand's asym_id, keep their entity, and are that entity's next copy.
   // (every declared bond with an atomised end is walked, as af3-any-model's loop does: one to another polymer chain
   // moves the residue there first, and the entity's copy count it leaves is what the ligand's move then reads)
+  // 🔴 rf3: LIGAND CHAINS A DECLARED BOND JOINS ARE ONE UNIT (atomworks' pn_unit): one asym_id - the first chain's - and
+  // an entity of their own (9sql's bonded cacodylate pair is not the entity of its five free copies), copies counted per
+  // entity in chain order. Genuine RoseTTAFold3 on 9sql; native featurise.h the same.
+  if (options.atomizeLigandBonded === true && ligands.length > 1) {
+    const base = chains.length, root = ligands.map((_, k) => k);
+    const find = (k) => (root[k] === k ? k : (root[k] = find(root[k])));
+    let merged = false;
+    for (const bond of options.bonds ?? []) {
+      const a = bond.from.asym - base, c = bond.to.asym - base;
+      if (a < 0 || c < 0 || a >= ligands.length || c >= ligands.length || a === c) continue;
+      const ra = find(a), rc = find(c);
+      if (ra !== rc) { root[Math.max(ra, rc)] = Math.min(ra, rc); merged = true; }
+    }
+    if (merged) {
+      const keyOf = new Map();
+      ligands.forEach((_, k) => { const r = find(k); keyOf.set(r, [...(keyOf.get(r) ?? []), ligandIdentity[k]]); });
+      const entityOfKey = new Map(), copies = new Map(), unitEntity = new Map(), unitCopy = new Map();
+      ligands.forEach((_, k) => {
+        const r = find(k);
+        if (r !== k) return;
+        const key = keyOf.get(r).join("\u0001");
+        if (!entityOfKey.has(key)) entityOfKey.set(key, polymerEntities + entityOfKey.size + 1);
+        const e = entityOfKey.get(key);
+        copies.set(e, (copies.get(e) ?? 0) + 1);
+        unitEntity.set(r, e); unitCopy.set(r, copies.get(e));
+      });
+      ligands.forEach((ligand, k) => {
+        const r = find(k), from = ligandStart[k], to = from + ligand.atoms.length;
+        asymId.fill(asymId[ligandStart[r]], from, to);
+        entityId.fill(unitEntity.get(r), from, to);
+        symId.fill(unitCopy.get(r), from, to);
+      });
+    }
+  }
   if (ligandBonded.length > 0) {
     const newSym = new Map();
     let chainStart = 0;
@@ -1172,6 +1280,8 @@ export function featuriseProtein(sequence, options = {}) {
       if (!atomised.has(`${poly.asym}:${poly.residue}`)) continue;
       moves.push({ chain: poly.asym, position: poly.residue, ligand: other.asym });
     }
+    // (in chain order: genuine RoseTTAFold3 numbers the moved residues' copies by position, 9yrb's four Asn E72 E108 F72 F108)
+    moves.sort((a, b) => a.chain - b.chain || a.position - b.position);
     for (const { chain, position, ligand } of moves) {
       const residue = residueStart[chain] + position - 1;
       const span = modifiedSpans.find((one) => one.residue === residue);
@@ -1183,7 +1293,8 @@ export function featuriseProtein(sequence, options = {}) {
         for (let token = 0; token < tokens; token += 1) if (entityId[token] === entity) most = Math.max(most, symId[token]);
         newSym.set(key, most + 1);
       }
-      asymId.fill(ligand + 1, span.from, span.from + span.count);
+      const ligandAt = ligand - chains.length;   // (the unit it joins: its ligand's asym_id, merged above or not)
+      asymId.fill(ligandAt >= 0 && ligandAt < ligandStart.length ? asymId[ligandStart[ligandAt]] : ligand + 1, span.from, span.from + span.count);
       symId.fill(newSym.get(key), span.from, span.from + span.count);
     }
   }
@@ -1560,30 +1671,10 @@ export function featuriseProtein(sequence, options = {}) {
   //
   // Centring is applied to every family here rather than behind a dialect flag
   // ONLY IF the dialect says so; stock AF3 must keep its uncentred CCD ideals.
-  if (options.centreRefConformers === true) {
-    const sums = new Map();
-    for (let slot = 0; slot < tokens * DENSE; slot += 1) {
-      if (refMask[slot] === 0) continue;
-      const uid = refSpaceUid[slot];
-      const entry = sums.get(uid) ?? [0, 0, 0, 0];
-      entry[0] += refPos[slot * 3]; entry[1] += refPos[slot * 3 + 1];
-      entry[2] += refPos[slot * 3 + 2]; entry[3] += 1;
-      sums.set(uid, entry);
-    }
-    for (let slot = 0; slot < tokens * DENSE; slot += 1) {
-      if (refMask[slot] === 0) continue;
-      const entry = sums.get(refSpaceUid[slot]);
-      if (entry === undefined || entry[3] === 0) continue;
-      refPos[slot * 3] -= entry[0] / entry[3];
-      refPos[slot * 3 + 1] -= entry[1] / entry[3];
-      refPos[slot * 3 + 2] -= entry[2] / entry[3];
-    }
-  }
-
   // 🔴 boltz2's LAST CONFORMER GROUP KEEPS BOLTZ-2's STORED CONFORMER, RAW. Boltz-2 centres and rotates each group in
   // `range(max(ref_space_uid))` - an off-by-one that skips the last - so native feeds its final group the stored
   // conformer in its own frame (boltz2-conformers.js). af3-any-model 79edb5e matched it: polyQ200 pLDDT 53 -> 85, native
-  // 83. As there: after the centring, the last group's tokens take the stored conformer (overrideConformer below).
+  // 83. The tables go in BEFORE the centring, which skips that last group (rawLast) - the same as overriding it after.
   // (both by af3-any-model's _override_ref_conformers: a token that is not atomised takes the table's position of every
   // atom whose name its residue's entry has - the restype names the entry, AF3's POLYMER_TYPES_WITH_UNKNOWN_AND_GAP -
   // and the rest keep theirs; an atomised residue, more than one token on one (asym, residue), is left alone)
@@ -1615,16 +1706,117 @@ export function featuriseProtein(sequence, options = {}) {
   if (options.chaiConformers === true) {
     for (let token = 0; token < tokens; token += 1) overrideConformer(token, CHAI1_CONFORMERS);
   }
+  // 🔴 PROTENIX-2, MOL-1 AND OpenDDE GIVE EVERY RESIDUE OF A TYPE THE ONE CONFORMER IN THEIR CCD CACHE
+  // (protenix-conformers.js) - centred and moved below, rotated at random there. Without it this port's shared set
+  // differed from genuine Protenix by up to 2.8 A within a residue (TRP), on every residue of every fold.
+  if (options.protenixConformers === true) {
+    for (let token = 0; token < tokens; token += 1) overrideConformer(token, PROTENIX_CONFORMERS);
+  }
+  // (IntelliFold-2: its CCD cache's "Computed" conformer a residue type, uncentred - intellifold2-conformers.js)
+  if (options.intellifold2Conformers === true) {
+    for (let token = 0; token < tokens; token += 1) overrideConformer(token, INTELLIFOLD2_CONFORMERS);
+  }
+  // (ESMFold2: biohub's ccd.pkl "Computed" conformer a residue type, used as-is - esmfold2-conformers.js)
+  if (options.esmfold2Conformers === true) {
+    for (let token = 0; token < tokens; token += 1) overrideConformer(token, ESMFOLD2_CONFORMERS);
+    // ...a ligand it lists too (a ligand token is one atom, named in slot 0; the dictionary's ideal one otherwise)
+    for (const span of ligandSpans) {
+      const entry = ESMFOLD2_CONFORMERS[span.code];
+      if (entry === undefined) continue;
+      for (let token = span.from; token < span.from + span.count; token += 1) {
+        for (let slot = 0; slot < DENSE; slot += 1) {
+          const flat = token * DENSE + slot;
+          if (refMask[flat] === 0) continue;
+          let name = "";
+          for (let c = 0; c < 4; c += 1) {
+            const v = refAtomNameChars[flat * 4 + c];
+            if (v >= 0 && v < 64) name += String.fromCharCode(v + 32);
+          }
+          const xyz = entry[name.trim()];
+          if (xyz !== undefined) { refPos[flat * 3] = xyz[0]; refPos[flat * 3 + 1] = xyz[1]; refPos[flat * 3 + 2] = xyz[2]; }
+        }
+      }
+    }
+  }
+  let rawLast = null;
+  let boltzUniform = null;   // (boltz2's draw: the conformers, then each group's rotation and translation below)
   if (options.rawLastConformer === true) {
     let last = -Infinity;
     for (let slot = 0; slot < tokens * DENSE; slot += 1) if (refMask[slot] !== 0) last = Math.max(last, refSpaceUid[slot]);
-    for (let token = 0; token < tokens; token += 1) {
-      let inLast = false;
-      for (let slot = 0; slot < DENSE; slot += 1) {
-        const flat = token * DENSE + slot;
-        if (refMask[flat] !== 0 && refSpaceUid[flat] === last) { inLast = true; break; }
+    rawLast = last;
+    // 🔴 AND GENUINE BOLTZ-2 DRAWS EACH RESIDUE'S CONFORMER FROM THE TEN IT STORES (boltz2-conformer-sets.js,
+    // featurizerv2.py `random.choice(conf_ids)` per residue), every group - the last included, which keeps it raw.
+    // Drawn here from the fold's seed, one uniform a residue in token order. Without it every group but the last read
+    // this port's shared set, up to 6.9 A from any of Boltz-2's within a nucleotide.
+    if (options.boltz2ConformerSets === true) {
+      const uniform = boltzUniform = uniformFrom(options.conformerSeed ?? 0);
+      const drawn = new Map();
+      for (let token = 0; token < tokens; token += 1) {
+        const sets = BOLTZ2_CONFORMER_SETS[POLYMER_TYPE_NAMES[aatype[token]]];
+        if (sets === undefined || share.get(`${asymId[token]}:${residueIndex[token]}`) > 1) continue;
+        const key = `${asymId[token]}:${residueIndex[token]}`;
+        if (!drawn.has(key)) drawn.set(key, Math.min(sets.length - 1, Math.floor(uniform() * sets.length)));
+        overrideConformer(token, { [POLYMER_TYPE_NAMES[aatype[token]]]: sets[drawn.get(key)] });
       }
-      if (inLast) overrideConformer(token, BOLTZ2_RAW_CONFORMERS);
+    } else {
+      for (let token = 0; token < tokens; token += 1) {
+        let inLast = false;
+        for (let slot = 0; slot < DENSE; slot += 1) {
+          const flat = token * DENSE + slot;
+          if (refMask[flat] !== 0 && refSpaceUid[flat] === last) { inLast = true; break; }
+        }
+        if (inLast) overrideConformer(token, BOLTZ2_RAW_CONFORMERS);
+      }
+    }
+  }
+
+
+  if (options.centreRefConformers === true) {
+    const sums = new Map();
+    for (let slot = 0; slot < tokens * DENSE; slot += 1) {
+      if (refMask[slot] === 0) continue;
+      const uid = refSpaceUid[slot];
+      const entry = sums.get(uid) ?? [0, 0, 0, 0];
+      entry[0] += refPos[slot * 3]; entry[1] += refPos[slot * 3 + 1];
+      entry[2] += refPos[slot * 3 + 2]; entry[3] += 1;
+      sums.set(uid, entry);
+    }
+    for (let slot = 0; slot < tokens * DENSE; slot += 1) {
+      if (refMask[slot] === 0 || refSpaceUid[slot] === rawLast) continue;
+      const entry = sums.get(refSpaceUid[slot]);
+      if (entry === undefined || entry[3] === 0) continue;
+      refPos[slot * 3] -= entry[0] / entry[3];
+      refPos[slot * 3 + 1] -= entry[1] / entry[3];
+      refPos[slot * 3 + 2] -= entry[2] / entry[3];
+    }
+  }
+
+  // 🔴 AND GENUINE BOLTZ-2 ROTATES AND MOVES EACH CENTRED GROUP (featurizerv2.py center_random_augmentation: a uniform
+  // random rotation, then N(0, 1) per axis), all but the raw last one. Its stored conformers share one embedding frame,
+  // and unrotated they are a frame the model never saw: 6MRR pLDDT 84.4 / pTM 0.62 against genuine Boltz-2's 96.4-96.6 /
+  // 0.81, and a 5CAJ self-template 3.9 A where it folds to 0.27; rotated, 96.5 / 0.81. Drawn on from the conformer
+  // draw's stream - four normals (a quaternion) and three (the shift) a group, ascending ref_space_uid - Box-Muller.
+  if (boltzUniform !== null) {
+    const normal = () => Math.sqrt(-2 * Math.log(boltzUniform())) * Math.cos(2 * Math.PI * boltzUniform());
+    const uids = new Set();
+    for (let slot = 0; slot < tokens * DENSE; slot += 1) if (refMask[slot] !== 0 && refSpaceUid[slot] !== rawLast) uids.add(refSpaceUid[slot]);
+    const motion = new Map();
+    for (const uid of [...uids].sort((a, b) => a - b)) {
+      let a = normal(), b = normal(), c = normal(), d = normal();
+      const n = Math.sqrt(a * a + b * b + c * c + d * d);
+      a /= n; b /= n; c /= n; d /= n;
+      motion.set(uid, [a * a + b * b - c * c - d * d, 2 * (b * c - a * d), 2 * (b * d + a * c),
+                       2 * (b * c + a * d), a * a - b * b + c * c - d * d, 2 * (c * d - a * b),
+                       2 * (b * d - a * c), 2 * (c * d + a * b), a * a - b * b - c * c + d * d,
+                       normal(), normal(), normal()]);
+    }
+    for (let slot = 0; slot < tokens * DENSE; slot += 1) {
+      if (refMask[slot] === 0 || refSpaceUid[slot] === rawLast) continue;
+      const m = motion.get(refSpaceUid[slot]);
+      const x = refPos[slot * 3], y = refPos[slot * 3 + 1], z = refPos[slot * 3 + 2];
+      refPos[slot * 3] = m[0] * x + m[1] * y + m[2] * z + m[9];
+      refPos[slot * 3 + 1] = m[3] * x + m[4] * y + m[5] * z + m[10];
+      refPos[slot * 3 + 2] = m[6] * x + m[7] * y + m[8] * z + m[11];
     }
   }
 
@@ -1676,9 +1868,63 @@ export function featuriseProtein(sequence, options = {}) {
     });
     return mask;
   }
+  // 🔴 RoseTTAFold3's CHIRAL CENTRES ARE EVERY CCD STEREOCENTRE, NOT THE PROTEIN's CA AND Ile/Thr CB: a nucleotide's
+  // C1'-C4' (twelve keys a ribose, nine a deoxyribose), a glycan's ring carbons, any ligand's - each residue's keys in
+  // token order, as dense slots, a key naming an atom the fold does not place dropped (chirals.py's mask). The signs are
+  // the conformer's (chiralCentres). Genuine RoseTTAFold3 on 10zt: 6,228 keys where the protein rule made none.
+  const chiralKeys = [];
+  {
+    const slotOf = (token) => {
+      const map = new Map();
+      for (let slot = 0; slot < DENSE; slot += 1) {
+        const flat = token * DENSE + slot;
+        if (refMask[flat] === 0) continue;
+        let name = "";
+        for (let c = 0; c < 4; c += 1) { const v = refAtomNameChars[flat * 4 + c]; if (v >= 0 && v < 64) name += String.fromCharCode(v + 32); }
+        map.set(name.trim(), flat);
+      }
+      return map;
+    };
+    const emit = (names, where) => {
+      const flats = names.map((name) => where.get(name));
+      if (flats.every((f) => f !== undefined)) chiralKeys.push(...flats);
+    };
+    residues.forEach((residue, r) => {
+      const span = modifiedSpans.find((one) => one.residue === r);
+      if (span !== undefined) {
+        if (span.oneToken === true || residue.modification === null) return;
+        const where = new Map(span.atoms.map((atom, k) => [atom.name, (span.from + k) * DENSE]));
+        const whole = residue.modification;
+        // (a standard residue rf3 atomised for its ligand bond keeps its own table: standard-components.js carries no
+        // stereo column - a glycosylated Asn's CA)
+        const standard = whole.standard === true ? CHIRAL_KEYS[standardCode(residue.kind, residue.code)] : undefined;
+        if (standard !== undefined) { for (const key of standard) emit(key, where); return; }
+        for (const key of chiralKeysOf(whole.atoms, whole.bonds)) emit(key.map((k) => whole.atoms[k].name), where);
+        return;
+      }
+      const token = residueOfToken.indexOf(r);
+      if (token < 0) return;
+      const code = standardCode(residue.kind, residue.code)
+        ?? (residue.kind === "protein" ? "UNK" : residue.kind === "dna" ? "DN" : "N");
+      const where = slotOf(token);
+      for (const key of CHIRAL_KEYS[code] ?? []) emit(key, where);
+    });
+    ligands.forEach((ligand, k) => {
+      const whole = (options.ligands ?? [])[k] ?? ligand;
+      const placedParts = partsOf(ligand), wholeParts = partsOf(whole);
+      wholeParts.forEach((part, p) => {
+        const placed = placedParts[p];
+        if (placed === undefined) return;
+        const where = new Map();
+        for (let i = placed.from; i < placed.from + placed.count; i += 1) where.set(ligand.atoms[i].name, (ligandStart[k] + i) * DENSE);
+        for (const key of chiralKeysOf(whole.atoms, whole.bonds, part.from, part.count)) emit(key.map((i) => whole.atoms[i].name), where);
+      });
+    });
+  }
   return {
     sequence: joined, chains, chainLengths,
     tokens, dense: DENSE, subsets, atomCount, sequences,
+    chiralKeys: Int32Array.from(chiralKeys),
     // the paired block's row count, the query's included (chai-1's IsPairedMSA reads it: af3-any-model num_paired)
     pairedRows: unpairedFrom,
     shape: { tokens, dense: DENSE, subsets, queries: QUERIES, keys },

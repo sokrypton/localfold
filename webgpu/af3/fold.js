@@ -878,7 +878,7 @@ async function foldHolding(device, batch, weights, options, held) {
     // step's own coordinates - they are the only reflection-asymmetric signal
     // the network has. `undefined` for every other model.
     ...(weights.trunk.dialect.chiralCentres === true
-      ? { chirals: chiralCentres(batch.aatype, batch.predDenseAtomMask, batch.tokens) }
+      ? { chirals: chiralCentres(batch.aatype, batch.predDenseAtomMask, batch.tokens, undefined, batch.chiralKeys ?? null, batch.refPos ?? null) }
       : {}),
   };
   // 🔴 THERE ARE NO STRUCTURES DURING THE TRUNK ANY MORE. Each recycle used to

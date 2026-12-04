@@ -2,17 +2,17 @@
   "adapter": "nvidia / ampere",
   "arms": {
     "stock": {
-      "AF2": "\"checksum\": -1317407",
       "AF3": "\"meanPlddt\": 86.89409312470865",
-      "OpenDDE": "\"meanPlddt\": 90.67088262046256",
-      "ESMFold2": "\"meanPlddt\": 73.346",
+      "OpenDDE": "\"meanPlddt\": 90.67498608499454",
+      "ESMFold2": "\"meanPlddt\": 73.465",
       "boltz2": "\"meanPlddt\": 96.31665988084747",
       "protenix2": "\"meanPlddt\": 84.77942829597288",
-      "intellifold2": "\"meanPlddt\": 83.1931922206912",
+      "intellifold2": "\"meanPlddt\": 83.20025389772852",
       "rosettafold3": "\"meanPlddt\": 81.55511654359508",
       "BioEmu2": "\"atomChecksum\": 9577748",
       "AF3-590": "\"meanPlddt\": 37.30712686126792",
-      "EF2-590": "\"meanPlddt\": 45.853"
+      "EF2-590": "\"meanPlddt\": 45.981",
+      "AF2": "\"checksum\": -1317407"
     },
     "portable": {
       "AF2": "\"checksum\": -1307707",
@@ -41,5 +41,5 @@
       "EF2-590": "\"meanPlddt\": 45.845"
     }
   },
-  "recorded": "2026-11-15"
+  "recorded": "2026-12-04"
 }

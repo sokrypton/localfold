@@ -97,6 +97,9 @@ export function perChainTexts(alignment, sequences, kinds, coversNucleic) {
     return out;
   };
   if (typeof alignment === "string") return { paired: sequences.map(() => ""), unpaired: split(alignment, false) };
+  // a job's own per-chain texts (mergeJobAlignments), as they are - the native exporter's chainPaired / chainUnpaired
+  // (af3_export.h), which every family builder there reads whenever the job carries alignments
+  if (alignment.perChain !== undefined) return { paired: alignment.perChain.paired.slice(), unpaired: alignment.perChain.unpaired.slice() };
   return {
     paired: alignment.paired ? split(alignment.paired, true) : sequences.map(() => ""),
     unpaired: split(alignment.unpairedProfile ?? alignment.unpaired ?? "", false),
@@ -433,7 +436,9 @@ export function applyRf3Msa(b, sequences, kinds, paired, unpaired) {
     }
     live = Math.max(live, 1);
     for (let k = 0; k < RESTYPES; k += 1) b.profile[t * RESTYPES + k] = counts[k] / live;
-    b.deletionMean[t] = d / live;
+    // (atomworks transforms the mean as it does each cell's count - msa.py featurize_msa_like_af3:
+    // `ins_mean = transform_ins_counts(ins_mean)`, 2/pi atan(m/3); RF3 reads deletion_mean that way)
+    b.deletionMean[t] = 2 / Math.PI * Math.atan(d / live / 3);
   }
   b.sequences = rows; b.msa = outMsa; b.msaMask = mask; b.deletionMatrix = del; b.msaPaired = pairedCells;
   b.pairedRows = 0;

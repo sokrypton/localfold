@@ -579,7 +579,11 @@ export function mergeJobAlignments(perChain, chains, chainKinds) {
     return merged(perChain.paired);
   };
   return {
-    alignment: { unpaired: merged(perChain.unpaired), paired: paired() },
+    // (and each chain's own texts as the job gave them: the family builders - Protenix's, RoseTTAFold3's, Boltz-2's -
+    // read a chain's alignment with its own records, where splitting the merged one back hands each chain the merge's
+    // gap padding as rows; the native exporter reads the job's own texts the same way - perChainTexts)
+    alignment: { unpaired: merged(perChain.unpaired), paired: paired(),
+                 perChain: { unpaired: perChain.unpaired.map((t) => t ?? ""), paired: perChain.paired.map((t) => t ?? "") } },
     msaColumnKinds: chainKinds.flatMap((kind, i) => Array(chains[i].length).fill(kind)),
   };
 }

@@ -317,6 +317,65 @@ export function af3MsaFromA3m(alignment, options = {}) {
     ? pairedIntoUnpaired(parsed, parse(texts.paired), options.chainOfColumn, columnKinds) : parsed);
   let unpaired = protenix(capped(parse(texts.unpaired)));
   const unpairedAsGiven = unpaired;   // (the profile's rows when no separate profile block: before any dedup, as AF3's)
+  // 🔴 OpenBind-0 IS OpenFold3 v0.5.0, AND ITS PAIRED ROWS ARE NOT AF3's: a precomputed (ColabFold) paired alignment is
+  // taken AS GIVEN - row-aligned by the server, cropped to max_rows_paired 8,191 with no hit filter - and each chain's
+  // main rows (capped and deduplicated above, as create_main does) lose those its own paired rows or its query repeat,
+  // the stack cut at max_rows 16,384 (sample_processing/msa.py create_paired_from_precomputed, create_main;
+  // featurization/msa.py). AF3's two-chain hit rule had cut 9yw4's paired block to 6,443 rows where OpenFold3 keeps
+  // 8,191; held to OpenFold3's own featuriser row for row. (msa.h, the native twin)
+  if (options.mainMsaCap > 0 && paired !== null && options.pairing !== false) {
+    const MAX_ROWS = 16384, MAX_PAIRED = 8191;
+    const ranges = [];
+    for (let column = 0; column < paired.length; column += 1) {
+      const chain = options.chainOfColumn === undefined ? 0 : options.chainOfColumn[column];
+      if (ranges.length === 0 || ranges[ranges.length - 1].chain !== chain) ranges.push({ chain, from: column, to: column });
+      ranges[ranges.length - 1].to = column + 1;
+    }
+    const nPaired = Math.min(paired.depth, MAX_PAIRED);
+    const rowsOut = [], deletionsOut = [];
+    const push = (aligned, deletions) => {
+      const codes = new Int8Array(aligned.length);
+      for (let column = 0; column < aligned.length; column += 1) codes[column] = codeOf(aligned, column);
+      rowsOut.push(codes);
+      deletionsOut.push(Uint8Array.from(deletions, (count) => Math.min(count, 255)));
+    };
+    for (let row = 0; row < nPaired; row += 1) push(paired.sequences[row], paired.deletionMatrix[row]);
+    const query = unpaired ?? paired;   // (its row: featuriseProtein's own row zero, above these)
+    const lists = ranges.map(({ from, to }) => {
+      // (the query is its own row above: a main row repeating it goes too)
+      const inPaired = new Set([query.sequences[0].slice(from, to)]);
+      for (let row = 0; row < nPaired; row += 1) inPaired.add(paired.sequences[row].slice(from, to));
+      const rows = [];
+      for (let row = 0; unpaired !== null && row < unpaired.depth; row += 1) {
+        const sequence = unpaired.sequences[row].slice(from, to);
+        if (row > 0 && /^-*$/.test(sequence)) continue;                   // (capMainMsa's pad)
+        if (inPaired.has(sequence)) continue;
+        rows.push({ sequence, deletions: unpaired.deletionMatrix[row].slice(from, to) });
+      }
+      return rows;
+    });
+    const depth = Math.min(Math.max(0, ...lists.map((rows) => rows.length)), Math.max(0, MAX_ROWS - nPaired - 1));
+    const mainFrom = rowsOut.length + 1;
+    for (let row = 0; row < depth; row += 1) {
+      let sequence = ""; const deletions = [];
+      ranges.forEach(({ from, to }, k) => {
+        const one = lists[k][row];
+        if (one !== undefined) { sequence += one.sequence; deletions.push(...one.deletions); }
+        else { sequence += "-".repeat(to - from); for (let c = from; c < to; c += 1) deletions.push(0); }
+      });
+      push(sequence, deletions);
+    }
+    const profileRows = (texts.unpairedProfile ? capped(parse(texts.unpairedProfile)) : null) ?? unpairedAsGiven;
+    const profileMsa = [], profileDeletionMatrix = [];
+    for (let row = 0; profileRows !== null && row < profileRows.depth; row += 1) {
+      const codes = new Int32Array(profileRows.length);
+      for (let column = 0; column < profileRows.length; column += 1) codes[column] = codeOf(profileRows.sequences[row], column);
+      profileMsa.push(codes);
+      profileDeletionMatrix.push(Float32Array.from(profileRows.deletionMatrix[row]));
+    }
+    return { msa: rowsOut, deletionMatrix: deletionsOut, profileMsa, profileDeletionMatrix, depth: rowsOut.length + 1,
+             unpairedFrom: depth === 0 ? 0 : mainFrom, length: paired.length };
+  }
   // 🔴 AF3's PAIRING RULE (features.py: need_msa_pairing = more than one unique protein sequence; `options.pairing`).
   // Without it AF3 reads no paired MSA at all and removes nothing; with it, each chain's unpaired rows that repeat its
   // query or a paired row go (dedupeUnpairedAgainstPaired). Protenix's and OpenDDE's unpaired MSA carries their paired
@@ -330,7 +389,10 @@ export function af3MsaFromA3m(alignment, options = {}) {
       for (let column = from; column < to; column += 1) key += String.fromCharCode(65 + codeOf(aligned, column));
       return key;
     };
-    unpaired = dedupeUnpairedAgainstPaired(unpaired, pairedRows, options.chainOfColumn, keyOf);
+    // (against the paired block as AF3 keeps it: create_paired_features' all_rows[:max_paired_sequences], the query
+    // included - 9yrb's paired alignment runs past 8,192 rows, and a sequence only beyond the cap stays unpaired there)
+    const kept = pairedRows === null ? null : { ...pairedRows, depth: Math.min(pairedRows.depth, 16384 / 2) };
+    unpaired = dedupeUnpairedAgainstPaired(unpaired, kept, options.chainOfColumn, keyOf);
   }
   // 🔴 THE PROFILE IS COMPUTED BEFORE DEDUPLICATION, over the chain's FULL
   // unpaired alignment. AF3's features.py calls get_profile_features on every

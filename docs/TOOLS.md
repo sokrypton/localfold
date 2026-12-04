@@ -11,7 +11,7 @@ it is organised by the question a tool answers and says which arms are traps,
 which is what you want when you know what you are asking. Come here when you
 do not know whether a tool already exists.
 
-498 tools. `tools/fixtures/` is data and is not listed.
+503 tools. `tools/fixtures/` is data and is not listed.
 
 ## `tools/gpu/` - the WebGPU lane (300)
 
@@ -411,7 +411,7 @@ and turning it into a bundle.
 - **`safetensors_read.py`** - Read a .safetensors file into numpy arrays, without the safetensors package.
 - **`vector-quantise.py`** - Is a codebook worth a new decoder? Scalar codes against vector ones, at 2 bits.
 
-## `tools/` - everything else (118)
+## `tools/` - everything else (123)
 
 CPU checkers, the export and quantisation pipeline, the page drivers that
 go through CDP, and the deploy.
@@ -499,7 +499,12 @@ go through CDP, and the deploy.
 - **`fold-in-page.py`** - Drive a REAL fold in the real page, and report what the frames carry.
 - **`fold-in-safari.py`** - Fold in the real page in the REAL Safari, through safaridriver's WebDriver HTTP API.
 - **`gate-folds.mjs`** - The folds every whole-model gate runs, and how a gate reads one of them.
+- **`gen-boltz2-conformer-sets.py`** - Write shared/af3/featurise/boltz2-conformer-sets.js: every stored conformer of each standard residue and nucleotide in Boltz-2's own molecule cache (~/.boltz/mols/<code>.pkl, MIT) - the set its featurizer draws one from per residue (featurizerv2.py: `conf_id = random.choice(conf_ids)`), heavy atoms by name, raw frame.
+- **`gen-chiral-keys.py`** - Write shared/af3/featurise/chiral-keys.js: each standard residue's and nucleotide's chiral plane-pair keys, as RoseTTAFold3's featuriser builds them (atomworks ml/transforms/chirals.py, take_first_chiral_subordering false, the setting rf3's configs/datasets/base.yaml gives inference) - every CCD stereocentre (pdbx_stereo_config R or S), its explicit heavy neighbours sorted by CCD atom order, all plane pairs (c, i, j, k), sorted - as atom names.
 - **`gen-crosslinkers.mjs`** - Generate shared/chem/crosslinkers.js - the crosslinkers a `crosslinks` job names - from af3-any-model's export:
+- **`gen-esmfold2-conformers.py`** - Write shared/af3/featurise/esmfold2-conformers.js and print colabfold-cuda's tables.inc entry: the reference conformer ESMFold2 gives every standard residue and nucleotide - the "Computed" conformer (else "Ideal") of each mol in biohub's ccd.pkl, as esm's conformers.py get_ccd_conformer picks it (RemoveHs, sanitize=False), heavy atoms by name, raw frame.
+- **`gen-intellifold2-conformers.py`** - Write shared/af3/featurise/intellifold2-conformers.js: the reference conformer IntelliFold-2 gives every standard residue and nucleotide - the "Computed" conformer (else "Ideal") of each mol in its CCD cache (ccd_v2.pkl), as its schema.py get_conformer picks it, heavy atoms by name, raw frame.
+- **`gen-protenix-conformers.py`** - Write shared/af3/featurise/protenix-conformers.js: the reference conformer Protenix (and Mol-1 and OpenDDE, which read the same CCD cache) gives every standard residue and nucleotide - conformer `ref_conf_id` of each mol in components.cif.rdkit_mol.pkl, as protenix/data/core/ccd.py get_ccd_ref_info reads it, heavy atoms by CCD name.
 - **`gen-standard-components.mjs`** - Generate shared/af3/featurise/standard-components.js - the CCD entries of the 20 standard amino acids and the 8 standard nucleotides, cut down to what parseCcdComponent reads - from ccd/components.cif. Hydrogens are kept: rf3's declared-bond charge counts the bonds an atom still has, a hydrogen's among them.
 - **`gpu-chrome.mjs`** - Run a WebGPU module in headless Chrome and print what it returns.
 - **`heatmap-panel.py`** - Do the heatmap panel's tabs appear, and does OUR map format reach them?

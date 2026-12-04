@@ -145,7 +145,7 @@ describe("the dialect table", () => {
       "paddedAtomKeys",
       "pairInitFromSingle",
       "perBlockAtomPairLayerNorm",
-      "perBlockPairLayerNorm", "protenixUnpairedMsa", "sampler",
+      "perBlockPairLayerNorm", "protenixConformers", "protenixUnpairedMsa", "sampler",
       "splitPairConditioning",
       "structuralTokens",
       "swapTransposedBias",
