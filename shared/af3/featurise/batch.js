@@ -43,6 +43,26 @@ import { applyConstraints } from "./constraints.js";
  * @returns {{batch: object, rows: object}}
  */
 export function af3BatchFromA3m(sequence, alignment, options = {}) {
+  // 🔴 OpenBind-0 (OpenFold3 v0.5.0) REFUSES a job whose own paired alignments are not one row-aligned block: each
+  // distinct protein sequence's paired file is cut at 8,191 rows and all must then be one depth (create_paired_from_
+  // precomputed raises; the sample is marked invalid and nothing folds). CASP17's 9yw4 carries 5,344 / 6,443 / 1 / 9,944
+  // / 4,272 - this port padded them into one block and folded where OpenFold3 refuses. colabfold-cuda's af3_export.h
+  // says the same sentence.
+  if (options.mainMsaCap > 0 && alignment?.perChain !== undefined) {
+    const chains = sequence.split(":"), depth = new Map();
+    const proteins = new Set(chains.filter((_, c) => (options.chainKinds?.[c] ?? "protein") === "protein"));
+    alignment.perChain.paired.forEach((text, c) => {
+      if ((options.chainKinds?.[c] ?? "protein") !== "protein" || !text || text.trim() === "") return;
+      depth.set(chains[c], Math.min((text.match(/(^|\n)>/g) ?? []).length, 8191));
+    });
+    if (proteins.size > 1 && new Set(depth.values()).size > 1) {
+      const seen = new Set(), list = [];
+      chains.forEach((one, c) => { if (depth.has(one) && !seen.has(one)) { seen.add(one); list.push(`chain ${c + 1} ${depth.get(one)}`); } });
+      throw new Error("openbind0 takes a job's paired alignments as one row-aligned block, as OpenFold3 does, and these are not: "
+        + `after its cut at 8,191 rows the chains' pairedMsa are ${list.join(", ")} rows deep (OpenFold3 refuses such a job `
+        + "too: give every chain's pairedMsa the same rows, or none and let the search pair them)");
+    }
+  }
   const rows = alignment === null || alignment === undefined
     ? { msa: [], deletionMatrix: [], depth: 1, unpairedFrom: 0 }
     : af3MsaFromA3m(alignment, {
