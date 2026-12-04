@@ -42,6 +42,18 @@ import { applyConstraints } from "./constraints.js";
  *   1024); `seed` moves only OpenDDE's and protenix's conformer translation.
  * @returns {{batch: object, rows: object}}
  */
+// a SMILES component (shared/chem/component.js) with its heavy atoms under the canonical-rank names it carries - Boltz-2's,
+// IntelliFold-2's and ESMFold2's naming; colabfold-cuda's chem.h canonicallyNamed is the twin. A dictionary component
+// carries none and is returned as it is.
+export function canonicallyNamedLigand(component) {
+  const names = component?.canonicalNames;
+  if (!Array.isArray(names)) return component;
+  const heavy = component.atoms.filter((atom) => atom.element !== 1).length;
+  if (heavy !== names.length) throw new Error(`a SMILES ligand has ${heavy} heavy atoms and ${names.length} canonical names`);
+  let k = 0;
+  return { ...component, atoms: component.atoms.map((atom) => (atom.element === 1 ? atom : { ...atom, name: names[k++] })) };
+}
+
 export function af3BatchFromA3m(sequence, alignment, options = {}) {
   // 🔴 OpenBind-0 (OpenFold3 v0.5.0) REFUSES a job whose own paired alignments are not one row-aligned block: each
   // distinct protein sequence's paired file is cut at 8,191 rows and all must then be one depth (create_paired_from_
@@ -82,7 +94,9 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
         || (options.chainKinds?.[index] ?? "protein") === "protein" ? Array(chain.length).fill(index) : [])),
     });
   const batch = featuriseProtein(sequence, {
-    ...(options.ligands === undefined ? {} : { ligands: options.ligands }),
+    // (boltz2, intellifold2: a SMILES ligand's atoms named element + RDKit canonical rank - canon-rank.js)
+    ...(options.ligands === undefined ? {} : { ligands: options.canonicalSmilesNames === true
+      ? options.ligands.map(canonicallyNamedLigand) : options.ligands }),
     ...(options.modifications === undefined ? {} : { modifications: options.modifications }),
     // 🔴 THE BONDS A JOB DECLARED. `bondedAtomPairs` in AlphaFold 3's format;
     // a key absent from this literal is a key thrown away, which is the note

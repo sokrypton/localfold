@@ -18,6 +18,7 @@
  * reference conformer, and the right enantiomer.
  */
 
+import { canonicalRankAtoms } from "./canon-rank.js";
 import { parseSmiles } from "./smiles.js";
 import { rdkitBondOrders } from "./rdkit-view.js";
 import { chiralCentres, doubleBondStereo } from "./stereo.js";
@@ -132,6 +133,10 @@ export async function smilesComponent(smiles, options = {}) {
   return {
     code,
     atoms,
+    // each heavy atom's name as Boltz-2, IntelliFold-2 and ESMFold2 name it - SYMBOL + (RDKit canonical rank + 1)
+    // (canon-rank.js) - kept beside the AF3-style names above for the featuriser of a family that reads them
+    // (dialect canonicalSmilesNames; shared/af3 applies them, so it need not import shared/chem)
+    canonicalNames: canonicalRankAtoms(smiles).heavyAtomNames,
     // an aromatic ring's bonds AROMATIC (4) - what a CCD component's pdbx_aromatic_flag gives and
     // AF3's bond-order feature takes - not their Kekule 1s and 2s, so a SMILES ligand and its
     // dictionary twin hand the model the same bond orders

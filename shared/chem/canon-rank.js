@@ -559,3 +559,4 @@ function compareRingAtomsConcerningNumNeighbors(atoms, nAtoms, inRing) {
     atoms[idx].revistedNeighbors = revistedNeighbors;
   }
 }
+

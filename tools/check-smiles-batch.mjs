@@ -169,7 +169,12 @@ for (const { code, smiles, namesDiffer } of CASES) {
 
     const differences = [];
     compare(fromCode.batch, fromSmiles.batch, "", differences);
-    const excused = namesDiffer === true ? [...REPORTED, ...NAME_FIELDS] : [...REPORTED];
+    // 🔴 AND A FAMILY THAT NAMES A SMILES LIGAND BY RDKit's CANONICAL RANK (boltz2, intellifold2: dialect
+    // canonicalSmilesNames, as boltz's parse/schema.py names it - C22 C23 O13 ... for 30zq's carbamate) gives the SMILES
+    // route different names from the code route BY DESIGN, since its genuine featuriser does too: the names are
+    // reported for those, never asserted. Held to the genuine featurisers instead (Boltz-2 25 of 25 fields on 30zq/9yv2).
+    const canonical = featuriserDialect(dialectFor(model)).canonicalSmilesNames === true;
+    const excused = namesDiffer === true || canonical ? [...REPORTED, ...NAME_FIELDS] : [...REPORTED];
     const real = differences.filter((line) =>
       !excused.some((field) => line.includes(`/${field}:`))
       // 🔴 THE BOND LIST'S ORDER IS EXCUSED AND THE BOND MATRIX IS NOT, WHICH
