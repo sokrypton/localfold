@@ -11,7 +11,7 @@ it is organised by the question a tool answers and says which arms are traps,
 which is what you want when you know what you are asking. Come here when you
 do not know whether a tool already exists.
 
-505 tools. `tools/fixtures/` is data and is not listed.
+507 tools. `tools/fixtures/` is data and is not listed.
 
 ## `tools/gpu/` - the WebGPU lane (300)
 
@@ -319,7 +319,7 @@ Each exports `async function main(device, args)` and is run as
 - **`trunk-oracle.js`** - af3-any-model's own trunk seams, compared against ours on the same batch.
 - **`webgl-execution-options.js`** - The WebGL2 backend's diagnostic switches, read off a tool's own arguments.
 
-## `tools/oracle/` - the reference side (59)
+## `tools/oracle/` - the reference side (60)
 
 These run against a checkout of the reference implementation, not against
 this port. They need its Python environment; see CLAUDE.md.
@@ -368,6 +368,7 @@ this port. They need its Python environment; see CLAUDE.md.
 - **`dump_msap_variants.py`** - MSA Pairformer's conservation and categorical Jacobian from the reference, for cuda/msap's --conservation and --jacobian.
 - **`dump_multimer_template.py`** - Capture AF2-multimer's template embedder from JAX, with a REAL template.
 - **`dump_rdkit_canon_rank.py`** - RDKit's CanonicalRankAtoms for a corpus of SMILES and their re-writings.
+- **`dump_rdkit_inchi_order.py`** - RDKit's InChI round trip - the molecule BioEmu2 builds a SMILES ligand from.
 - **`dump_rdkit_smiles.py`** - RDKit's own answer for a corpus of SMILES, as the reference this port is held to.
 - **`dump_reference_conformers.py`** - Extract AF3's reference conformers for the 21 protein components.
 - **`dump_rfd4p.py`** - Dump a deterministic RFD4-Proteina oracle from the upstream PyTorch code.
@@ -412,7 +413,7 @@ and turning it into a bundle.
 - **`safetensors_read.py`** - Read a .safetensors file into numpy arrays, without the safetensors package.
 - **`vector-quantise.py`** - Is a codebook worth a new decoder? Scalar codes against vector ones, at 2 bits.
 
-## `tools/` - everything else (124)
+## `tools/` - everything else (125)
 
 CPU checkers, the export and quantisation pipeline, the page drivers that
 go through CDP, and the deploy.
@@ -451,6 +452,7 @@ go through CDP, and the deploy.
 - **`check-esmfold2-modules.js`** - One module of ESMFold2's trunk at a time, against its own recorded answer.
 - **`check-esmfold2-sampler.js`** - ESMFold2's EDM sampler, in the parts a port can actually be held to.
 - **`check-esmfold2-trunk.js`** - Does LocalFold's pairformer arithmetic compute ESMFold2's trunk?
+- **`check-inchi-order.mjs`** - Does `inchiRoundTrip` build the molecule RDKit's InChI round trip builds?
 - **`check-job-archive.py`** - Does a fold archive describe the AlphaFold 3 job that was handed in?
 - **`check-ligand-path.mjs`** - Every AF3-lineage model folds a LIGAND, and its bonds are the right length.
 - **`check-model-pending.py`** - One fold at a time, and a model row that starts a new session.

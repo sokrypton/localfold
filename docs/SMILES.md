@@ -803,6 +803,38 @@ RDKit's own findSSSR and its "extra rings". Two approximations reached by
 nothing measured: a three-coordinate N's SP3/conjugation test (it decides only
 an N in a three-ring or at a bridgehead) and RDKit's radical assignment.
 
+## 🔴 The InChI round trip BioEmu2 reads a SMILES through (2026-12-04)
+
+BioEmu2's featuriser builds a SMILES ligand from
+`Chem.MolFromInchi(Chem.MolToInchi(Chem.MolFromSmiles(s)))`, so its atom ORDER
+is InChI's canonical numbering and its hydrogens are the tautomer InChI
+restores (an amide comes back as an imidic acid, a carbamate as
+`CCOC(O)=Nc1ccccc1`). `shared/chem/inchi-roundtrip.js` `inchiRoundTrip(smiles)`
+rebuilds that molecule, its atoms' SMILES atoms (`order`) and the BioEmu2
+template without RDKit or the InChI library, both held as oracles. The library
+(1.07.3, MIT) is PORTED, not wrapped: normalisation and tautomers
+(inchi-norm.js), canonical numbering with the stereo layers and component order
+(inchi-canon.js), the restoration's balanced network search and network
+(inchi-bns.js, inchi-restore.js), its mobile-H fix-up and proton balance
+(inchi-fixmobh.js, inchi-protons.js); RDKit's InchiToMol and cleanUp are
+inchi-rdkit.js and inchi-order.js. C++ twin: colabfold-cpp
+`featurise/inchi_order.h` (with inchi_norm.h, inchi_canon.h, inchi_restore.h,
+inchi_fixmobh.h).
+
+`npm run test:inchi-order` (tools/check-inchi-order.mjs, oracle
+tools/oracle/dump_rdkit_inchi_order.py; `--falsify`, `--native=`, `--bioemu2=`)
+holds two arms to RDKit atom for atom - restore (the oracle's InChI through the
+restoration) and full (the SMILES through everything) - including tags, E/Z,
+`order` against AuxInfo /N and the BioEmu2 names. Corpus (2123 SMILES incl.
+re-writings): restore 2106, full 2100, 0 differ. CCD sample (5929): 5911 both
+arms; 8 differ (YIH, 3TT, ZAN, IAA - restoration passes
+MoveMobileHToAvoidFixedBonds and MoveChargeToRemoveCenerpoints are not ported,
+IAA's oxime E/Z). Refused, loudly: isotopes (/i), a ring the SMILES parser
+cannot kekulise ([cH+] tropylium), metal-containing charge moves the
+restoration leaves as radicals, 6 conjugated systems whose bond directions
+this port cannot lay out. The round trip is stable across RDKit 2024.03 -
+2026.03 on this corpus.
+
 ## Still open
 
 - **Bonded chemistry**, which is `bondedAtomPairs` in the job format and three

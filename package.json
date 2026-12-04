@@ -78,6 +78,7 @@
     "test:smiles-batch": "node tools/check-smiles-batch.mjs",
     "test:smiles-path": "node tools/check-smiles-path.mjs",
     "test:canon-rank": "node tools/check-canon-rank.mjs",
+    "test:inchi-order": "node tools/check-inchi-order.mjs",
     "test:cache": "node tools/gpu-chrome.mjs tools/gpu/check-pipeline-key-collisions.js",
     "//test:site": "Assembles dist/ and runs build_site.py's own unresolved-import check. 🔴 THE ONLY GATE THAT SEES A CONSTRUCTED PATH. The src/ reorganisation broke five python tools that build paths from segments - (ROOT / \"src\" / \"reference\" / \"manifests\" / \"index.js\") - where no literal path exists for any pattern to match, and test/imports-resolve.test.js found none of them. Run this after any move under src/.",
     "//check:safari": "Parses every shipped module with this Mac's system JavaScriptCore, the engine of its Safari. Syntax an older Safari cannot parse (regex lookbehind before 16.4, class static blocks) fails the whole module at load, before any code runs. macOS only; skips elsewhere. See docs/RFD4P-FROM-LOCALDESIGN.md.",

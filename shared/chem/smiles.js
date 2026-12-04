@@ -318,7 +318,7 @@ export function rdkitBondOrder(bonds) {
  * READS, because it reads RDKit's molecule: `O=N(=O)c1ccccc1` written
  * hypervalent folds as the same nitrobenzene as `O=[N+]([O-])c1ccccc1`.
  */
-function rdkitCleanUp(atoms, bonds, writtenNeighbours) {
+export function rdkitCleanUp(atoms, bonds, writtenNeighbours) {
   const order = rdkitBondOrder(bonds);
   const around = atoms.map(() => []);
   for (const index of order) {

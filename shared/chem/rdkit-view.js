@@ -180,7 +180,19 @@ export function rdkitBondOrders(graph) {
  *   order around atom i.
  */
 export function rdkitView(smiles) {
-  const graph = parseSmiles(smiles, { rdkitHydrogens: true });
+  return rdkitViewOfGraph(parseSmiles(smiles, { rdkitHydrogens: true }));
+}
+
+/**
+ * The same, for a molecule that did not come from a SMILES: `graph` has
+ * parseSmiles's shape (atoms {element, isotope, charge, mapClass, hydrogens,
+ * bracket, chirality}, bonds {from, to, order, ring, direction} in RDKit's
+ * bond order, writtenNeighbours) and `presetTags`, when given, are RDKit's
+ * chiral tags per heavy atom (CHI_*) in place of tags read off `@`/`@@` - the
+ * legacy stereo perception then keeps or removes them as it does a SMILES's.
+ * shared/chem/inchi-order.js builds the InChI round trip's molecule this way.
+ */
+export function rdkitViewOfGraph(graph, presetTags = null) {
   const n = graph.atoms.length;
   const lists = adjacency(graph);
   const molecule = rdkitMolecule(graph);
@@ -193,7 +205,8 @@ export function rdkitView(smiles) {
   // OpenSMILES place, against that, is RDKit's own GetBondOrdering - its
   // ring closures at the atom's place, its implicit hydrogen absent, which
   // moves it last at the same parity.
-  graph.atoms.forEach((atom, index) => {
+  if (presetTags) presetTags.forEach((tag, index) => { atoms[index].tag = tag; });
+  else graph.atoms.forEach((atom, index) => {
     if (atom.chirality !== "@" && atom.chirality !== "@@") return;
     const written = writtenNeighbourOrder(graph, lists, index);
     if (written === null) return;
