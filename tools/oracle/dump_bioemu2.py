@@ -112,7 +112,9 @@ def main():
           f'  pair rms {float(jnp.sqrt((z ** 2).mean())):.4f}')
   record['distogram'] = enc(run(lambda b, z: b.distogram(z))(params, key, z))
   ctx = run(lambda b, f, s, z: b.static_context(f, s, z))(params, key, fj, s, z)
-  record.update({f'ctx.{k}': enc(v) for k, v in ctx.items()})
+  # (the context's tensors; af3-any-model's static_context also carries its per-layer bias stacks, `biases` and
+  # `layers16`, derived from these and read by no checker)
+  record.update({f'ctx.{k}': enc(ctx[k]) for k in ('z', 'q0', 'p')})
 
   if a.structure:
     n_pad = f['template_coords'].shape[0]
