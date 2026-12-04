@@ -709,7 +709,7 @@ export const OPENDDE = Object.freeze({
   chaiMsaFeatures: false,
   // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
   // AlphaFold 3's pool
-  familyMsa: null,
+  familyMsa: "protenix",
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,
@@ -937,7 +937,7 @@ export const PROTENIX2 = Object.freeze({
   chaiMsaFeatures: false,
   // the MSA built as this family's own code builds it, with a per-cell species-pairing flag (family-msa.js); null:
   // AlphaFold 3's pool
-  familyMsa: null,
+  familyMsa: "protenix",
   chaiDiffusionConditioning: false,
   chaiSampler: false,
   chaiConfidence: false,

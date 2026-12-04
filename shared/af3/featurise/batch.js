@@ -8,7 +8,7 @@
 import { af3MsaFromA3m } from "./msa-features.js";
 import { featuriseProtein } from "./featurise.js";
 import { applyChaiMsa } from "./chai-msa.js";
-import { applyBoltzMsa, applyRf3Msa, boltzChainMsa, perChainTexts } from "./family-msa.js";
+import { applyBoltzMsa, applyProtenixMsa, applyRf3Msa, boltzChainMsa, perChainTexts } from "./family-msa.js";
 import { applyConstraints } from "./constraints.js";
 
 /**
@@ -190,6 +190,11 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     const texts = perChainTexts(alignment, sequences, kinds,
       options.msaColumnKinds?.some((kind) => kind !== "protein") === true);
     if (familyMsa === "rosettafold3") applyRf3Msa(batch, sequences, kinds, texts.paired, texts.unpaired);
+    // (Protenix-2, Mol-1 and OpenDDE: genuine Protenix's - species pairing, msa_pair_as_unpair)
+    else if (familyMsa === "protenix") {
+      applyProtenixMsa(batch, sequences.map((one, c) => ({ sequence: one, kind: kinds[c], paired: texts.paired[c],
+                                                            unpaired: texts.unpaired[c] })));
+    }
     else {
       const if2 = familyMsa === "intellifold2";
       const msas = sequences.map((_, c) => (kinds[c] === "protein" && (texts.unpaired[c] || texts.paired[c])

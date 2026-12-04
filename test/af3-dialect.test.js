@@ -126,6 +126,9 @@ describe("the dialect table", () => {
       // the rest - and writing 0 everywhere was worth 2.07e-2 on the trunk's
       // `z_after_template` seam against af3-any-model. See docs/AF3.md.
       "emptyTemplateAatype",
+      // 🔴 ITS MSA AS GENUINE PROTENIX BUILDS IT - species pairing and msa_pair_as_unpair (OpenDDE's MSA code is
+      // Protenix's line for line): shared/af3/featurise/family-msa.js applyProtenixMsa
+      "familyMsa",
       "keepLigandLeavingAtoms", "keyMaskedAtomAttention",
       // 🔴 THE KEYS' REFERENCE SPACE FROM THE QUERIES LAYOUT, as its vendor gates it: stock AF3 alone keeps
       // upstream's token-layout gather (sokrypton/alphafold3 c8c6ba9)
