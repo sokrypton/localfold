@@ -4,7 +4,7 @@
 // decide the flag.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyBoltzMsa, applyRf3Msa, boltzChainMsa, splitMerged } from "../shared/af3/featurise/family-msa.js";
+import { applyBoltzMsa, applyProtenixMsa, applyRf3Msa, boltzChainMsa, splitMerged } from "../shared/af3/featurise/family-msa.js";
 
 const toyBatch = (lengths) => {
   const T = lengths.reduce((a, b) => a + b, 0), asymId = [], residueIndex = [];
@@ -44,16 +44,45 @@ test("IntelliFold-2 keeps deletions and carries no flag", () => {
   assert.equal(b.deletionMatrix[1 * 2 + 1], 2);
 });
 
-test("RoseTTAFold3: rows joined on TaxID are paired cell by cell, padding is not", () => {
-  const a = ">q\nAC\n>x TaxID=7\nAD\n>y TaxID=9\nGC\n", b = ">q\nKL\n>z TaxID=7\nKM\n";
+test("RoseTTAFold3: ColabFold's paired rows pair row for row, and a header's TaxID pairs nothing", () => {
+  // paired row 1 of each chain is one organism (ColabFold's pairing) though their headers name different TaxIDs;
+  // the unpaired rows share TaxID 7 and must stay unpaired
+  const pa = ">q\nAC\n>p1 TaxID=5\nAD\n", pb = ">q\nKL\n>p1 TaxID=6\nKM\n";
+  const ua = ">q\nAC\n>x TaxID=7\nGC\n", ub = ">q\nKL\n>z TaxID=7\nKK\n";
   const batch = toyBatch([2, 2]);
-  assert.equal(applyRf3Msa(batch, ["AC", "KL"], ["protein", "protein"], ["", ""], [a, b]), true);
-  const T = 4, rows = batch.sequences;
+  assert.equal(applyRf3Msa(batch, ["AC", "KL"], ["protein", "protein"], [pa, pb], [ua, ub]), true);
+  const T = 4, rows = batch.sequences, flags = [], cells = [];
+  for (let r = 1; r < rows; r += 1) {
+    flags.push(Array.from(batch.msaPaired.subarray(r * T, r * T + T)).join(""));
+    cells.push(Array.from(batch.msa.subarray(r * T, r * T + T)).join(","));
+  }
   assert.deepEqual(Array.from(batch.msaPaired.subarray(0, T)), [1, 1, 1, 1]);
-  // TaxID 7 is in both: one row paired on all four cells; TaxID 9 only in chain 1: unpaired
-  const paired = [];
-  for (let r = 1; r < rows; r += 1) paired.push(Array.from(batch.msaPaired.subarray(r * T, r * T + T)).join(""));
-  assert.deepEqual(paired.sort(), ["0000", "1111"]);
+  assert.equal(flags.filter((f) => f === "1111").length, 1);
+  assert.equal(cells[flags.indexOf("1111")], "0,3,11,12");             // AD | KM, side by side
+  assert.ok(!cells.some((c, r) => flags[r] === "1111" && c.startsWith("7,")), "GC is not paired on its TaxID");
+});
+
+test("Protenix-2 (and Mol-1, OpenDDE): ColabFold's paired rows row for row, not re-paired by species", () => {
+  // row 1 of each chain is one organism by ColabFold's pairing, though their UniRef taxa differ (9606 / 10090); species
+  // pairing would put chain 1's row 1 beside chain 2's row 2 (both 9606). (Protenix reads no chain of 4 residues or fewer.)
+  const pa = ">101\nACDEF\n>UniRef100_A_9606/\nADDEF\n>UniRef100_B_10090/\nGCDEF\n";
+  const pb = ">102\nKLMNP\n>UniRef100_C_10090/\nKMMNP\n>UniRef100_D_9606/\nKKMNP\n";
+  const batch = () => {
+    const b = toyBatch([5, 5]);
+    b.residueOfToken = Int32Array.from({ length: 10 }, (_, t) => t);
+    b.msa = new Int8Array(10);
+    return b;
+  };
+  const b = batch();
+  assert.equal(applyProtenixMsa(b, [{ sequence: "ACDEF", kind: "protein", paired: pa, unpaired: ">101\nACDEF\n" },
+                                    { sequence: "KLMNP", kind: "protein", paired: pb, unpaired: ">102\nKLMNP\n" }]), true);
+  const row = (r) => Array.from(b.msa.subarray(r * 10, r * 10 + 10)).join(",");
+  assert.equal(row(1), "0,3,3,6,13,11,12,12,2,14");    // ADDEF | KMMNP
+  assert.equal(row(2), "7,4,3,6,13,11,11,12,2,14");    // GCDEF | KKMNP
+  assert.throws(() => applyProtenixMsa(batch(), [
+    { sequence: "ACDEF", kind: "protein", paired: pa, unpaired: "" },
+    { sequence: "KLMNP", kind: "protein", paired: ">102\nKLMNP\n>UniRef100_C_10090/\nKMMNP\n", unpaired: "" }]),
+  /row-aligned/);
 });
 
 test("a merged paired block splits back per chain with every row kept (its row index is the key)", () => {

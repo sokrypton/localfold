@@ -19,9 +19,10 @@
  *   and raw deletion mean over its own valid depth, and reads no paired flag.
  *
  * RoseTTAFold3 (atomworks join_multiple_msas_by_tax_id(dense=True, add_residue_is_paired_feature=True)):
- *   one a3m per protein entity (paired rows, then unpaired without the query; the first 10,000); TaxID from the header,
- *   a paired row r without one keyed 900000+r; entities joined left to right on shared TaxIDs, ordered (is the query's,
- *   TaxID, identity) descending; paired rows first, then each entity's own rows; the profile and insertion mean over
+ *   one a3m per protein entity (paired rows, then unpaired without the query; the first 10,000); paired row r keyed
+ *   900000+r - ColabFold's MMseqs2 pairing, row r one organism in every chain; no header TaxID is read, and an unpaired
+ *   row pairs nothing (every model takes ColabFold's pairs as given, 2026-12-05); entities joined left to right on
+ *   shared keys, ordered (is the query's, key, identity) descending; paired rows first, then each entity's own rows; the profile and insertion mean over
  *   unpadded cells.
  *
  * The flag rides in `batch.msaPaired` (one byte a pool cell); shared/af3/msa-draw.js carries it through a pass's draw
@@ -256,19 +257,13 @@ export function applyBoltzMsa(b, msas, if2 = false) {
 
 // ------------------------------------------------------------------------------------------------------ RoseTTAFold3
 
-function taxId(description, fallback) {
-  const m = description.match(/TaxID=(\d+)/);
-  if (m !== null) return m[1];
-  return fallback < 0 ? "" : String(fallback);
-}
-
 /** one entity's a3m rows, parsed (capitals and '-' columns, the lower-case before a column its count) */
 function rf3EntityMsa(paired, unpaired, sequence) {
   const P = fastaRecords(paired), U = fastaRecords(unpaired);
   const strip = (s) => s.replace(/^[ \t\r]+|[ \t\r]+$/g, "");
   const rows = [];
-  P.forEach((record, r) => rows.push([strip(record.row), taxId(record.header, r ? 900000 + r : -1)]));
-  for (let r = rows.length === 0 ? 0 : 1; r < U.length; r += 1) rows.push([strip(U[r].row), taxId(U[r].header, -1)]);
+  P.forEach((record, r) => rows.push([strip(record.row), r ? String(900000 + r) : ""]));
+  for (let r = rows.length === 0 ? 0 : 1; r < U.length; r += 1) rows.push([strip(U[r].row), ""]);
   let kept = rows.filter((one) => one[0] !== "");
   if (kept.length === 0) kept = [[sequence, ""]];
   kept = kept.slice(0, 10000);
@@ -448,128 +443,11 @@ export function applyRf3Msa(b, sequences, kinds, paired, unpaired) {
 // ------------------------------------------------------------------------------- Protenix-2 / Mol-1 / OpenDDE
 
 /*
- * Their MSA as genuine Protenix builds it (protenix/data/msa/msa_featurizer.py FeatureAssemblyLine, msa_utils.py
- * MSAPairingEngine, msa_pair_as_unpair True; Mol-1's and OpenDDE's MSA code is Protenix's line for line) -
- * colabfold-cuda's protenix_pool.h, twin for twin. Pairing is by SPECIES from each description (a UniProt entry name or
- * a ColabFold UniRef100 header's taxon), not ColabFold's rows: on CASP17 9yw4 only 573 of its 2,791 paired rows were
- * the port's old ones. Held to genuine Protenix on 9yw4 and 9oeg: every row, deletion, profile and deletion-mean value,
- * with rows of EQUAL rank kept in their order - numpy breaks a float32 tie however its SIMD sort lands (x86 AVX2 and
- * aarch64 disagree), so genuine Protenix has no one answer there.
+ * Their MSA as genuine Protenix builds it (protenix/data/msa/msa_featurizer.py FeatureAssemblyLine, msa_pair_as_unpair
+ * True; Mol-1's and OpenDDE's MSA code is Protenix's line for line) - colabfold-cuda's protenix_pool.h, twin for twin -
+ * but paired as ColabFold's MMseqs2 pairing aligned the rows, not re-paired by the species in their headers
+ * (MSAPairingEngine): every model here takes ColabFold's pairs as given (2026-12-05).
  */
-
-/** numpy's generic aquicksort over a comparator (npysort quicksort.cpp; heapsort past its depth limit) */
-function npArgsort(num, less) {
-  const a = Array.from({ length: num }, (_, i) => i);
-  if (num < 2) return a;
-  const heapsort = (lo, n) => {
-    const at = (i) => lo + i - 1;
-    for (let l = n >> 1; l > 0; l -= 1) {
-      const tmp = a[at(l)]; let i = l, j = l << 1;
-      while (j <= n) {
-        if (j < n && less(a[at(j)], a[at(j + 1)])) j += 1;
-        if (less(tmp, a[at(j)])) { a[at(i)] = a[at(j)]; i = j; j += j; } else break;
-      }
-      a[at(i)] = tmp;
-    }
-    for (; n > 1;) {
-      const tmp = a[at(n)]; a[at(n)] = a[at(1)]; n -= 1;
-      let i = 1, j = 2;
-      while (j <= n) {
-        if (j < n && less(a[at(j)], a[at(j + 1)])) j += 1;
-        if (less(tmp, a[at(j)])) { a[at(i)] = a[at(j)]; i = j; j += j; } else break;
-      }
-      a[at(i)] = tmp;
-    }
-  };
-  const swap = (x, y) => { const t = a[x]; a[x] = a[y]; a[y] = t; };
-  let cdepth = 0;
-  for (let n = num; n > 1; n = Math.floor(n / 2)) cdepth += 1;
-  cdepth *= 2;
-  let pl = 0, pr = num - 1;
-  const stack = [], depth = [];
-  for (;;) {
-    if (cdepth < 0) heapsort(pl, pr - pl + 1);
-    else {
-      while (pr - pl > 15) {
-        const pm = pl + ((pr - pl) >> 1);
-        if (less(a[pm], a[pl])) swap(pm, pl);
-        if (less(a[pr], a[pm])) swap(pr, pm);
-        if (less(a[pm], a[pl])) swap(pm, pl);
-        const vp = a[pm];
-        let pi = pl, pj = pr - 1;
-        swap(pm, pj);
-        for (;;) {
-          do pi += 1; while (less(a[pi], vp));
-          do pj -= 1; while (less(vp, a[pj]));
-          if (pi >= pj) break;
-          swap(pi, pj);
-        }
-        swap(pi, pr - 1);
-        if (pi - pl < pr - pi) { stack.push(pi + 1, pr); pr = pi - 1; } else { stack.push(pl, pi - 1); pl = pi + 1; }
-        cdepth -= 1; depth.push(cdepth);
-      }
-      for (let pi = pl + 1; pi <= pr; pi += 1) {
-        const vi = a[pi]; let pj = pi;
-        while (pj > pl && less(vi, a[pj - 1])) { a[pj] = a[pj - 1]; pj -= 1; }
-        a[pj] = vi;
-      }
-    }
-    if (stack.length === 0) break;
-    pr = stack.pop(); pl = stack.pop(); cdepth = depth.pop();
-  }
-  return a;
-}
-
-const F32 = new Float32Array(1), U32 = new Uint32Array(F32.buffer);
-const bitsOf = (x) => { F32[0] = x; return U32[0]; };
-const fromBits = (u) => { U32[0] = u >>> 0; return F32[0]; };
-/** a float32 fused multiply-add, rounded once: the float64 product of two float32s is exact, two-sum gives the add's
- * error, and the float32 rounding of the exact sum is taken by stepping from fround(t) where the error decides it */
-function fmaf(a, b, c) {
-  const p = a * b, t = p + c, bp = t - p, err = (p - (t - bp)) + (c - bp);
-  let r = Math.fround(t);
-  if (!Number.isFinite(r) || err === 0 && t === r) return r;
-  const exact = (t - r) + err;                 // the exact sum minus r (both terms small; computed exactly enough)
-  if (exact === 0) return r;
-  const up = fromBits(r >= 0 ? bitsOf(r) + 1 : bitsOf(r) - 1);
-  const down = fromBits(r > 0 ? bitsOf(r) - 1 : r < 0 ? bitsOf(r) + 1 : 0x80000001);
-  const next = exact > 0 ? (r >= 0 ? up : down) : (r >= 0 ? down : up);
-  const half = Math.abs(next - r) / 2;
-  if (Math.abs(exact) > half) return next;
-  if (Math.abs(exact) < half) return r;
-  return (bitsOf(r) & 1) === 0 ? r : next;     // a tie: to even
-}
-/** numpy 2.x's float32 log on x86 AVX2 + FMA (loops_exponent_log simd_log_FLOAT), positive normal x - bit for bit */
-export function npLogf(x) {
-  const u = bitsOf(x);
-  let e = Math.fround(((u >>> 23) & 0xff) - 126);
-  let y = fromBits(((u & 0x7fffff) | (126 << 23)) >>> 0);
-  if (y <= Math.fround(0.707106781186547524401)) { y = Math.fround(y + y); e = Math.fround(e - 1); }
-  y = Math.fround(y - 1);
-  const f = Math.fround;
-  let num = fmaf(f(2.589979117907922693523e-02), y, f(3.808837741388407920751e-01));
-  num = fmaf(num, y, f(1.480000633576506585156e+00)); num = fmaf(num, y, f(2.112677543073053063722e+00));
-  num = fmaf(num, y, f(9.999999999999998702752e-01)); num = fmaf(num, y, 0);
-  let den = fmaf(f(5.875095403124574342950e-03), y, f(1.546476374983906719538e-01));
-  den = fmaf(den, y, f(9.864942958519418960339e-01)); den = fmaf(den, y, f(2.453006071784736363091e+00));
-  den = fmaf(den, y, f(2.612677543073109236779e+00)); den = fmaf(den, y, 1);
-  return fmaf(e, f(0.693147180559945309417232121458176568), Math.fround(num / den));
-}
-/** numpy's float32 pairwise sum (an axis reduction) */
-function npPairwiseSum(a, from = 0, n = a.length) {
-  const f = Math.fround;
-  if (n < 8) { let r = 0; for (let i = 0; i < n; i += 1) r = f(r + a[from + i]); return r; }
-  if (n <= 128) {
-    const r = a.slice(from, from + 8).map(f);
-    let i = 8;
-    for (; i < n - (n % 8); i += 8) for (let j = 0; j < 8; j += 1) r[j] = f(r[j] + a[from + i + j]);
-    let res = f(f(f(r[0] + r[1]) + f(r[2] + r[3])) + f(f(r[4] + r[5]) + f(r[6] + r[7])));
-    for (; i < n; i += 1) res = f(res + a[from + i]);
-    return res;
-  }
-  let n2 = Math.floor(n / 2); n2 -= n2 % 8;
-  return f(npPairwiseSum(a, from, n2) + npPairwiseSum(a, from + n2, n - n2));
-}
 
 /** protenix/data/tools/common.py parse_fasta: lines stripped, blank and '#' lines skipped */
 function pxParse(text) {
@@ -587,14 +465,6 @@ function pxDedup(m) {
   m.seqs.forEach((s, i) => { const key = s.replace(/[a-z]/g, ""); if (!seen.has(key)) { seen.add(key); seqs.push(s); descs.push(m.descs[i]); } });
   return { seqs, descs };
 }
-/** MSAPairingEngine.get_species_ids */
-function pxSpecies(d) {
-  d = d.trim();
-  const uniprot = d.match(/^(?:tr|sp)\|[A-Z0-9]{6,10}(?:_\d+)?\|(?:[A-Z0-9]{1,10}_)([A-Z0-9]{1,5})/);
-  if (uniprot !== null) return uniprot[1];
-  const uniref = d.match(/^UniRef100_[^_]+_([^_/]+)/);
-  return uniref === null ? "" : uniref[1];
-}
 /** Protenix's codes (20 amino acids, UNK 20, RNA A G C U N 21-25, DNA 26-30, gap 31); -1 an insertion */
 function pxCode(c, kind) {
   if (c === "-") return 31;
@@ -611,7 +481,7 @@ function pxFeaturize(m, kind) {
   const rows = m.seqs.length;
   let cols = 0;
   for (const c of m.seqs[0]) if (pxCode(c, kind) >= 0) cols += 1;
-  const msa = new Int32Array(rows * cols), del = new Int32Array(rows * cols), species = [];
+  const msa = new Int32Array(rows * cols), del = new Int32Array(rows * cols);
   m.seqs.forEach((s, r) => {
     let col = 0, ins = 0;
     for (const c of s) {
@@ -620,9 +490,8 @@ function pxFeaturize(m, kind) {
       if (col < cols) { msa[r * cols + col] = v; del[r * cols + col] = ins; }
       col += 1; ins = 0;
     }
-    species.push(pxSpecies(m.descs[r]));
   });
-  return { rows, cols, msa, del, species };
+  return { rows, cols, msa, del };
 }
 
 /**
@@ -633,7 +502,7 @@ export function applyProtenixMsa(b, chains) {
   const T = b.tokens, C = chains.length, RESTYPES = b.profile.length / T;
   if (!chains.some((c) => c.kind === "protein" && (pxParse(c.unpaired).seqs.length > 1 || pxParse(c.paired).seqs.length > 1))) return false;
   const needPairing = new Set(chains.filter((c) => c.kind === "protein").map((c) => c.sequence)).size > 1;
-  const MAX = 16384, MAXP = MAX / 2, PER_SPECIES = 600;
+  const MAX = 16384, MAXP = MAX / 2;
   const up = [], pp = [], prof = [], delMean = [];
   chains.forEach((ch) => {
     const polymer = ["protein", "rna", "dna"].includes(ch.kind);
@@ -656,50 +525,21 @@ export function applyProtenixMsa(b, chains) {
     for (let k = 0; k < L; k += 1) dm[k] /= uf.rows;
     prof.push(pr); delMean.push(dm);
   });
-  // pairing by species, then the unpaired rows a paired row repeats dropped
+  // the paired rows as ColabFold's MMseqs2 pairing aligned them - row k of every chain one organism; then the unpaired
+  // rows a paired row repeats dropped
   let pairedRows = pp.map((f) => Array.from({ length: f.rows }, (_, r) => r));
   if (needPairing) {
-    const speciesRows = chains.map(() => new Map()), speciesOrder = [], speciesChains = new Map(), speciesMin = new Map();
+    let depth = 0;
     pp.forEach((f, c) => {
-      const ids = f.species;
-      if (ids.length === 0 || (ids.length === 1 && !ids[0])) return;
-      const order = npArgsort(ids.length, (x, y) => ids[x] < ids[y]);
-      const uniq = [];
-      for (const i of order) {
-        if (uniq.length === 0 || uniq[uniq.length - 1] !== ids[i]) uniq.push(ids[i]);
-        if (!speciesRows[c].has(ids[i])) speciesRows[c].set(ids[i], []);
-        speciesRows[c].get(ids[i]).push(i);
+      if (chains[c].kind !== "protein" || f.rows <= 1) return;
+      if (depth && f.rows !== depth) {
+        throw new Error(`the protein chains' paired MSAs are ${depth} and ${f.rows} rows deep: a paired block is `
+          + "row-aligned across the chains (ColabFold's MMseqs2 pairing), each row one organism");
       }
-      for (const s of uniq) {
-        if (!speciesChains.has(s)) { speciesOrder.push(s); speciesChains.set(s, 0); }
-        speciesChains.set(s, speciesChains.get(s) + 1);
-        speciesMin.set(s, Math.min(speciesMin.get(s) ?? PER_SPECIES, speciesRows[c].get(s).length));
-      }
+      depth = f.rows;
     });
-    const byCount = new Map();
-    for (const s of speciesOrder) if (s && speciesChains.get(s) > 1) {
-      const n = speciesChains.get(s);
-      if (!byCount.has(n)) byCount.set(n, []);
-      byCount.get(n).push(s);
-    }
-    const rows = [new Array(C).fill(0)];
-    let total = 0;
-    for (const count of [...byCount.keys()].sort((x, y) => y - x)) {
-      const block = [];
-      for (const s of byCount.get(count)) {
-        for (let k = 0; k < speciesMin.get(s); k += 1) {
-          block.push(chains.map((_, c) => (speciesRows[c].has(s) ? speciesRows[c].get(s)[k] : -1)));
-        }
-      }
-      const rank = block.map((row) => npPairwiseSum(row.map((v) => npLogf(Math.fround(Math.abs(v) + Math.fround(1e-10))))));
-      // (rows of EQUAL rank keep their order - see above)
-      const order = block.map((_, i) => i).sort((x, y) => (rank[x] < rank[y] ? -1 : rank[x] > rank[y] ? 1 : 0));
-      for (const i of order) rows.push(block[i]);
-      total += block.length;
-      if (total >= MAXP) break;
-    }
-    rows.length = Math.min(rows.length, MAXP);
-    pairedRows = chains.map((_, c) => rows.map((row) => row[c]));
+    const rows = Math.min(Math.max(depth, 1), MAXP);
+    pairedRows = pp.map((f) => Array.from({ length: rows }, (_, r) => (r < f.rows ? r : -1)));
   }
   const pairedCell = (c, i, k, del) => {
     const r = pairedRows[c][i];

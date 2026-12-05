@@ -229,7 +229,7 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     const texts = perChainTexts(alignment, sequences, kinds,
       options.msaColumnKinds?.some((kind) => kind !== "protein") === true);
     if (familyMsa === "rosettafold3") applyRf3Msa(batch, sequences, kinds, texts.paired, texts.unpaired);
-    // (Protenix-2, Mol-1 and OpenDDE: genuine Protenix's - species pairing, msa_pair_as_unpair)
+    // (Protenix-2, Mol-1 and OpenDDE: genuine Protenix's - msa_pair_as_unpair - over ColabFold's paired rows as given)
     else if (familyMsa === "protenix") {
       applyProtenixMsa(batch, sequences.map((one, c) => ({ sequence: one, kind: kinds[c], paired: texts.paired[c],
                                                             unpaired: texts.unpaired[c] })));
