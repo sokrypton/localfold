@@ -1163,7 +1163,7 @@ export const BOLTZ2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: false,
   mainMsaCap: null,
-  msaDepth: 8192,   // (genuine `boltz predict` reads every row up to --max_msa_seqs 8,192: --subsample_msa is a flag, off)
+  msaDepth: 16384,   // (genuine `boltz predict` reads its whole merged MSA, up to const.max_msa_seqs 16,384 - each chain's file capped at --max_msa_seqs 8,192 - every pass: --subsample_msa is a flag, off)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
