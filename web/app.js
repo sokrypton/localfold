@@ -617,7 +617,9 @@ const isAf3Family = (family) => AF3_FAMILIES.includes(family);
  * (web/native-bridge.js), refused by name on this page's own WebGPU. Both take ligands, modified residues and nucleic
  * chains as the single-sequence tier does; ESMFold2 also reads an alignment, so it keeps the MSA row.
  */
-const NATIVE_ONLY_FAMILIES = ["ef2-fast", "ef2"];
+// (and their 2.1 releases, ESMFold2.1-Fast and ESMFold2.1: the same weights with a retrained confidence head, which no
+// longer over-reports pLDDT on disordered regions)
+const NATIVE_ONLY_FAMILIES = ["ef2-fast", "ef2", "ef2.1-fast", "ef2.1"];
 /**
  * 🔴 TWO QUESTIONS ABOUT ESMFold2, AND THEY ARE NOT ONE. The model row has one ESMFold2 entry and the variant row picks
  * the checkpoint: Fast on ESM-C 600M or 300M (biohub's experimental tier - SINGLE_SEQUENCE_FAMILIES, the WebGPU
@@ -675,6 +677,8 @@ const MODEL_STEMS = {
   "ef2-fast-300m": "ef2_fast_300m",
   "ef2-fast": "esmfold2_fast",
   ef2: "esmfold2",
+  "ef2.1-fast": "esmfold2_1_fast",
+  "ef2.1": "esmfold2_1",
   bioemu2: "bioemu2",
 };
 
@@ -731,6 +735,8 @@ const MODEL_LABELS = {
   "ef2-fast-300m": "EF2-fast (300M)",
   "ef2-fast": "ESMFold2-Fast (ESM-C 6B)",
   ef2: "ESMFold2",
+  "ef2.1-fast": "ESMFold2.1-Fast (ESM-C 6B)",
+  "ef2.1": "ESMFold2.1",
   bioemu2: "BioEmu2",
   // 🔴 AND THE FIVE AF2 MODELS SAY WHICH ONE IS LOADING, DERIVED RATHER THAN
   // TYPED. A delta downloads its BASE as well as itself, so the dial reading
@@ -1252,6 +1258,9 @@ const PLM_FAMILIES = {
   "esmc-6b": "ef2-fast",
   // ...and biohub's released ESMFold2 itself, the same tower with an MSA encoder and twice the trunk (native only)
   "esmc-6b-full": "ef2",
+  // ...and the two again as biohub released them in 2.1: a retrained confidence head, everything else the same
+  "esmc-6b-21": "ef2.1-fast",
+  "esmc-6b-21-full": "ef2.1",
 };
 
 function startModelPreload(family, signal) {
