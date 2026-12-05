@@ -64,15 +64,20 @@ NATIVE = "metal" if sys.platform == "darwin" else "cuda"
 # the native-only models, by the page's family name, and the exported bundles each one folds from - by the names
 # cuda/cpp/featurise/fetch.h gives them under the weights directory: LOCALFOLD_WEIGHTS_DIR, else fetch.h's home(),
 # ~/.cache/localfold. Offered only where they
-# are on disk, since nothing downloads them
-NATIVE_ONLY = {"ef2-fast": ("model-esmfold2-fast-f32", "model-esmc-6b-int8"),
-               "ef2": ("model-esmfold2-f32", "model-esmc-6b-int8")}
+# are on disk, since nothing downloads them unasked (ESM-C 6B alone is 5.5 GB): either LocalFold's own exports (a
+# manifest.json each) or af3-any-model's blobs as fetch-weights leaves them (af3am-<blob>/<blob>.bin.zst). The 2.1 pair
+# are biohub's ESMFold2.1 releases - the same weights with a retrained confidence head - and exist only as blobs.
+NATIVE_ONLY = {"ef2-fast": (("model-esmfold2-fast-f32", "model-esmc-6b-int8"), ("esmfold2_fast", "esmc")),
+               "ef2": (("model-esmfold2-f32", "model-esmc-6b-int8"), ("esmfold2", "esmc")),
+               "ef2.1-fast": ((), ("esmfold2_1_fast", "esmc")),
+               "ef2.1": ((), ("esmfold2_1", "esmc"))}
 
 
 def native_models():
     root = os.environ.get("LOCALFOLD_WEIGHTS_DIR") or os.path.expanduser("~/.cache/localfold")
-    return [family for family, dirs in NATIVE_ONLY.items()
-            if all(os.path.exists(os.path.join(root, d, "manifest.json")) for d in dirs)]
+    exported = lambda dirs: dirs and all(os.path.exists(os.path.join(root, d, "manifest.json")) for d in dirs)
+    fetched = lambda blobs: all(os.path.exists(os.path.join(root, "af3am-" + b, b + ".bin.zst")) for b in blobs)
+    return [family for family, (dirs, blobs) in NATIVE_ONLY.items() if exported(dirs) or fetched(blobs)]
 
 
 def gpu_info():

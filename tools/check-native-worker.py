@@ -284,6 +284,12 @@ def cases(offline):
     # are on disk under the names fetch-weights gives them - nothing downloads them, so absent is a skip, not a failure
     weights = os.environ.get("LOCALFOLD_WEIGHTS_DIR") or os.path.expanduser("~/.cache/localfold")   # (fetch.h's home())
     released = lambda *dirs: all(os.path.exists(os.path.join(weights, d, "manifest.json")) for d in dirs)
+    # ...and the 2.1 releases, which exist only as af3-any-model's blobs (fetch-weights leaves af3am-<blob>/)
+    blobs = lambda *names: all(os.path.exists(os.path.join(weights, "af3am-" + b, b + ".bin.zst")) for b in names)
+    if blobs("esmfold2_1_fast", "esmc"):
+        out.append(("esmfold2.1-fast released (ESM-C 6B) 6mrr", {"family": "ef2.1-fast",
+                    "controls": controls(**{"model-family": "ef2-fast-600m", "plm-mode": "esmc-6b-21"}),
+                    "entities": [protein(S6)], "job": job([S6])}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.5, 68, None))
     if released("model-esmfold2-fast-f32", "model-esmc-6b-int8"):
         out.append(("esmfold2-fast released (ESM-C 6B) 6mrr", {"family": "ef2-fast",
                     "controls": controls(**{"model-family": "ef2-fast-600m", "plm-mode": "esmc-6b"}),
@@ -393,6 +399,8 @@ def page_arm(bad):
             arms.insert(3, ("ef2", 68, True))
         if "ef2-fast" in served:          # (chosen as a reader does: EF2-fast on the model row, ESM-C 6B on the PLM row)
             arms.insert(3, ("ef2-fast", 68, True))
+        if "ef2.1-fast" in served:
+            arms.insert(3, ("ef2.1-fast", 68, True))
         # ...and the lineage again, streamed, after other folds: a later fold's trunk must draw its contact maps (the
         # first fold's frames used to hold the panel and drop every one)
         arms.insert(len(arms) - 1, (lineage, 68, True))
@@ -400,7 +408,8 @@ def page_arm(bad):
             cdp.evaluate(ws, f"""(() => {{ const b = document.querySelector('.native-live input');
               if (b.checked !== {'true' if streamed else 'false'}) b.click(); return b.checked; }})()""")
             # (ESMFold2 is one entry on the model row and the variant row picks the checkpoint, as a reader does it)
-            row, plm = {"ef2-fast": ("ef2-fast-600m", "esmc-6b"), "ef2": ("ef2-fast-600m", "esmc-6b-full")}.get(
+            row, plm = {"ef2-fast": ("ef2-fast-600m", "esmc-6b"), "ef2": ("ef2-fast-600m", "esmc-6b-full"),
+                        "ef2.1-fast": ("ef2-fast-600m", "esmc-6b-21"), "ef2.1": ("ef2-fast-600m", "esmc-6b-21-full")}.get(
                 family, (family, "esmc-600m"))
             # (a search chosen FIRST, as a reader's row might read for another model, then the model: ESMFold2 starts at
             # "ESM-C only" whatever the row read - which the rows check below sees)
@@ -414,7 +423,7 @@ def page_arm(bad):
               if (g('plm-mode')) set('plm-mode', '{plm}');
               return true;
             }})()""")
-            if family in ("ef2-fast-600m", "ef2-fast", "ef2"):
+            if family in ("ef2-fast-600m", "ef2-fast", "ef2", "ef2.1-fast", "ef2.1"):
                 # the rows a reader sees for ESMFold2, which folds from its language model with an alignment as an
                 # opt-in: the variant row and its step dial; no MSA row for the experimental checkpoint (ESM-C alone);
                 # for the 6B two an MSA row starting at "ESM-C only" - though the reader's row read a search before

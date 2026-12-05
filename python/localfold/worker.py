@@ -642,8 +642,8 @@ class Worker:
             port = "af3"
         elif family in ("monomer", "multimer"):
             port = "af2"
-        elif family in ("ef2-fast-600m", "ef2-fast-300m", "ef2-fast", "ef2"):
-            port = "ef2"          # (ef2-fast and ef2: biohub's released two, on ESM-C 6B, from local exports)
+        elif family in ("ef2-fast-600m", "ef2-fast-300m", "ef2-fast", "ef2", "ef2.1-fast", "ef2.1"):
+            port = "ef2"          # (ef2-fast and ef2: biohub's released two, on ESM-C 6B; ef2.1-fast and ef2.1 their 2.1)
         elif family == "bioemu2":
             port = "bioemu2"
         else:
@@ -672,7 +672,7 @@ class Worker:
         residues = sum(len(chain) for chain in polymer_chains(job["job"]))
         # the alignment, as the page's MSA row asked for it
         # (ESMFold2's experimental tier reads no alignment; the released Fast reads its profile, Full encodes it)
-        mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast") else "none"
+        mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast", "ef2.1", "ef2.1-fast") else "none"
         flags, a3m = [], None
         if mode == "search":
             flags.append("--search")
@@ -818,7 +818,8 @@ class Worker:
         else:
             # (the same port for all four: it reads its widths, its recycle and its MSA encoder off the bundles)
             at = time.time()
-            trunk, tower = model_weights(family if family in ("ef2-fast", "ef2", "ef2-fast-300m") else "ef2-fast-600m", log)
+            trunk, tower = model_weights(family if family in ("ef2-fast", "ef2", "ef2.1-fast", "ef2.1", "ef2-fast-300m")
+                                         else "ef2-fast-600m", log)
             dev("the weights on disk (fetched if missing)", (time.time() - at) * 1000, begin=at)
             key = ("ef2", family)
             server = self.server_for(key, [binary("ef2"), "-", f"--fold-bundle={trunk}", f"--esmc-bundle={tower}", "--fast",
