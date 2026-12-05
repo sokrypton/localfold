@@ -459,7 +459,8 @@ export class Af3DiffusionHeadGpu {
     // stacks need the layout, which is why they are not here yet.
     this.#conditioner ??= new Af3DiffusionConditioningGpu(this.device, { pool: true });
     await Promise.all([
-      this.#transformer.warm(tokens, this.#transformerWeights(weights)),
+      this.#transformer.warm(tokens, this.#transformerWeights(weights),
+        { extraBias: dialect?.structuralTokens === true }),
       dialect === undefined ? undefined
         : this.#conditioner.warm(tokens, weights.conditioning, dialect),
     ]);
@@ -793,7 +794,9 @@ export class Af3DiffusionHeadGpu {
       this.#transformer.run(
         chain.act, chain.condSingle, cond.pair, input.seqMask, tokens,
         this.#transformerWeights(weights),
-        { validation: deferred, keepOnDevice: true }));
+        { validation: deferred, keepOnDevice: true,
+          // OpenDDE's structural-token attention bias, every block's pair logits (fold.js structural headInput)
+          ...(input.extraPairBias === undefined ? {} : { extraPairBias: input.extraPairBias }) }));
 
     await stage("output-norm", () => this.#normaliseOnly(transformed.outputBuffer,
       chain.normalised, tokens, weights.perTokenChannels, headNorms(weights).output, deferred));

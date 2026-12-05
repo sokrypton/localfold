@@ -118,6 +118,7 @@ export const ALPHAFOLD3 = Object.freeze({
   // ...or each chain's own sequences, repeats gone (intellifold2: its boltz-derived msa_valid_depths)
   if2ProfileMsa: false,
   mainMsaCap: null,
+  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
@@ -418,6 +419,7 @@ export const OPENBIND0 = Object.freeze({
   // 🔴 ITS MAIN MSA IS EACH CHAIN'S FIRST 16384 UNPAIRED ROWS, DEDUPLICATED IGNORING INSERTIONS - profile and
   // deletion mean included (OpenFold3's max_seq_counts colabfold_main; af3-any-model b84aa69). msa-features.js
   mainMsaCap: 16384,
+  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
@@ -604,6 +606,7 @@ export const OPENDDE = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: false,
   mainMsaCap: null,
+  msaDepth: 1280,   // (OpenDDE 1.1.0's msa_depth, config/data.py: 1,280 rows a pass where AF3 reads 1,024)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
@@ -913,6 +916,7 @@ export const PROTENIX2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: false,
   mainMsaCap: null,
+  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
@@ -1159,6 +1163,7 @@ export const BOLTZ2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: false,
   mainMsaCap: null,
+  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
@@ -1285,6 +1290,7 @@ export const INTELLIFOLD2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: true,
   mainMsaCap: null,
+  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
   rosettafold3TemplateFeatures: false,
   templateFeatureMeanOnePass: false,
   boltz2TemplateFeatures: false,
@@ -1505,6 +1511,7 @@ export const ROSETTAFOLD3 = Object.freeze({
   rf3ProfileMsa: true,
   if2ProfileMsa: false,
   mainMsaCap: null,
+  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
   rosettafold3TemplateFeatures: true,
   // 🔴 ONE FORWARD OVER THE MEAN OF THE PRESENT TEMPLATES' FEATURES, where
   // every other family runs a forward per SLOT and averages the outputs.
@@ -1656,6 +1663,7 @@ export const CHAI1 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: false,
   mainMsaCap: null,
+  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
   rosettafold3TemplateFeatures: false,
   templateFeatureMeanOnePass: false,
   boltz2TemplateFeatures: false,
@@ -1861,6 +1869,7 @@ export function featuriserDialect(dialect) {
     rf3ProfileMsa: dialect.rf3ProfileMsa,
     if2ProfileMsa: dialect.if2ProfileMsa,
     mainMsaCap: dialect.mainMsaCap,
+    msaDepth: dialect.msaDepth,
     paddedAtomKeys: dialect.paddedAtomKeys,
     qblockAtomKeys: dialect.qblockAtomKeys,
     dropTerminalAtoms: dialect.dropTerminalAtoms,

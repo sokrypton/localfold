@@ -187,7 +187,7 @@ function uploadedFor(weights) {
 export function foldMsa(batch, dialect, options = {}) {
   const { tokens } = batch;
   const pool = batch.msa.length / tokens;
-  const cap = Math.min(options.numMsa ?? 1024, batch.numMsa ?? Infinity);
+  const cap = Math.min(options.numMsa ?? dialect.msaDepth ?? 1024, batch.numMsa ?? Infinity);
   const chaiRows = dialect.chaiMsaFeatures === true;
   const drawMode = batch.numMsa === undefined || chaiRows ? "prefix" : (options.msaDraw ?? "slot");
   const native = dialect.msaNativeSample === true && batch.numMsa !== undefined

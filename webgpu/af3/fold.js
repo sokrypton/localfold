@@ -362,6 +362,9 @@ async function expandToStructuralTokens(device, batch, trunk, targetFeat, weight
     residuePair: trunkPairAllocation, residuePairHost: trunk.pair, residueSingle: trunk.single,
     headInput: {
       shape: structural.shape, dialect: weights.diffusion.dialect,
+      // 🔴 THE STRUCTURAL ATTENTION BIAS IN THE DIFFUSION TOO, not only the refiner and the confidence head: genuine
+      // OpenDDE's DiffusionTransformer adds it to every block's pair logits (diffusion-transformer.js pairLogitsFor)
+      extraPairBias: attentionBias,
       conditioning, atomMask: structural.predDenseAtomMask, seqMask,
       features: structural.features, targetFeat: structuralTargetFeat,
       refPos: structural.refPos, refSpaceUid: structural.refSpaceUid,
@@ -686,7 +689,7 @@ async function foldHolding(device, batch, weights, options, held) {
   // Af3TrunkGpu.warm. Only where a trunk will actually run.
   if (options.reuse?.trunk === undefined) {
     new Af3TrunkGpu(device, precision).warm(
-      { tokens, sequences: Math.min(batch.sequences, options.numMsa ?? 1024, batch.numMsa ?? Infinity),
+      { tokens, sequences: Math.min(batch.sequences, options.numMsa ?? weights.trunk.dialect.msaDepth ?? 1024, batch.numMsa ?? Infinity),
         templates: options.templates ?? 4 },
       weights.trunk, weights.trunk.dialect).catch(() => {});
   }
@@ -739,7 +742,7 @@ async function foldHolding(device, batch, weights, options, held) {
   // `numMsa`) and chai-1 (which does not shuffle) keep the first rows, as do
   // `msaDraw: "prefix"`; `"once"` is the old single draw, the control arm.
   const msaPool = batch.sequences;
-  const msaCap = Math.min(options.numMsa ?? 1024, batch.numMsa ?? Infinity);
+  const msaCap = Math.min(options.numMsa ?? weights.trunk.dialect.msaDepth ?? 1024, batch.numMsa ?? Infinity);
   const chaiRows = weights.trunk.dialect.chaiMsaFeatures === true;
   const msaDrawMode = batch.numMsa === undefined || chaiRows ? "prefix" : (options.msaDraw ?? "slot");
   // (the pool is held at a byte a cell, as AF3 holds it - featurise.js; the rows a pass reads are widened to what the

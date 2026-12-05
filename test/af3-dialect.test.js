@@ -134,6 +134,8 @@ describe("the dialect table", () => {
       // upstream's token-layout gather (sokrypton/alphafold3 c8c6ba9)
       "keysUidFromQueriesLayout",
       "maskPaddedKeys",
+      // 🔴 1,280 MSA ROWS A PASS (its msa_depth, config/data.py), not AF3's 1,024 (2026-12-04)
+      "msaDepth",
       "msaUpdateBeforeOuterProduct",
       "nativeNonproteinMsa",
       "padSingleCondUnknownDna",

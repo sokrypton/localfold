@@ -1820,23 +1820,35 @@ export function featuriseProtein(sequence, options = {}) {
     }
   }
 
-  // 🔴 OpenDDE AND PROTENIX MOVE EACH CENTRED CONFORMER BY U(-1, 1) PER AXIS at inference, as their featuriser does
-  // (af3-any-model 345cb11, `translateConformers`): the weights were trained on ref_pos that is never exactly centred.
-  // Drawn from the fold's seed (as the MSA subsample is), three uniforms a reference space in ascending ref_space_uid,
-  // so a seed names the batch; af3-any-model seeds its draw from a hash of the positions, so the convention is shared
-  // and the values are not (check-batch-fields.js holds both to the unit cube).
+  // 🔴 OpenDDE, PROTENIX AND MOL-1 TURN EACH CENTRED CONFORMER BY A UNIFORM RANDOM ROTATION AND MOVE IT BY U(-1, 1) PER
+  // AXIS at inference, as Protenix's featuriser does (random_transform: Rotation.random(), then the shift; its
+  // ref_pos_augment is on for inference). af3-any-model 345cb11 (`translateConformers`) took the shift and not the
+  // rotation, and this port followed it until 2026-12-04, when genuine OpenDDE's own ref_pos on CASP17 30zr showed
+  // three alanines turned 128, 62 and 74 degrees from a fourth. Drawn from the fold's seed (as the MSA subsample is),
+  // a reference space at a time in ascending ref_space_uid: four normals (a quaternion, Box-Muller), then three
+  // uniforms; the native featuriser draws the same values (cpp/featurise/featurise.h).
   if (options.translateConformers === true) {
     const uids = new Set();
     for (let slot = 0; slot < tokens * DENSE; slot += 1) if (refMask[slot] !== 0) uids.add(refSpaceUid[slot]);
     const uniform = uniformFrom(options.conformerSeed ?? 0);
-    const shift = new Map();
+    const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+    const motion = new Map();
     for (const uid of [...uids].sort((a, b) => a - b)) {
-      shift.set(uid, [2 * uniform() - 1, 2 * uniform() - 1, 2 * uniform() - 1]);
+      let a = normal(), b = normal(), c = normal(), d = normal();
+      const n = Math.sqrt(a * a + b * b + c * c + d * d);
+      a /= n; b /= n; c /= n; d /= n;
+      const x = 2 * uniform() - 1, y = 2 * uniform() - 1, z = 2 * uniform() - 1;
+      motion.set(uid, [a * a + b * b - c * c - d * d, 2 * (b * c - a * d), 2 * (b * d + a * c),
+                       2 * (b * c + a * d), a * a - b * b + c * c - d * d, 2 * (c * d - a * b),
+                       2 * (b * d - a * c), 2 * (c * d + a * b), a * a - b * b - c * c + d * d, x, y, z]);
     }
     for (let slot = 0; slot < tokens * DENSE; slot += 1) {
       if (refMask[slot] === 0) continue;
-      const s = shift.get(refSpaceUid[slot]);
-      refPos[slot * 3] += s[0]; refPos[slot * 3 + 1] += s[1]; refPos[slot * 3 + 2] += s[2];
+      const m = motion.get(refSpaceUid[slot]);
+      const x = refPos[slot * 3], y = refPos[slot * 3 + 1], z = refPos[slot * 3 + 2];
+      refPos[slot * 3] = m[0] * x + m[1] * y + m[2] * z + m[9];
+      refPos[slot * 3 + 1] = m[3] * x + m[4] * y + m[5] * z + m[10];
+      refPos[slot * 3 + 2] = m[6] * x + m[7] * y + m[8] * z + m[11];
     }
   }
 

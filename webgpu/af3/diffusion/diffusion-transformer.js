@@ -655,7 +655,10 @@ fn swish(value: f32) -> f32 { return value / (1.0 + exp(-value)); }
   const headVectors = heads / 4;
   const overHeadVectors = (body) =>
     Array.from({ length: headVectors }, (_, h) => body(h)).join("\n    ");
-  const pairLogitsFor = (inner, perSuper) => `${common}
+  // 🔴 OpenDDE's STRUCTURAL-TOKEN ATTENTION BIAS (`extra`): one value a pair, added to every head's logit in every block,
+  // as genuine's DiffusionTransformer takes extra_attn_bias - missing until 2026-12-05 (cuda/af3 fa82b6e, the denoiser's
+  // last-steps correction 17% off genuine without it).
+  const pairLogitsFor = (inner, perSuper, extra = false) => `${common}
 const INNER: u32 = ${inner}u;
 const PER_SUPER: u32 = ${perSuper}u;
 @group(0) @binding(0) var<storage, read> pair_cond: array<f32>;
@@ -664,8 +667,9 @@ const PER_SUPER: u32 = ${perSuper}u;
 // c * PER_SUPER * HEADS + INNER * HEADS, and HEADS is sixteen.
 @group(0) @binding(2) var<storage, read> projection: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> logits: array<f32>;
+${extra ? "@group(0) @binding(4) var<storage, read> extra_bias: array<f32>;" : ""}
 // The rows this dispatch owns, first and past the last; see PAIR_LOGITS_STEP_WORK.
-@group(0) @binding(4) var<uniform> row_range: vec4<u32>;
+@group(0) @binding(${extra ? 5 : 4}) var<uniform> row_range: vec4<u32>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -692,11 +696,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     ${overHeadVectors((h) => `total${h} += x * projection[column + ${h}u];`)}
     column += (PER_SUPER * HEADS) / 4u;
   }
+  ${extra ? "let extra = extra_bias[row];" : ""}
   ${overHeadVectors((h) => Array.from({ length: 4 }, (_, l) =>
-    `logits[(${h * 4 + l}u) * PAIRS + row] = total${h}.${"xyzw"[l]};`).join("\n    "))}
+    `logits[(${h * 4 + l}u) * PAIRS + row] = total${h}.${"xyzw"[l]}${extra ? " + extra" : ""};`).join("\n    "))}
 }`;
 
-  const pairLogitsSuperFor = (perSuper) => {
+  const pairLogitsSuperFor = (perSuper, extra = false) => {
     const overInner = (body) =>
       Array.from({ length: perSuper }, (_, i) => body(i)).join("\n    ");
     return `${common}
@@ -706,7 +711,8 @@ const PER_SUPER: u32 = ${perSuper}u;
 @group(0) @binding(2) var<storage, read> projection: array<vec4<f32>>;
 ${Array.from({ length: perSuper }, (_, i) =>
   `@group(0) @binding(${3 + i}) var<storage, read_write> logits_${i}: array<f32>;`).join("\n")}
-@group(0) @binding(${3 + perSuper}) var<uniform> row_range: vec4<u32>;
+${extra ? `@group(0) @binding(${3 + perSuper}) var<storage, read> extra_bias: array<f32>;` : ""}
+@group(0) @binding(${3 + perSuper + (extra ? 1 : 0)}) var<uniform> row_range: vec4<u32>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -730,8 +736,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       `total_${i}_${h} += x * projection[column + ${i * headVectors + h}u];`))}
     column += (PER_SUPER * HEADS) / 4u;
   }
+  ${extra ? "let extra = extra_bias[row];" : ""}
   ${overInner((i) => overHeadVectors((h) => Array.from({ length: 4 }, (_, l) =>
-    `logits_${i}[(${h * 4 + l}u) * PAIRS + row] = total_${i}_${h}.${"xyzw"[l]};`).join("\n    ")))}
+    `logits_${i}[(${h * 4 + l}u) * PAIRS + row] = total_${i}_${h}.${"xyzw"[l]}${extra ? " + extra" : ""};`).join("\n    ")))}
 }`;
   };
 
@@ -2506,8 +2513,8 @@ export class Af3DiffusionTransformerGpu {
    * 58 residues before a single step reports, and 4.9 s of a 27 s fold at 150.
    * There is nothing to overlap it with at that point - the trunk is over.
    */
-  async warm(tokens, weights) {
-    const { weightPrecision, batchedGates } = await this.#compile(tokens, weights);
+  async warm(tokens, weights, options = {}) {
+    const { weightPrecision, batchedGates } = await this.#compile(tokens, weights, options.extraBias === true);
     // 🔴 AND THE RESIDENT WEIGHTS, WHICH A FOLD'S WARM RUNS BESIDE THE TRUNK.
     // The note above was written when this ran after it; a fold now calls warm
     // as its trunk starts, and the trunk leaves the host idle, so the 24
@@ -2568,18 +2575,18 @@ export class Af3DiffusionTransformerGpu {
       + `${tile === null || tile === undefined ? "none" : JSON.stringify(tile)}`;
   }
 
-  async #compile(tokens, weights) {
+  async #compile(tokens, weights, extraBias = false) {
     const splitKey = this.#splitKeyFor();
     if (this.#compiled?.tokens === tokens && this.#compiled.weights === weights
-        && this.#compiled.splitKey === splitKey) {
+        && this.#compiled.splitKey === splitKey && this.#compiled.extraBias === extraBias) {
       return this.#compiled.promise;
     }
-    const promise = this.#buildCompile(tokens, weights);
-    this.#compiled = { tokens, weights, splitKey, promise };
+    const promise = this.#buildCompile(tokens, weights, extraBias);
+    this.#compiled = { tokens, weights, splitKey, extraBias, promise };
     return promise;
   }
 
-  async #buildCompile(tokens, weights) {
+  async #buildCompile(tokens, weights, extraBias = false) {
     const channels = weights.channels;
     const condChannels = weights.condChannels;
     const pairChannels = weights.pairChannels;
@@ -2898,7 +2905,9 @@ export class Af3DiffusionTransformerGpu {
       // ...and rosettafold3's two: the block wiring adds a kernel and the q/k
       // LayerNorm adds a kernel AND four `const W_*` to every other source in
       // this stack, because the offsets shift behind it.
-      + `:nr${shape.noResidual}:kq${shape.kqNorm}:fa${flashAttend}`;
+      + `:nr${shape.noResidual}:kq${shape.kqNorm}:fa${flashAttend}`
+      // ...and OpenDDE's structural attention bias, a binding and an add in the pair-logits kernels
+      + `:xb${extraBias}`;
     // 🔴 AWAITED TOGETHER, NOT ONE AT A TIME. `createComputePipelineAsync`
     // compiles off the main thread, so a loop that awaits each one in turn
     // serialises eleven compilations that could overlap - and this stack's
@@ -2918,12 +2927,12 @@ export class Af3DiffusionTransformerGpu {
     for (let inner = 0; inner < perSuper; inner += 1) {
       const at = inner;
       pending.push(this.pipelines.get(
-        `${base}:pair-logits:${at}`, sources.pairLogitsFor(at, perSuper))
+        `${base}:pair-logits:${at}`, sources.pairLogitsFor(at, perSuper, extraBias))
         .then((pipeline) => { compiled.pairLogits[at] = pipeline; }));
     }
-    if (perSuper >= 2 && 3 + perSuper <= (this.device.limits?.maxStorageBuffersPerShaderStage ?? 8)) {
+    if (perSuper >= 2 && 3 + perSuper + (extraBias ? 1 : 0) <= (this.device.limits?.maxStorageBuffersPerShaderStage ?? 8)) {
       pending.push(this.pipelines.get(
-        `${base}:pair-logits:super`, sources.pairLogitsSuperFor(perSuper))
+        `${base}:pair-logits:super`, sources.pairLogitsSuperFor(perSuper, extraBias))
         .then((pipeline) => { compiled.pairLogitsSuper = pipeline; }));
     }
     if (flashAttend) {
@@ -2979,7 +2988,7 @@ export class Af3DiffusionTransformerGpu {
       width, pairs, shape, sources, compiled, tile, splits, outTile, outChunk,
       weightPrecision, kSplits, qkvgTile, wideTile, outKSplits, attnKSplits, normKSplits,
       samples, batchedGates, attnOutTile,
-    } = await this.#compile(tokens, weights);
+    } = await this.#compile(tokens, weights, options.extraPairBias !== undefined);
     // 🔴 EVERY ROW-PARALLEL DISPATCH AND BUFFER IS PER ROW, NOT PER TOKEN. The
     // same number at one sample; above one it is what gives the widened
     // kernels the work they were widened for.
@@ -3070,6 +3079,12 @@ export class Af3DiffusionTransformerGpu {
         ? scratch("difftx.pair-scale", pairChannels * 4, storage | GPUBufferUsage.COPY_DST)
         : undefined;
       if (computesLogits) write(pairScale, weights.pairInputLayerNormScale);
+      // OpenDDE's structural attention bias [i][j], bound beside every pair-logits pass that runs (see pairLogitsFor)
+      const extraBias = options.extraPairBias;
+      const extraBuffer = !computesLogits || extraBias === undefined ? undefined
+        : typeof GPUBuffer !== "undefined" && extraBias?.buffer instanceof GPUBuffer
+          ? { buffer: extraBias.buffer }
+          : keep(this.allocator.upload("difftx.extra-pair-bias", extraBias, storage));
       // 🔴 THE PAIR LOGITS GO IN PIECES, AND ONLY THE KERNEL CAN CUT THEM. One dispatch was 55 ms on an A10 at 600 tokens of
       // IntelliFold-2, 325 of them a fold because the blocks past the cache recompute theirs every call, and
       // webgpu/runtime/queue-pacing.js says why that is too long. Every piece's rows are a window onto one uniform buffer.
@@ -3412,7 +3427,8 @@ export class Af3DiffusionTransformerGpu {
           const runLogits = (pipeline, pieces, outputs) => {
             for (const [piece, { count, range }] of pieces.entries()) {
               const groups = Math.ceil(count / 64);
-              run("pair-logits", pipeline, [pairBuffer, pairScale, projection, ...outputs, range],
+              run("pair-logits", pipeline,
+                  [pairBuffer, pairScale, projection, ...outputs, ...(extraBuffer === undefined ? [] : [extraBuffer]), range],
                   Math.min(groups, GRID_WIDTH), Math.ceil(groups / GRID_WIDTH), `pair-logits:${at}:${piece}`);
               pacer?.pieceEnded(send);
             }

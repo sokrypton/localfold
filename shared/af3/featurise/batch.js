@@ -245,6 +245,6 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
   applyConstraints(batch, options.constraints, options.constraintFamily ?? null, options.modelName);
   // 🔴 HOW MANY ROWS A TRUNK PASS READS (AF3's num_msa), drawn afresh each pass from the pool above by the trunk
   // (shared/af3/msa-draw.js). The pool no longer depends on the seed or on this number; the trunk's draw does.
-  batch.numMsa = options.maxSequences ?? 1024;
+  batch.numMsa = options.maxSequences ?? options.msaDepth ?? 1024;   // (OpenDDE: its dialect's msaDepth, 1280)
   return { batch, rows };
 }
