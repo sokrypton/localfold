@@ -79,7 +79,7 @@ export const ALPHAFOLD3 = Object.freeze({
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   // OpenDDE's and protenix's inference augmentation: each centred conformer moved by U(-1, 1) per axis (featurise.js)
-  translateConformers: false,
+  translateConformers: "normal",   // (AF3's random_augmentation, atomworks' and OpenFold3's: each conformer centred, uniformly rotated, N(0, 1) per axis)
   // protenix's and OpenDDE's remove_leaving_atoms: the CCD leaving group at each declared bond's atom dropped before
   // tokenising (declared-leaving.js, af3-any-model b61bd1d); AlphaFold 3 keeps every ligand atom
   declaredBondLeavingAtoms: false,
@@ -397,7 +397,7 @@ export const OPENBIND0 = Object.freeze({
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
-  translateConformers: false,
+  translateConformers: "normal",   // (AF3's random_augmentation, atomworks' and OpenFold3's: each conformer centred, uniformly rotated, N(0, 1) per axis)
   declaredBondLeavingAtoms: true,   // (of3: the CCD leaving group at each declared bond)
   keepLigandLeavingAtoms: true,   // (of3 builds a CCD ligand whole: an unbonded sugar keeps O1)
   dnaGapMsa: true,
@@ -1163,7 +1163,7 @@ export const BOLTZ2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: false,
   mainMsaCap: null,
-  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
+  msaDepth: 8192,   // (genuine `boltz predict` reads every row up to --max_msa_seqs 8,192: --subsample_msa is a flag, off)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
@@ -1290,7 +1290,7 @@ export const INTELLIFOLD2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: true,
   mainMsaCap: null,
-  msaDepth: null,   // (the trunk's rows a pass where not AF3's num_msa 1024: OpenDDE's msa_depth)
+  msaDepth: 16384,   // (genuine IntelliFold-2 reads every row up to const.max_msa_seqs 16,384: no subsampling at inference)
   rosettafold3TemplateFeatures: false,
   templateFeatureMeanOnePass: false,
   boltz2TemplateFeatures: false,
@@ -1491,7 +1491,7 @@ export const ROSETTAFOLD3 = Object.freeze({
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
-  translateConformers: false,
+  translateConformers: "normal",   // (AF3's random_augmentation, atomworks' and OpenFold3's: each conformer centred, uniformly rotated, N(0, 1) per axis)
   declaredBondLeavingAtoms: true,   // (atomworks: the CCD leaving group at each declared bond)
   keepLigandLeavingAtoms: true,   // (an unbonded sugar keeps O1: af3-any-model colab, against its batch)
   dnaGapMsa: false,

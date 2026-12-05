@@ -74,7 +74,9 @@ describe("the dialect table", () => {
       // gate and all seven models are exact on it.
       "dropTerminalAtoms",
       "keepLigandLeavingAtoms", "keysUidFromQueriesLayout", "mainMsaCap", "maskPaddedKeys", "modifiedLeavingAtEnds",
-      "padSingleCondUnknownDna", "perAtomHeadsByRank", "symmetriseBonds", "templateGapWhereNoAtoms", "templateModified"]);
+      "padSingleCondUnknownDna", "perAtomHeadsByRank", "symmetriseBonds", "templateGapWhereNoAtoms", "templateModified",
+      // 🔴 OpenFold3's centre_random_augmentation on every reference conformer (2026-12-05)
+      "translateConformers"]);
   });
 
   /**
@@ -165,7 +167,12 @@ describe("the dialect table", () => {
     // branch runs. The rule this protects is that no branch is on for stock
     // AF3, so a value-carrying flag is held to null and a boolean to false;
     // coercing the first to `false` would make its type a lie at the use site.
+    // 🔴 ONE EXCEPTION, AND IT IS STOCK AF3's OWN: features.py random_augmentation turns and moves every residue's
+    // reference conformer (centred, a uniform rotation, N(0, 1) per axis) - "normal", which this port took as no
+    // branch at all until 2026-12-05 (af3-kitchen-sink's pLDDT 68.2 -> 83.8 with it).
+    assert.equal(ALPHAFOLD3.translateConformers, "normal");
     for (const [flag, value] of Object.entries(ALPHAFOLD3)) {
+      if (flag === "translateConformers") continue;
       if (typeof value === "boolean") {
         assert.equal(value, false, `${flag} is not false for stock AF3`);
       } else {

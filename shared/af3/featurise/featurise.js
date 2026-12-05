@@ -1827,9 +1827,29 @@ export function featuriseProtein(sequence, options = {}) {
   // three alanines turned 128, 62 and 74 degrees from a fourth. Drawn from the fold's seed (as the MSA subsample is),
   // a reference space at a time in ascending ref_space_uid: four normals (a quaternion, Box-Muller), then three
   // uniforms; the native featuriser draws the same values (cpp/featurise/featurise.h).
-  if (options.translateConformers === true) {
+  // 🔴 AND AF3, ROSETTAFOLD3 AND OPENBIND-0 DO IT TOO, by N(0, 1) per axis rather than U(-1, 1) ("normal"): AF3's
+  // features.py random_augmentation (centre, Gram-Schmidt rotation, a normal shift, every residue its own),
+  // atomworks' random_rigid_augmentation and OpenFold3's centre_random_augmentation - this port turned none of them
+  // until 2026-12-05. A family that does not centre (AF3, RF3) is centred here first, as random_augmentation does.
+  const gaussianShift = options.translateConformers === "normal";
+  if (options.translateConformers === true || gaussianShift) {
     const uids = new Set();
     for (let slot = 0; slot < tokens * DENSE; slot += 1) if (refMask[slot] !== 0) uids.add(refSpaceUid[slot]);
+    if (gaussianShift && options.centreRefConformers !== true) {
+      const sums = new Map();
+      for (let slot = 0; slot < tokens * DENSE; slot += 1) {
+        if (refMask[slot] === 0) continue;
+        const uid = refSpaceUid[slot];
+        if (!sums.has(uid)) sums.set(uid, [0, 0, 0, 0]);
+        const e = sums.get(uid);
+        e[0] += refPos[slot * 3]; e[1] += refPos[slot * 3 + 1]; e[2] += refPos[slot * 3 + 2]; e[3] += 1;
+      }
+      for (let slot = 0; slot < tokens * DENSE; slot += 1) {
+        if (refMask[slot] === 0) continue;
+        const e = sums.get(refSpaceUid[slot]);
+        refPos[slot * 3] -= e[0] / e[3]; refPos[slot * 3 + 1] -= e[1] / e[3]; refPos[slot * 3 + 2] -= e[2] / e[3];
+      }
+    }
     const uniform = uniformFrom(options.conformerSeed ?? 0);
     const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
     const motion = new Map();
@@ -1837,7 +1857,9 @@ export function featuriseProtein(sequence, options = {}) {
       let a = normal(), b = normal(), c = normal(), d = normal();
       const n = Math.sqrt(a * a + b * b + c * c + d * d);
       a /= n; b /= n; c /= n; d /= n;
-      const x = 2 * uniform() - 1, y = 2 * uniform() - 1, z = 2 * uniform() - 1;
+      const x = gaussianShift ? normal() : 2 * uniform() - 1;
+      const y = gaussianShift ? normal() : 2 * uniform() - 1;
+      const z = gaussianShift ? normal() : 2 * uniform() - 1;
       motion.set(uid, [a * a + b * b - c * c - d * d, 2 * (b * c - a * d), 2 * (b * d + a * c),
                        2 * (b * c + a * d), a * a - b * b + c * c - d * d, 2 * (c * d - a * b),
                        2 * (b * d - a * c), 2 * (c * d + a * b), a * a - b * b - c * c + d * d, x, y, z]);
