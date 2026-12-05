@@ -95,10 +95,10 @@ describe("the AlphaFold 3 families", () => {
     // ...a family a NATIVE port folds counts, where the page declares it so: biohub's released ESMFold2-Fast is the
     // ESM-C 6B choice on this row, and no WebGPU bundle exists for it (web/native-bridge.js shows it from /health)
     const nativeOnly = [...(app.match(/const NATIVE_ONLY_FAMILIES = \[([^\]]*)\]/)?.[1] ?? "")
-      .matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
+      .matchAll(/"([\w.-]+)"/g)].map((m) => m[1]);
     const variants = app.slice(app.indexOf("const PLM_FAMILIES = {"));
     for (const [, family] of variants.slice(0, variants.indexOf("};"))
-        .matchAll(/"(ef2-[\w-]+)"/g)) {
+        .matchAll(/"(ef2[.\w-]*)"/g)) {
       assert.ok(FOLDING_FAMILIES.includes(family) || nativeOnly.includes(family),
         `PLM_FAMILIES names ${family}, which is not a folding family`);
     }
@@ -178,7 +178,7 @@ describe("what a fold is called", () => {
     // ...a key is quoted when it is not a bare identifier, which `ef2-fast-600m`
     // is not - and an unquoted-only pattern silently sees a table with one
     // family missing rather than failing to parse.
-    for (const [, key, value] of table[1].matchAll(/"?([\w-]+)"?:\s*"([^"]+)"/g)) {
+    for (const [, key, value] of table[1].matchAll(/"?([\w.-]+)"?:\s*"([^"]+)"/g)) {
       stems[key] = value;
     }
     // Every family the page offers has one...
