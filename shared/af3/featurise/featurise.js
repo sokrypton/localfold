@@ -1832,7 +1832,27 @@ export function featuriseProtein(sequence, options = {}) {
   // atomworks' random_rigid_augmentation and OpenFold3's centre_random_augmentation - this port turned none of them
   // until 2026-12-05. A family that does not centre (AF3, RF3) is centred here first, as random_augmentation does.
   const gaussianShift = options.translateConformers === "normal";
-  if (options.translateConformers === true || gaussianShift) {
+  // 🔴 AND INTELLIFOLD-2 ONE MOTION FOR THE WHOLE ref_pos ("global"): its featurizer's center_random_augmentation(
+  // ref_pos[None], ..., centering=False) - a single uniform rotation and N(0, 1) shift over every atom, uncentred. This
+  // port gave its table's conformers in their raw frame, never turned (2026-12-05).
+  if (options.translateConformers === "global") {
+    const uniform = uniformFrom(options.conformerSeed ?? 0);
+    const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+    let a = normal(), b = normal(), c = normal(), d = normal();
+    const n = Math.sqrt(a * a + b * b + c * c + d * d);
+    a /= n; b /= n; c /= n; d /= n;
+    const tx = normal(), ty = normal(), tz = normal();
+    const m = [a * a + b * b - c * c - d * d, 2 * (b * c - a * d), 2 * (b * d + a * c),
+               2 * (b * c + a * d), a * a - b * b + c * c - d * d, 2 * (c * d - a * b),
+               2 * (b * d - a * c), 2 * (c * d + a * b), a * a - b * b - c * c + d * d];
+    for (let slot = 0; slot < tokens * DENSE; slot += 1) {
+      if (refMask[slot] === 0) continue;
+      const x = refPos[slot * 3], y = refPos[slot * 3 + 1], z = refPos[slot * 3 + 2];
+      refPos[slot * 3] = m[0] * x + m[1] * y + m[2] * z + tx;
+      refPos[slot * 3 + 1] = m[3] * x + m[4] * y + m[5] * z + ty;
+      refPos[slot * 3 + 2] = m[6] * x + m[7] * y + m[8] * z + tz;
+    }
+  } else if (options.translateConformers === true || gaussianShift) {
     const uids = new Set();
     for (let slot = 0; slot < tokens * DENSE; slot += 1) if (refMask[slot] !== 0) uids.add(refSpaceUid[slot]);
     if (gaussianShift && options.centreRefConformers !== true) {

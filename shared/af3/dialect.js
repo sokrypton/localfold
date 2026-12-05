@@ -1270,7 +1270,7 @@ export const INTELLIFOLD2 = Object.freeze({
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
   intellifold2Conformers: true,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: true,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
-  translateConformers: false,
+  translateConformers: "global",   // (its featurizer: ONE uniform rotation and N(0, 1) shift for the whole ref_pos, uncentred - center_random_augmentation(centering=False))
   declaredBondLeavingAtoms: false,
   keepLigandLeavingAtoms: true,
   dnaGapMsa: false,

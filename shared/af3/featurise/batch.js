@@ -124,7 +124,8 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     ...(options.boltz2ConformerSets === undefined ? {} : { boltz2ConformerSets: options.boltz2ConformerSets }),
     ...(options.intellifold2Conformers === undefined ? {} : { intellifold2Conformers: options.intellifold2Conformers }),
     // (OpenDDE's and protenix's U(-1, 1) move of each conformer, and boltz2's draw among its stored ones: the fold's seed)
-    ...(options.translateConformers === true || options.translateConformers === "normal" || options.boltz2ConformerSets === true
+    ...(options.translateConformers === true || options.translateConformers === "normal" || options.translateConformers === "global"
+      || options.boltz2ConformerSets === true
       ? { translateConformers: options.translateConformers ?? false, conformerSeed: options.seed ?? 0 } : {}),
     ...(options.declaredBondLeavingAtoms === undefined
       ? {} : { declaredBondLeavingAtoms: options.declaredBondLeavingAtoms }),
