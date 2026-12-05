@@ -40,12 +40,6 @@ const CHAIN_MERGES = {
       ? mergeChainA3ms : mergeUnpairedChainA3ms])),
 };
 
-// 🔴 WHICH DATABASES A PAIRED SEARCH PAIRS OVER IS THE MODEL'S, like the merge. Boltz-2 and IntelliFold-2 call the
-// server with run_mmseqs2(..., use_env=True, use_pairing=True), mode `pairgreedy-env`; ColabFold pairs UniRef alone
-// (`use_envpair` off), mode `pairgreedy`, and so does every other model here. cuda's featurise/search.h is the twin.
-const ENV_PAIRING_FAMILIES = new Set(["boltz2", "intellifold2"]);
-export function pairsOverEnvironment(family) { return ENV_PAIRING_FAMILIES.has(family); }
-
 const DEFAULT_API_URL = "https://api.colabfold.com";
 const QUERY_ID = 101;
 const TRANSIENT_SUBMISSION = new Set(["UNKNOWN", "RATELIMIT"]);
@@ -429,7 +423,7 @@ export async function generateMmseqs2PairedMsa(uniqueSequences, options = {}) {
   }
   const sequences = uniqueSequences.map(normalizedSequence);
   const strategy = options.pairingStrategy ?? "greedy";
-  const job = await runMmseqs2Job(sequences, "pair", `pair${strategy}${options.pairingEnv ? "-env" : ""}`, options);
+  const job = await runMmseqs2Job(sequences, "pair", `pair${strategy}`, options);
   const a3ms = extractMmseqs2PairedA3ms(job.archive, sequences.length);
   const alignments = a3ms.map((text) => parseA3m(text));
   alignments.forEach((alignment, index) => {
@@ -583,7 +577,6 @@ export async function generateMmseqs2ComplexMsa(sequenceValues, options = {}) {
   if (wantsPairing) {
     pairedResult = await generateMmseqs2PairedMsa(unique, {
       ...options,
-      pairingEnv: pairsOverEnvironment(model),
       onProgress: options.onProgress === undefined ? undefined : (progress) =>
         options.onProgress({ ...progress, search: "paired" }),
     });
@@ -622,8 +615,6 @@ export async function generateMmseqs2ComplexMsa(sequenceValues, options = {}) {
     // were searched for, so a caller can re-merge for another model without a
     // second round trip. Absent when the search did not pair.
     pairedA3ms: pairedResult === undefined ? undefined : pairedBySequence,
-    // ...and which databases they were paired over, so a reuse for another model asks again where that differs
-    pairingEnv: pairedResult === undefined ? undefined : pairsOverEnvironment(model),
     tickets: unique.map((sequence) => bySequence.get(sequence).ticket),
     // 🔴 AND THE TEMPLATE HITS, BY CHAIN. Each chain's search came back with
     // its own under index 0 (a one-chain job is query 101), and this return
@@ -685,8 +676,7 @@ export function planSearchReuse({ cache, chains, family }) {
   // graphFamily.
   const needsPairing = graphFamily(family) !== "monomer" && new Set(chains).size > 1;
   const usable = cache?.key === key
-    && (!needsPairing || (cache.raw?.pairedA3ms !== undefined
-                          && (cache.raw.pairingEnv ?? false) === pairsOverEnvironment(graphFamily(family))));
+    && (!needsPairing || cache.raw?.pairedA3ms !== undefined);
   if (!usable) return { reuse: false, key, needsPairing };
   return { reuse: chains.length === 1 ? "single" : "merge", key, needsPairing };
 }
@@ -708,7 +698,7 @@ export function searchCacheEntry({ chains, searched }) {
   // same tar and cost nothing to keep.
   return chains.length === 1
     ? { single: searched, depth: searched.depth, templateHits: searched.templateHits }
-    : { chainA3ms: searched.chainA3ms, pairedA3ms: searched.pairedA3ms, pairingEnv: searched.pairingEnv,
+    : { chainA3ms: searched.chainA3ms, pairedA3ms: searched.pairedA3ms,
       depth: searched.depth, templateHits: searched.templateHits };
 }
 
