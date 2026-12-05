@@ -206,6 +206,35 @@ describe("MMseqs2 API", () => {
     expect(parseA3m(result.blocks.unpairedProfile).sequences).toContain("----W-WY");
   });
 
+  it("pairs over the environmental databases for Boltz-2 and IntelliFold-2, as their own server calls do", async() => {
+    const chainTar = (query) => tar({
+      "uniref.a3m": `>101\n${query}\n\0`, "bfd.mgnify30.metaeuk30.smag30.a3m": `>101\n${query}\n\0`,
+    });
+    for (const [model, mode] of [["boltz2", "pairgreedy-env"], ["intellifold2", "pairgreedy-env"],
+                                 ["af3", "pairgreedy"], ["rosettafold3", "pairgreedy"]]) {
+      let sent;
+      const queries = [];
+      await generateMmseqs2ComplexMsa(["ACDE", "WYWY"], {
+        fetchImplementation: async(url, init) => {
+          if (init?.method === "POST") {
+            const body = new URLSearchParams(String(init.body));
+            if (String(url).endsWith("ticket/pair")) {
+              sent = body.get("mode");
+              return new Response(JSON.stringify({ status: "ERROR" }));   // (the mode is all this asks)
+            }
+            queries.push(body.get("q").split("\n")[1]);
+            return new Response(JSON.stringify({ status: "COMPLETE", id: `t${queries.length}` }));
+          }
+          return new Response(new Uint8Array([String(url).endsWith("t1") ? 1 : 2]));
+        },
+        wait: async() => {},
+        decompress: async(buffer) => chainTar(new Uint8Array(buffer)[0] === 1 ? queries[0] : queries[1]),
+        model,
+      }).catch(() => {});
+      expect(`${model}: ${sent}`).toBe(`${model}: ${mode}`);
+    }
+  });
+
   it("does not pair a homomer, where one search already speaks for every copy", async() => {
     // AlphaFold decides this the same way: feature_processing sets
     // pair_msa_sequences from `not _is_homomer_or_monomer`. A second search here
@@ -465,11 +494,11 @@ describe("re-merging a search for another model", () => {
 });
 
 describe("reusing a search across folds", () => {
-  const complexCache = (chains, { paired = true } = {}) => ({
+  const complexCache = (chains, { paired = true, pairingEnv } = {}) => ({
     key: JSON.stringify(chains),
     raw: {
       chainA3ms: new Map(chains.map((c) => [c, `>q\n${c}\n`])),
-      ...(paired ? { pairedA3ms: new Map(chains.map((c) => [c, `>q\n${c}\n`])) } : {}),
+      ...(paired ? { pairedA3ms: new Map(chains.map((c) => [c, `>q\n${c}\n`])), pairingEnv } : {}),
       depth: 12,
     },
   });
@@ -496,6 +525,19 @@ describe("reusing a search across folds", () => {
     const cache = complexCache(chains);
     expect(planSearchReuse({ cache, chains, family: "af3" }).reuse).toBe("merge");
     expect(planSearchReuse({ cache, chains, family: "multimer" }).reuse).toBe("merge");
+  });
+
+  it("refuses a paired cache made over other databases than the model pairs over", () => {
+    // Boltz-2 and IntelliFold-2 pair over UniRef AND the environmental databases (pairgreedy-env), every other
+    // model over UniRef alone, so a paired block searched for one is not the other's.
+    const chains = ["AAAA", "CCCC"];
+    const uniref = complexCache(chains, { pairingEnv: false });
+    const env = complexCache(chains, { pairingEnv: true });
+    expect(planSearchReuse({ cache: uniref, chains, family: "af3" }).reuse).toBe("merge");
+    expect(planSearchReuse({ cache: uniref, chains, family: "boltz2" }).reuse).toBe(false);
+    expect(planSearchReuse({ cache: env, chains, family: "intellifold2" }).reuse).toBe("merge");
+    expect(planSearchReuse({ cache: env, chains, family: "af3" }).reuse).toBe(false);
+    expect(planSearchReuse({ cache: env, chains, family: "monomer" }).reuse).toBe("merge");
   });
 
   it("refuses a heteromer cache that was never paired", () => {
@@ -548,7 +590,7 @@ describe("reusing a search across folds", () => {
     expect(Object.keys(one).sort()).toEqual(["depth", "single", "templateHits"]);
     expect(one.chainA3ms).toBe(undefined);
     expect(Object.keys(searchCacheEntry({ chains: ["AAAA", "CCCC"], searched })).sort())
-      .toEqual(["chainA3ms", "depth", "pairedA3ms", "templateHits"]);
+      .toEqual(["chainA3ms", "depth", "pairedA3ms", "pairingEnv", "templateHits"]);
   });
 
   it("merges a single chain that wants no alignment into its query alone", () => {
