@@ -1163,7 +1163,7 @@ export const BOLTZ2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: false,
   mainMsaCap: null,
-  msaDepth: 16384,   // (genuine `boltz predict` reads its whole merged MSA, up to const.max_msa_seqs 16,384 - each chain's file capped at --max_msa_seqs 8,192 - every pass: --subsample_msa is a flag, off)
+  msaDepth: 16384,   // (genuine `boltz predict` reads its whole merged MSA, up to const.max_msa_seqs 16,384 - each chain's file capped at --max_msa_seqs 8,192 - every pass: --subsample_msa is is_flag with no default, so click passes False unless it is given, whatever its help text says)
   // 🔴 THE FUSED EMBEDDER'S FEATURE LAYOUT, for the models that HAVE a fused
   // embedder. protenix2's 108 columns are 39 distogram + 1 pseudo-beta mask +
   // 32 restype_i + 32 restype_j + 3 unit vector + 1 backbone frame mask, every
@@ -1290,7 +1290,7 @@ export const INTELLIFOLD2 = Object.freeze({
   rf3ProfileMsa: false,
   if2ProfileMsa: true,
   mainMsaCap: null,
-  msaDepth: 16384,   // (genuine IntelliFold-2 reads every row up to const.max_msa_seqs 16,384: no subsampling at inference)
+  msaDepth: null,   // (IntelliFold-2 builds a pool of up to 16,384 rows and its MSA embedder reads a random 1,024 of it every pass: randperm(...)[:msa_depth], msa_depth 1024, v2_inference_config.py)
   rosettafold3TemplateFeatures: false,
   templateFeatureMeanOnePass: false,
   boltz2TemplateFeatures: false,
