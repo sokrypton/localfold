@@ -16,6 +16,8 @@ jobs:
     container: quay.io/pypa/manylinux_2_28_x86_64
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive      # (cuda/ and metal/ are colabfold-cuda and colabfold-metal, each with its cpp/)
       - name: Build (CUDA 12.8 in manylinux_2_28)
         run: bash python/manylinux_build.sh dist
       - uses: actions/upload-artifact@v4
@@ -51,6 +53,8 @@ jobs:
     runs-on: macos-14            # Apple silicon (arm64); no GPU is needed to build - the kernels compile on first use
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive      # (cuda/ and metal/ are colabfold-cuda and colabfold-metal, each with its cpp/)
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
