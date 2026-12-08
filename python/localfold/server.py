@@ -63,21 +63,23 @@ SITE = os.environ.get("LOCALFOLD_SITE_DIR") or REPO
 NATIVE = "metal" if sys.platform == "darwin" else "cuda"
 # the native-only models, by the page's family name, and the exported bundles each one folds from - by the names
 # cuda/cpp/featurise/fetch.h gives them under the weights directory: LOCALFOLD_WEIGHTS_DIR, else fetch.h's home(),
-# ~/.cache/localfold. Offered only where they
-# are on disk, since nothing downloads them unasked (ESM-C 6B alone is 5.5 GB): either LocalFold's own exports (a
-# manifest.json each) or af3-any-model's blobs as fetch-weights leaves them (af3am-<blob>/<blob>.bin.zst). The 2.1 pair
-# are biohub's ESMFold2.1 releases - the same weights with a retrained confidence head - and exist only as blobs.
+# ~/.cache/localfold. The 2.1 pair are biohub's ESMFold2.1 releases - the same weights as 2.0 with a retrained
+# confidence head - and are OFFERED ALWAYS, like every other model: the worker fetches af3-any-model's blobs on the first
+# fold that picks one (ESM-C 6B, int8 as published, is 5.5 GB of it), so only a reader who chooses 2.1 pays for it. The
+# 2.0 pair it supersedes is offered only where it is already on disk: LocalFold's own exports (a manifest.json each)
+# or the blobs as fetch-weights leaves them (af3am-<blob>/<blob>.bin.zst).
 NATIVE_ONLY = {"ef2-fast": (("model-esmfold2-fast-f32", "model-esmc-6b-int8"), ("esmfold2_fast", "esmc")),
                "ef2": (("model-esmfold2-f32", "model-esmc-6b-int8"), ("esmfold2", "esmc")),
-               "ef2.1-fast": ((), ("esmfold2_1_fast", "esmc")),
-               "ef2.1": ((), ("esmfold2_1", "esmc"))}
+               "ef2.1-fast": None,      # (None: always offered, fetched on first use)
+               "ef2.1": None}
 
 
 def native_models():
     root = os.environ.get("LOCALFOLD_WEIGHTS_DIR") or os.path.expanduser("~/.cache/localfold")
     exported = lambda dirs: dirs and all(os.path.exists(os.path.join(root, d, "manifest.json")) for d in dirs)
     fetched = lambda blobs: all(os.path.exists(os.path.join(root, "af3am-" + b, b + ".bin.zst")) for b in blobs)
-    return [family for family, (dirs, blobs) in NATIVE_ONLY.items() if exported(dirs) or fetched(blobs)]
+    return [family for family, on_disk in NATIVE_ONLY.items()
+            if on_disk is None or exported(on_disk[0]) or fetched(on_disk[1])]
 
 
 def gpu_info():

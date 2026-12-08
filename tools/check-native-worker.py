@@ -285,10 +285,16 @@ def cases(offline):
     weights = os.environ.get("LOCALFOLD_WEIGHTS_DIR") or os.path.expanduser("~/.cache/localfold")   # (fetch.h's home())
     released = lambda *dirs: all(os.path.exists(os.path.join(weights, d, "manifest.json")) for d in dirs)
     # ...and the 2.1 releases, which exist only as af3-any-model's blobs (fetch-weights leaves af3am-<blob>/)
-    blobs = lambda *names: all(os.path.exists(os.path.join(weights, "af3am-" + b, b + ".bin.zst")) for b in names)
+    # (either form of a blob: <name>.bin.zst, or the int8 <name>.int8.bin.zst the 2.1 pair are fetched as)
+    blobs = lambda *names: all(any(os.path.exists(os.path.join(weights, "af3am-" + b, b + form + ".bin.zst"))
+                                   for form in ("", ".int8")) for b in names)
     if blobs("esmfold2_1_fast", "esmc"):
         out.append(("esmfold2.1-fast released (ESM-C 6B) 6mrr", {"family": "ef2.1-fast",
                     "controls": controls(**{"model-family": "ef2-fast-600m", "plm-mode": "esmc-6b-21"}),
+                    "entities": [protein(S6)], "job": job([S6])}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.5, 68, None))
+    if blobs("esmfold2_1", "esmc"):
+        out.append(("esmfold2.1 released 6mrr, single sequence", {"family": "ef2.1",
+                    "controls": controls(**{"model-family": "ef2-fast-600m", "plm-mode": "esmc-6b-21-full", "msa-mode": "none"}),
                     "entities": [protein(S6)], "job": job([S6])}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.5, 68, None))
     if released("model-esmfold2-fast-f32", "model-esmc-6b-int8"):
         out.append(("esmfold2-fast released (ESM-C 6B) 6mrr", {"family": "ef2-fast",
@@ -633,7 +639,7 @@ def main():
         # what each port streams (--frames, through the binaries' AsyncTap), the bar moving with it: the
         # AF3 lineage its sampler and each trunk pass's contact map, AF2 each pass (structure + scores, and
         # contacts where the bundle carries the distogram head), ESMFold2 its trunk's contacts and sampler
-        family = payload["family"].split("-")[0]
+        family = payload["family"].split("-")[0].split(".")[0]      # (ef2.1-fast streams as ef2 does)
         want = {"frame": 5, "contacts": 1} if family in ("af3", "openbind0", "opendde", "boltz2", "protenix2",
                                                          "intellifold2", "rosettafold3", "chai1", "ef2") \
             else {"frame": 1, "scores": 1, **({"contacts": 1} if family == "monomer" else {})}
