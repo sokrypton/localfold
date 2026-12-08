@@ -50,11 +50,11 @@ machine but the first weight download.
 On Linux (the CUDA build):
 
 - Linux x86_64 with glibc 2.28 or newer (RHEL/Alma/Rocky 8, Ubuntu 20.04, Debian 11 and later)
-- an NVIDIA GPU from the T4 on (Turing, Ampere, Ada, Hopper, Blackwell) and its driver; Blackwell GPUs need a
-  driver of the CUDA 12.8 era (570 or newer)
+- an NVIDIA GPU from the T4 on (Turing, Ampere, Ada, Hopper, Blackwell) and a driver of the CUDA 13 era (580 or
+  newer) - the binaries are built with CUDA 13, as Colab builds them
 - `curl` and `gzip` (the weight download and the MMseqs2 search)
 
-cuBLAS comes from NVIDIA's `nvidia-cublas-cu12` wheel, installed as a dependency.
+cuBLAS comes from NVIDIA's `nvidia-cublas` wheel (CUDA 13), installed as a dependency.
 
 On a Mac (the Metal build):
 

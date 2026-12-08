@@ -2,7 +2,10 @@
 # that), in one py3-none-manylinux_2_28_x86_64 wheel - `pip install` and run, no compiler - and the same four on
 # Metal for Apple silicon (metal/: colabfold-metal, the ports written for Metal) in a py3-none-macosx_13_0_arm64 one. pip picks by platform. No GPU is needed to build
 # it; the test job installs it on a GPU-less runner and checks every binary loads and answers --help, which is what
-# proves the RPATH finds pip's cuBLAS. Run by hand, or by pushing a v* tag; publishing to PyPI is not done here.
+# proves the RPATH finds pip's cuBLAS. Run by hand (build and test only), or by pushing a v* tag, which also publishes:
+# both wheels to PyPI (`pip install localfold` - pip picks the CUDA or the Metal one by platform) through PyPI's
+# trusted publishing (no token: PyPI trusts this workflow in the `pypi` environment), and to the tag's GitHub release,
+# which the Colab notebook installs from.
 name: Build wheel
 
 on:
@@ -18,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive      # (cuda/ and metal/ are colabfold-cuda and colabfold-metal, each with its cpp/)
-      - name: Build (CUDA 12.8 in manylinux_2_28)
+      - name: Build (CUDA 13.0 in manylinux_2_28)
         run: bash python/manylinux_build.sh dist
       - uses: actions/upload-artifact@v4
         with:
@@ -70,3 +73,34 @@ jobs:
         with:
           name: wheel-macos
           path: dist/*.whl
+
+  publish:
+    # only a v* tag publishes, and only once both wheels built and passed their checks
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, test, build-macos]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write      # PyPI's trusted publishing
+      contents: write      # the GitHub release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel*
+          path: dist
+          merge-multiple: true
+      - name: Both wheels, one version, the tag's
+        shell: bash
+        run: |
+          ls -la dist
+          ls dist/localfold-${GITHUB_REF_NAME#v}-py3-none-manylinux_2_28_x86_64.whl dist/localfold-${GITHUB_REF_NAME#v}-py3-none-macosx_13_0_arm64.whl
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+      - name: The GitHub release (the Colab notebook installs the Linux wheel from it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "localfold $GITHUB_REF_NAME" --notes "pip install localfold==${GITHUB_REF_NAME#v}"
+          gh release upload "$GITHUB_REF_NAME" dist/*.whl -R "$GITHUB_REPOSITORY" --clobber

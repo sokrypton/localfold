@@ -4,7 +4,7 @@
 #
 #   docker run --rm -v "$PWD:/src" -w /src quay.io/pypa/manylinux_2_28_x86_64 bash python/manylinux_build.sh dist
 set -euo pipefail
-cuda="${CUDA_VERSION:-12.8}"; v="${cuda/./-}"
+cuda="${CUDA_VERSION:-13.0}"; v="${cuda/./-}"
 dnf -q config-manager --add-repo https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/cuda-rhel8.repo
 # nvcc, the static runtime, cuBLAS's headers and link libraries, and CUPTI's header (the profiler loads the library
 # itself, so only the header is needed)
