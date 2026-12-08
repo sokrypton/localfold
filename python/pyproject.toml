@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "localfold"
-version = "0.1.1"
+version = "0.1.2"
 description = "AlphaFold 3 (and its lineage), AlphaFold 2 and ESMFold2 as native binaries - CUDA on Linux, Metal on Apple silicon: a job JSON in, a structure out."
 readme = "README.md"
 requires-python = ">=3.8"
