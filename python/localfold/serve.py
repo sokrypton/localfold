@@ -20,7 +20,10 @@ from . import BIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # the featuriser binary's tools, by the names it answers to (cuda/cpp/featurise/featurise.cpp: argv[0])
-FEATURISERS = ("af3-featurise", "af2-featurise", "ef2-featurise", "resolve-templates", "fetch-weights")
+# (every name localfold/worker.py runs - test/wheel-featurisers.test.js holds the two to each other: BioEmu2's featuriser
+# and the alignment search were missing, so an installed wheel could fold neither a BioEmu2 job nor a searched one)
+FEATURISERS = ("af3-featurise", "af2-featurise", "ef2-featurise", "bioemu2-featurise", "resolve-templates",
+               "fetch-weights", "msa-search")
 
 
 def site_dir():
