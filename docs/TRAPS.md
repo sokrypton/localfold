@@ -5,6 +5,10 @@ moved here unchanged from CLAUDE.md on 2026-12-04.
 
 ## The traps that repeat
 
+🔴 **THE NATIVE PORTS' OWN TRAPS LIVE WITH THEM**: a resident server is not a fresh process, inline PTX is an
+architecture claim, a hand kernel's win is one card's, and Colab compiles with CUDA 13 where this box has 12.2 -
+colabfold-cuda's CLAUDE.md (`cuda/CLAUDE.md` here), and colabfold-metal's for Metal.
+
 🔴 **FIREFOX IS ANOTHER COMPILER, AND NOTHING RAN THROUGH IT UNTIL A READER'S FOLDS CAME OUT DISTORTED (issue #10).**
 `LOCALFOLD_GPU_FIREFOX=1 node tools/gpu-chrome.mjs tools/gpu/<module>.js` runs any GPU tool in Firefox (wgpu and
 naga, no subgroups). Two rules it cost: **never let ONE lane store what the rest of the workgroup reads after a
@@ -30,32 +34,6 @@ WORKGROUP ARRAY OVER 8 KiB COSTS EVERY WORKGROUP ~3 ns A BYTE THERE** (`probe-wo
 2052 floats 36) - ESMFold2's trunk 1.6x and OpenDDE 2.5x until `withSmallWorkgroupArrays` cut such arrays up. Its pass
 timestamps cannot separate two kernels, so the Apple startup race is skipped there - with it a fold changed from
 load to load. **A kernel compiled anywhere but the pipeline cache goes through `compilerText`.**
-
-🔴 **A RESIDENT SERVER IS NOT A FRESH PROCESS, AND EVERY cuda/*/gate.py FOLDS IN A FRESH PROCESS.** Three bugs of one
-class in a week, all invisible to per-process gates: AF2 holding an emitted LayerNorm in a SHARED scratch slot across
-the pair stack (argon-ptx), BioEmu2 recognising its cached step conditioning by the buffer's ADDRESS (bed641ad: the
-next job is recomputed into the same address), and "All 5"'s first job (191197b3). Never key a cross-job cache on an
-address; forget it at the start of a job. `npm run test:native` folds a job AGAIN on a warm server after other jobs
-(AF3, AF2, ESMFold2, BioEmu2) and requires the same structure - add such a case with any new resident state.
-
-🔴 **INLINE PTX IS AN ARCHITECTURE CLAIM, AND THIS MACHINE ONLY EVER COMPILES sm_80.** argon-ptx's conversion helpers
-(`cvt.rn.f16x2.f32`, `max.f16x2`: sm_80 instructions) broke the T4 build of every port while every gate here passed.
-Guard each instruction by `__CUDA_ARCH__` with a fallback, and run `npm run test:t4-build`.
-
-🔴 **A HAND KERNEL'S WIN IS ONE CARD'S.** argon-ptx's tensor-core GEMM beat cuBLASLt on the A10 it was tuned on and lost
-to it on this A100 (51-55% of the tensor pipe against 75-78%). A/B a hand kernel against the library on each card it
-will run on, and keep the library where it wins (cuda/af2/README.md, "What hand-written PTX taught").
-
-
-🔴 **AND COLAB COMPILES THE NATIVE PORTS WITH CUDA 13; THIS BOX HAS 12.2.** A construct one accepts the other can
-misread without a word: an `else` followed directly by `#pragma unroll` compiled cleanly here and, built on a Colab
-T4, made an ablation arm read 6.8x faster than the kernel - past the T4's peak - until it was braced (cuda/af3's
-README, the T4 research). Brace every `if constexpr`/`else` body that a pragma opens, compile for sm_75 here before
-a T4 round, and treat a number past the hardware's peak as a broken measurement, never a discovery. 🔴 **AND IT
-BREAKS THE OTHER WAY TOO**: a braceless `if constexpr (WQ == 1)` over a `for` in `gridOutK` was compiled by THIS box's
-12.2 as though the NEXT loop were inside it as well, so the T4 path rehearsed here (`LOCALFOLD_EMULATE_CC=75`) never
-loaded its input tile and the confidence head's pTM came out NaN - while CUDA 13 on the T4 was exact. A printf in the
-loop made it go away, which is the tell of a miscompile rather than a race.
 
 🔴 **AND `gh` TALKS TO THE OTHER PORT BY DEFAULT, WHICH LOOKS LIKE A QUIET
 DEPLOY HISTORY.** This checkout has two remotes - `origin` is
