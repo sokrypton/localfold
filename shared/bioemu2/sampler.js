@@ -22,7 +22,7 @@
  * eps}, uniform(k, groups)}, so a parity harness can replay the reference's
  * and a fold can use its own generator.
  */
-import { energies, stepParameters, guidanceInterval, PARAMS, DEFAULT_SPECS, SIGMA_DATA, SIGMA_MIN, SIGMA_MAX, RHO }
+import { energies, gradients, stepParameters, guidanceInterval, PARAMS, DEFAULT_SPECS, SIGMA_DATA, SIGMA_MIN, SIGMA_MAX, RHO }
   from "./potentials.js";
 
 /** edm_sample_schedule: num_steps Karras levels (x sigma_data), then 0, in float32 as the vendor's. */
@@ -159,7 +159,7 @@ export async function steeredSample({ denoise, tables, mask, particles: P, draws
         for (let p = 0; p < P; p += 1) {
           const at = Float64Array.from(x0[p], (v, i) => v + upd[p][i]);
           const grad = new Float64Array(at.length);
-          energies(at, tables, buffers, specs, grad, coef);
+          gradients(at, tables, buffers, specs, grad, coef);
           for (let i = 0; i < grad.length; i += 1) upd[p][i] -= grad[i];
         }
       }

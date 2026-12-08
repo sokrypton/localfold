@@ -242,6 +242,11 @@ def main():
                              " a single set of frames and ranks across them")
     parser.add_argument("--recycles", default="1")
     parser.add_argument("--steps", default="4", help="AF3 sampler steps")
+    parser.add_argument("--then-control", action="append", default=[], metavar="ID=VALUE",
+                        help="set a control and fold again in the same page, e.g. --then-control bioemu2-mode=propagate")
+    parser.add_argument("--control", action="append", default=[], metavar="ID=VALUE",
+                        help="set any other control by its element id before folding (repeatable), e.g."
+                             " --control bioemu2-sampler=edm_fk")
     parser.add_argument("--url", default=None,
                         help="drive a DEPLOYED page instead of this checkout,"
                              " e.g. https://localfold.org/index.html. The"
@@ -922,6 +927,15 @@ def main():
                    json.dumps(args.recycles),
                    json.dumps(msa_mode), json.dumps(msa_mode), json.dumps(args.plm),
                    json.dumps(args.steps)))
+        # --control id=value: any other control (BioEmu2's mode, samples, sampler, contacts...), set in the order
+        # given, after the model row so its handlers have shown the row
+        for spec in args.control:
+            ident, _, value = spec.partition("=")
+            got = cdp.evaluate(ws, """(() => { const el = document.getElementById(%s);
+              if (!el) return 'missing'; el.value = %s; el.dispatchEvent(new Event('change', { bubbles: true }));
+              return el.value; })()""" % (json.dumps(ident), json.dumps(value)))
+            if got != value:
+                sys.exit(f"--control {ident}={value}: the page has {got!r}")
         time.sleep(0.5)
         print("controls:", cdp.evaluate(ws, """(() => {
           const v = (id) => (document.getElementById(id) || {}).value;
@@ -1900,7 +1914,13 @@ def main():
                 move_row(args.then_back_to)
                 snapshot("row back to 1st")
 
-        if args.then_recycles is not None or args.then_sequence is not None:
+        if args.then_recycles is not None or args.then_sequence is not None or args.then_control:
+            # --then-control id=value: a control changed before the second fold (BioEmu2's propagate-from-last)
+            for spec in args.then_control:
+                ident, _, value = spec.partition("=")
+                cdp.evaluate(ws, """(() => { const el = document.getElementById(%s);
+                  if (el) { el.value = %s; el.dispatchEvent(new Event('change', { bubbles: true })); } })()"""
+                             % (json.dumps(ident), json.dumps(value)))
             if args.then_sequence is not None:
                 cdp.evaluate(ws, """(() => {
                   const field = document.querySelector('.entity-field [contenteditable],'
@@ -1988,6 +2008,7 @@ def main():
               });
             })()""")
             print("2nd    :", second)
+            print("status2:", cdp.evaluate(ws, "(document.getElementById('status-message') || {}).textContent"))
 
             # 🔴 AND THE PANELS FOLLOW THE OBJECT YOU PICK, which is what
             # makes folds accumulating honest: with one fold at a time the

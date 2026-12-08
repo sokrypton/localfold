@@ -288,13 +288,55 @@ export function energy(kind, i, c, t, p, grad = null, weight = 1) {
   if (kind === "InterChainVDWOverlapPotential" || kind === "IntraChainVDWOverlapPotential") {
     const same = kind === "IntraChainVDWOverlapPotential";
     const eligible = same ? t.polymer_steric_atom_mask : t.interchain_steric_atom_mask;
-    const keys = new Set(same ? t.polymer_bonded_pair_key : t.interchain_bonded_pair_key);
+    const keys = bondedKeys(t, same);
     const s = 1.0 - p.buffer;
-    for (let a = 0; a < nPad; a += 1) {
-      if (!eligible[a]) continue;
-      for (let b = a + 1; b < nPad; b += 1) {
-        if (!eligible[b] || (chain[a] === chain[b]) !== same || keys.has(a * nPad + b)) continue;
-        total += overlapPair(c, a, b, (radius[a] + radius[b]) * s, grad, weight);
+    if (!(s > 0)) return 0;
+    // 🔴 A CELL LIST, AND EXACT: relu((r_a + r_b) s - d) is zero past (r_a + r_b) s, so a pair farther apart than
+    // the largest such reach contributes nothing - to the energy or the gradient - and the dense i < j sum the
+    // reference writes is this sum over the pairs a grid of that reach can see. It was all nPad^2 / 2 pairs a call,
+    // twice (inter and intra), whether or not the potential's weight was zero: 8 ms of every call at 640 atoms.
+    let maxRadius = 0;
+    const atoms = [];
+    for (let a = 0; a < nPad; a += 1) if (eligible[a]) { atoms.push(a); if (radius[a] > maxRadius) maxRadius = radius[a]; }
+    const reach = 2 * maxRadius * s;
+    if (atoms.length < 2 || !(reach > 0)) return 0;
+    // integer cells over the atoms' bounding box, bucketed by a counting sort. A cell is at least the reach, and
+    // widened until the grid has no more than ~8 cells an atom - a cloud at high sigma spans thousands of A, and a
+    // grid of reach-sized cells over it would be billions of cells; a wider cell only admits more pairs to test
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const a of atoms) {
+      for (let x = 0; x < 3; x += 1) { lo[x] = Math.min(lo[x], c[a * 3 + x]); hi[x] = Math.max(hi[x], c[a * 3 + x]); }
+    }
+    const volume = Math.max(hi[0] - lo[0], reach) * Math.max(hi[1] - lo[1], reach) * Math.max(hi[2] - lo[2], reach);
+    const side = Math.max(reach, Math.cbrt(volume / (8 * atoms.length)));
+    if (!Number.isFinite(side)) return NaN;
+    const cellAxis = (a, x) => Math.floor((c[a * 3 + x] - lo[x]) / side);
+    const dims = [0, 0, 0];
+    for (const a of atoms) for (let x = 0; x < 3; x += 1) dims[x] = Math.max(dims[x], cellAxis(a, x) + 1);
+    const cellIndex = (ix, iy, iz) => (ix * dims[1] + iy) * dims[2] + iz;
+    const cellOf = new Int32Array(atoms.length);
+    const start = new Int32Array(dims[0] * dims[1] * dims[2] + 1);
+    atoms.forEach((a, k) => { cellOf[k] = cellIndex(cellAxis(a, 0), cellAxis(a, 1), cellAxis(a, 2)); start[cellOf[k] + 1] += 1; });
+    for (let i = 1; i < start.length; i += 1) start[i] += start[i - 1];
+    const fill = start.slice(0, -1);
+    const sorted = new Int32Array(atoms.length);
+    atoms.forEach((a, k) => { sorted[fill[cellOf[k]]] = a; fill[cellOf[k]] += 1; });
+    for (const a of atoms) {
+      const ix = cellAxis(a, 0);
+      const iy = cellAxis(a, 1);
+      const iz = cellAxis(a, 2);
+      for (let x = Math.max(ix - 1, 0); x <= Math.min(ix + 1, dims[0] - 1); x += 1) {
+        for (let y = Math.max(iy - 1, 0); y <= Math.min(iy + 1, dims[1] - 1); y += 1) {
+          for (let z = Math.max(iz - 1, 0); z <= Math.min(iz + 1, dims[2] - 1); z += 1) {
+            const cell = cellIndex(x, y, z);
+            for (let m = start[cell]; m < start[cell + 1]; m += 1) {
+              const b = sorted[m];
+              if (b <= a || (chain[a] === chain[b]) !== same || keys.has(a * nPad + b)) continue;
+              total += overlapPair(c, a, b, (radius[a] + radius[b]) * s, grad, weight);
+            }
+          }
+        }
       }
     }
     return total;
@@ -385,6 +427,28 @@ export function energy(kind, i, c, t, p, grad = null, weight = 1) {
     return total;
   }
   throw new Error(kind);
+}
+
+/** The bonded-pair keys a VDW potential skips, as a Set built once per table (it was rebuilt every call). */
+const bondedKeySets = new WeakMap();
+function bondedKeys(t, same) {
+  let sets = bondedKeySets.get(t);
+  if (sets === undefined) { sets = {}; bondedKeySets.set(t, sets); }
+  const name = same ? "intra" : "inter";
+  sets[name] ??= new Set(same ? t.polymer_bonded_pair_key : t.interchain_bonded_pair_key);
+  return sets[name];
+}
+
+/**
+ * Only the GRADIENT of sum_i weights[i] e_i, added into `grad` - the guidance step's need. A spec whose weight is
+ * zero is not evaluated at all, where energies() evaluates every spec because it returns every energy.
+ */
+export function gradients(c, t, p, specs = DEFAULT_SPECS, grad, weights) {
+  specs.forEach(([kind], i) => {
+    if (!weights[i]) return;
+    const at = Object.fromEntries(PARAMS.map((k) => [k, p[k][i]]));
+    energy(kind, i, c, t, at, grad, weights[i]);
+  });
 }
 
 /** Every spec's energy of one particle; `weights` (per spec) scale the gradient added into `grad`. */
