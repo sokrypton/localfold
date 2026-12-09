@@ -753,6 +753,13 @@ export class Af3TemplateEmbedderGpu {
           for (let t = 0; t < tokens; t += 1) {
             aatypeData[t] = dialect.templateGapWhereNoAtoms === true && uncovered(t) ? 21 : template.aatype[t];
           }
+          // (AF3: a chain this template does not cover reads zeros, not the gap - templateUncoveredChainGap off;
+          // tools/native-ref/af3/export-model.mjs and cpp af3_export.h are its twins)
+          if (dialect.templateUncoveredChainGap !== true && input.asymId !== undefined) {
+            const coveredChains = new Set();
+            for (let t = 0; t < tokens; t += 1) if (template.aatype[t] !== 21) coveredChains.add(input.asymId[t]);
+            for (let t = 0; t < tokens; t += 1) if (!coveredChains.has(input.asymId[t])) aatypeData[t] = 0;
+          }
         }
         // 🔴 AN EMPTY SLOT'S WEIGHT IS ZERO UNDER TEMPLATE_VISIBILITY_BY_COVERAGE.
         // `repeat` already scales a slot's contribution into the sum, so the

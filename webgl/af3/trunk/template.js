@@ -163,7 +163,7 @@ ${occupied ? `  // Feature 0, the distogram: the bin is stored plus one, so zero
  *
  * @param {{template?: TemplateSlot | null, tokens: number, slot: number,
  *   firstEmpty: number, emptyTemplateAatype?: number | null,
- *   templateGapWhereNoAtoms?: boolean}} input
+ *   templateGapWhereNoAtoms?: boolean, templateUncoveredChainGap?: boolean, asymId?: ArrayLike<number>}} input
  */
 export function slotCodes(input) {
   const { template, tokens, slot, firstEmpty } = input;
@@ -188,6 +188,13 @@ export function slotCodes(input) {
       if (!covered) code = GAP_RESTYPE;
     }
     out[token] = code;
+  }
+  // (AF3: a chain this template does not cover reads zeros, not the gap - unless the family keeps the gap,
+  // templateUncoveredChainGap; webgpu/af3/trunk/template.js and cpp af3_export.h are its twins)
+  if (input.templateUncoveredChainGap !== true && input.asymId !== undefined) {
+    const coveredChains = new Set();
+    for (let token = 0; token < tokens; token += 1) if (template.aatype[token] !== GAP_RESTYPE) coveredChains.add(input.asymId[token]);
+    for (let token = 0; token < tokens; token += 1) if (!coveredChains.has(input.asymId[token])) out[token] = 0;
   }
   return out;
 }

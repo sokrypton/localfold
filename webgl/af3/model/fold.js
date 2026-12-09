@@ -798,6 +798,7 @@ export function* foldAf3Steps(execution, call) {
     asymId: batch.asymId,
     emptyTemplateAatype: weights.dialect?.emptyTemplateAatype ?? null,
     templateGapWhereNoAtoms: weights.dialect?.templateGapWhereNoAtoms === true,
+    templateUncoveredChainGap: weights.dialect?.templateUncoveredChainGap === true,
   });
   const hostCodes = Array.from({ length: templates }, (_, slot) => slotCodes(slotInput(slot)));
   const codes = hostCodes.map((values, slot) => upload(values, `af3.template.codes.${slot}`));

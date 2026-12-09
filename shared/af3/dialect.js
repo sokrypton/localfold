@@ -66,6 +66,13 @@ export const ALPHAFOLD3 = Object.freeze({
   nativeNonproteinMsa: false,
   emptyTemplateAatype: null,
   templateGapWhereNoAtoms: false,
+  // 🔴 AF3 READS A TEMPLATE CHAIN'S WHOLE SEQUENCE (_entity_poly_seq), so an aligned residue the structure has no
+  // coordinates for keeps its restype with no atoms; and a chain a template does not cover is zeros
+  // (empty_template_features, _pad_to). templateResolvedOnly reads only the resolved residues (the unresolved ones
+  // GAP) and templateUncoveredChainGap writes such a chain as GAP - this port's behaviour for every family until
+  // it is held to that family's own featuriser (checked here against af3-any-model's AF3 batch, 1BRS A+D).
+  templateResolvedOnly: false,
+  templateUncoveredChainGap: false,
   ccdUnknownResidue: false,
   // chai-1's TokenBondRestraint (af3-any-model 1f9b3cf `_declared_bond_feature`): a directed token x token 0/1
   // matrix, [from][to] for every declared bond of every kind and nothing else, read by the trunk and the
@@ -388,6 +395,8 @@ export const OPENBIND0 = Object.freeze({
   // all four empty slots - and a real template's uncovered tokens - read GAP where AlphaFold 3 pads with 0
   // (af3-any-model b84aa69: msa_gappy 2.2 -> 0.3 A with the main-MSA cap)
   templateGapWhereNoAtoms: true,
+  templateResolvedOnly: true,
+  templateUncoveredChainGap: true,
   // 🔴 AN UNKNOWN AMINO ACID IS THE CCD's UNK (N CA C O CB CG), where AlphaFold 3 builds GLY (OpenFold3's featuriser;
   // af3-any-model b84aa69: unk_residues 10.6 -> 1.2 A). reference-conformers-unk.js
   ccdUnknownResidue: true,
@@ -579,6 +588,8 @@ export const OPENDDE = Object.freeze({
   nativeNonproteinMsa: true,
   emptyTemplateAatype: 21,
   templateGapWhereNoAtoms: false,
+  templateResolvedOnly: true,
+  templateUncoveredChainGap: true,
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
@@ -889,6 +900,8 @@ export const PROTENIX2 = Object.freeze({
   nativeNonproteinMsa: true,
   emptyTemplateAatype: 21,
   templateGapWhereNoAtoms: false,
+  templateResolvedOnly: true,
+  templateUncoveredChainGap: true,
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
@@ -1136,6 +1149,8 @@ export const BOLTZ2 = Object.freeze({
   nativeNonproteinMsa: false,
   emptyTemplateAatype: null,
   templateGapWhereNoAtoms: false,
+  templateResolvedOnly: true,
+  templateUncoveredChainGap: true,
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
@@ -1263,6 +1278,8 @@ export const INTELLIFOLD2 = Object.freeze({
   nativeNonproteinMsa: false,
   emptyTemplateAatype: null,
   templateGapWhereNoAtoms: false,
+  templateResolvedOnly: true,
+  templateUncoveredChainGap: true,
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
@@ -1484,6 +1501,8 @@ export const ROSETTAFOLD3 = Object.freeze({
   nativeNonproteinMsa: false,
   emptyTemplateAatype: null,
   templateGapWhereNoAtoms: false,
+  templateResolvedOnly: true,
+  templateUncoveredChainGap: true,
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
@@ -1636,6 +1655,8 @@ export const CHAI1 = Object.freeze({
   nativeNonproteinMsa: false,
   emptyTemplateAatype: null,
   templateGapWhereNoAtoms: false,
+  templateResolvedOnly: true,
+  templateUncoveredChainGap: true,
   ccdUnknownResidue: false,
   declaredBondFeature: true,
   chaiConformers: true,
@@ -1986,5 +2007,6 @@ export function singleCondPaddingWgsl(padding) {
 export function templatePolicyFor(dialect) {
   if (dialect === undefined || dialect === null) return {};
   return { ...(dialect.templateModified ? { modified: dialect.templateModified } : {}),
-           ...(dialect.templateAltlocFirst === true ? { altloc: "first" } : {}) };
+           ...(dialect.templateAltlocFirst === true ? { altloc: "first" } : {}),
+           ...(dialect.templateResolvedOnly !== true ? { wholeSequence: true } : {}) };
 }

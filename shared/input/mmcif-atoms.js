@@ -83,9 +83,49 @@ export function parseCIFAtoms(text) {
         z: parseFloat(pick(row, "Cartn_z", "0")),
         occupancy: parseFloat(pick(row, "occupancy", "1")) || 0,
         element: pick(row, "type_symbol", "").toUpperCase(),
+        entity: pick(row, "label_entity_id", ""),
       });
     }
     i = j;
   }
   return atoms;
+}
+
+/**
+ * `_entity_poly_seq`: each entity's whole sequence, unresolved residues included - {entity: [[num, monId]]}, the first
+ * monomer where a position is heterogeneous. AlphaFold 3's template reader takes this sequence, not only the residues the
+ * structure has atoms for (web/template-source.js residuesFromCif, policy.wholeSequence); cpp templates.h parseCifPolySeq
+ * is its twin.
+ * @returns {Map<string, Array<[number, string]>>}
+ */
+export function parseCIFPolySeq(text) {
+  const lines = text.split("\n");
+  const out = new Map();
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].trim() !== "loop_") continue;
+    let j = i + 1;
+    const columns = [];
+    while (j < lines.length && lines[j].trim().startsWith("_")) {
+      columns.push(lines[j].trim().split(/\s+/)[0]);
+      j += 1;
+    }
+    if (!columns[0]?.startsWith("_entity_poly_seq.")) continue;
+    const ce = columns.indexOf("_entity_poly_seq.entity_id"), cn = columns.indexOf("_entity_poly_seq.num");
+    const cm = columns.indexOf("_entity_poly_seq.mon_id");
+    if (ce < 0 || cn < 0 || cm < 0) continue;
+    const seen = new Set();
+    for (; j < lines.length; j += 1) {
+      const line = lines[j].trim();
+      if (line === "" || line.startsWith("#") || line.startsWith("_") || line.startsWith("loop_")) break;
+      const row = line.match(/'[^']*'|"[^"]*"|\S+/g);
+      if (!row || row.length < columns.length) continue;
+      const num = parseInt(row[cn], 10);
+      if (seen.has(`${row[ce]} ${num}`)) continue;
+      seen.add(`${row[ce]} ${num}`);
+      if (!out.has(row[ce])) out.set(row[ce], []);
+      out.get(row[ce]).push([num, row[cm].toUpperCase()]);
+    }
+    i = j - 1;
+  }
+  return out;
 }

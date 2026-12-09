@@ -509,8 +509,13 @@ if (dialect.chiralCentres === true) {
       for (let a = 0; a < batch.dense; a += 1) if (pass.slot.atomMask[token * batch.dense + a] > 0) return true;
       return false;
     };
+    // (AF3: a chain this template does not cover is zeros, not the gap - templateUncoveredChainGap off, cpp af3_export.h)
+    const coveredChains = real && dialect.templateUncoveredChainGap !== true
+      ? new Set(Array.from(pass.slot.aatype).flatMap((v, token) => (v !== 21 ? [batch.asymId[token]] : [])))
+      : null;
     add(`template.${k}.aatype`, real ? Int32Array.from(pass.slot.aatype, (v, token) =>
-      ((dialect.chaiTemplates === true || dialect.templateGapWhereNoAtoms === true) && !residueCovered(token) ? 21 : v))
+      (coveredChains !== null && !coveredChains.has(batch.asymId[token]) ? 0
+        : (dialect.chaiTemplates === true || dialect.templateGapWhereNoAtoms === true) && !residueCovered(token) ? 21 : v))
       : (pass.aatype ?? new Int32Array(batch.tokens).fill(pass.emptyAatype ?? 0)));
     if (fused) {
       // the feature columns sparse - a row's nonzero (column, value) pairs, K the most any row has, the rest -1 - and
@@ -545,6 +550,15 @@ if (dialect.chiralCentres === true) {
       add(`template.${k}.pseudoBetaMask2d`, g.pseudoBetaMask2d);
       add(`template.${k}.unitVector`, g.unitVector);
       add(`template.${k}.backboneMask2d`, g.backboneMask2d);
+      if (dialect.chaiTemplates === true) {
+        // (chai-1 masks each template's stack output by template_mask_i & template_mask_j - resolved, aligned residues,
+        // the CB or not, and NO chain term: its trunk ANDs template_input_masks with token_pair_mask only. cpp
+        // af3_export.h is the twin.)
+        const coverage = coverageOf(pass.slot, batch.tokens);
+        const mask = new Float32Array(batch.tokens * batch.tokens);
+        for (let i = 0; i < batch.tokens; i += 1) for (let j = 0; j < batch.tokens; j += 1) mask[i * batch.tokens + j] = coverage[i] * coverage[j];
+        add(`template.${k}.coverageMask2d`, mask);
+      }
     }
   });
   add("template.passes", passes.length);

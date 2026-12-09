@@ -28,7 +28,7 @@ import {
   residueCode, templateSlot, templateSlotAtom37,
 } from "../shared/af3/featurise/template-input.js";
 import { ONE_LETTER } from "../webgpu/af3/fold.js";
-import { parseCIFAtoms } from "../shared/input/mmcif-atoms.js";
+import { parseCIFPolySeq, parseCIFAtoms } from "../shared/input/mmcif-atoms.js";
 
 const RCSB = "https://files.rcsb.org/download";
 const AFDB_API = "https://alphafold.ebi.ac.uk/api/prediction";
@@ -352,6 +352,22 @@ export function residuesFromCif(text, chain, policy = {}) {
     if (!residue.atoms.has(atom.name)) residue.atoms.set(atom.name, [atom.x, atom.y, atom.z]);
   }
   order.forEach((residue) => finishResidue(residue, { arginines: policy.arginines !== false }));
+  // (AF3, policy.wholeSequence: the chain's unresolved residues too, from its entity's _entity_poly_seq - each with its
+  // restype and no atoms, numbered by label_seq_id so a job's templateIndices reach it; the resolved residues keep their
+  // order. cpp templates.h residuesFromCif is the twin.)
+  if (policy.wholeSequence === true && order.length > 0 && order.every((residue) => Number.isInteger(residue.labelSeq))) {
+    const entity = atoms.find((atom) => atom.chain === wanted && atom.entity !== "")?.entity;
+    const sequence = entity === undefined ? undefined : parseCIFPolySeq(text).get(entity);
+    if (sequence !== undefined) {
+      const have = new Set(order.map((residue) => residue.labelSeq));
+      for (const [num, monId] of sequence) {
+        if (have.has(num)) continue;
+        order.push({ number: `seqres:${num}`, labelSeq: num, code: residueCode(monId), resName: monId,
+                     atoms: new Map(), confidence: 0, atomCount: 0 });
+      }
+      order.sort((a, b) => a.labelSeq - b.labelSeq);
+    }
+  }
   return {
     chain: wanted,
     residues: order,

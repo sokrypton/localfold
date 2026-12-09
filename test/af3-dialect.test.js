@@ -75,6 +75,8 @@ describe("the dialect table", () => {
       "dropTerminalAtoms",
       "keepLigandLeavingAtoms", "keysUidFromQueriesLayout", "mainMsaCap", "maskPaddedKeys", "modifiedLeavingAtEnds",
       "padSingleCondUnknownDna", "perAtomHeadsByRank", "symmetriseBonds", "templateGapWhereNoAtoms", "templateModified",
+      // (this port's template reading for every family but stock AF3, until each is held to its own featuriser)
+      "templateResolvedOnly", "templateUncoveredChainGap",
       // 🔴 OpenFold3's centre_random_augmentation on every reference conformer (2026-12-05)
       "translateConformers"]);
   });
@@ -153,7 +155,7 @@ describe("the dialect table", () => {
       "splitPairConditioning",
       "structuralTokens",
       "swapTransposedBias",
-      "symmetriseBonds", "templateModified",
+      "symmetriseBonds", "templateModified", "templateResolvedOnly", "templateUncoveredChainGap",
       // 🔴 EACH CENTRED CONFORMER MOVED BY U(-1, 1) PER AXIS, protenix's inference augmentation (af3-any-model 345cb11)
       "translateConformers",
     ]);
