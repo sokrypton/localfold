@@ -74,10 +74,25 @@ repositories:
 Each one also works by itself, from the command line: a job file or a sequence
 in, a structure out.
 
-**On Colab**, the badge above opens a notebook that builds the CUDA ports on
+**On your own machine**, prebuilt - nothing to compile:
+
+```
+pip install localfold
+localfold serve                       # opens http://127.0.0.1:8710
+```
+
+This opens the page with every fold running on this machine's GPU. pip picks
+the build for the machine: CUDA on Linux (x86-64, an NVIDIA GPU from the T4 on,
+driver 580 or newer) or Metal on a Mac (Apple silicon, macOS 13 or newer). Each
+model's weights download the first time it is used, into `~/.cache/localfold`.
+The same install gives the command-line programs - `cf-af3`, `cf-af2`, `cf-ef2`,
+`cf-bioemu2`: a job file or a sequence in, a structure out
+([python/README.md](python/README.md)).
+
+**On Colab**, the badge above opens a notebook that installs the same package on
 Colab's GPU and serves this page from there. Every fold runs on that GPU.
 
-**On your own machine**, from a checkout:
+**From a checkout**, to build the native ports yourself:
 
 ```
 git clone --recurse-submodules https://github.com/sokrypton/localfold
@@ -85,10 +100,6 @@ cd localfold
 bash cuda/build.sh                    # NVIDIA (on a Mac: bash metal/build.sh featurise af3 af2 ef2)
 python3 python/localfold/server.py --native --local --open
 ```
-
-This opens the page at `http://127.0.0.1:8710` with every fold running on this
-machine's GPU. Each model's weights download the first time it is used, into
-`~/.cache/localfold`.
 
 ## Acknowledgments and citation
 
