@@ -497,7 +497,7 @@ export const AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2
                              "intellifold2", "rosettafold3", "mol1"];
 
 /**
- * AlphaFold 3-graph models only a native port folds - no WebGPU bundle: Chai-1 (its ESM2 3B tower alone is 5 GB) and
+ * AlphaFold 3-graph models only a native port folds - no WebGPU bundle: Chai-1 (its ESM2 3B tower alone is 2.5 GB as int8) and
  * OpenDDE-v2 (OpenDDE's network at 512 channels, 1,021 M parameters). Offered when the page's backend is native
  * (`localfold serve`, Colab), which fetches their weights on first use; refused by name on the page's own WebGPU. Not in
  * AF3_FAMILIES, which is the WebGPU registry's - every name there has a bundle.
