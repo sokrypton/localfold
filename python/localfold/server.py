@@ -43,6 +43,7 @@ import hmac
 import http.server
 import json
 import os
+import re
 import secrets
 import socketserver
 import subprocess
@@ -77,12 +78,33 @@ NATIVE_ONLY = {"ef2-fast": (("model-esmfold2-fast-f32", "model-esmc-6b-int8"), (
                "opendde_v2": None}
 
 
+_FETCHABLE = None
+
+
+def fetchable():
+    """The models this install's own fetcher can download, from its usage line (`fetch-weights` with no model). 🔴 AN
+    ALWAYS-OFFERED MODEL MUST BE ONE THIS BACKEND CAN FETCH: the Metal build's fetcher (colabfold-metal's cpp/) did not
+    know opendde_v2, a CUDA-only port, and the page offered it on a Mac all the same - the fold died in the fetch."""
+    global _FETCHABLE
+    if _FETCHABLE is None:
+        path = os.path.join(os.environ.get("LOCALFOLD_FEATURISE_DIR") or os.path.join(REPO, NATIVE, "cpp", "featurise"),
+                            "fetch-weights")
+        try:
+            usage = subprocess.run([path], capture_output=True, text=True, timeout=30)
+            text = usage.stdout + usage.stderr
+        except (OSError, subprocess.SubprocessError):
+            text = ""
+        line = next((l for l in text.splitlines() if l.strip().startswith("models:")), "")
+        _FETCHABLE = set(re.findall(r"[a-z0-9][a-z0-9_.\-]*", line.split(":", 1)[-1]))
+    return _FETCHABLE
+
+
 def native_models():
     root = os.environ.get("LOCALFOLD_WEIGHTS_DIR") or os.path.expanduser("~/.cache/localfold")
     exported = lambda dirs: dirs and all(os.path.exists(os.path.join(root, d, "manifest.json")) for d in dirs)
     fetched = lambda blobs: all(os.path.exists(os.path.join(root, "af3am-" + b, b + ".bin.zst")) for b in blobs)
     return [family for family, on_disk in NATIVE_ONLY.items()
-            if on_disk is None or exported(on_disk[0]) or fetched(on_disk[1])]
+            if (on_disk is None and family in fetchable()) or (on_disk is not None and (exported(on_disk[0]) or fetched(on_disk[1])))]
 
 
 def gpu_info():
