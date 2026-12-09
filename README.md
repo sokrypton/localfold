@@ -82,8 +82,9 @@ localfold serve                       # opens http://127.0.0.1:8710
 ```
 
 This opens the page with every fold running on this machine's GPU. pip picks
-the build for the machine: CUDA on Linux (x86-64, an NVIDIA GPU from the T4 on,
-driver 580 or newer) or Metal on a Mac (Apple silicon, macOS 13 or newer). Each
+the build for the machine: CUDA on Linux - x86-64, or ARM (GH200, GB200, DGX
+Spark) - with an NVIDIA GPU from the T4 on and driver 580 or newer (on Windows,
+inside WSL2), or Metal on a Mac (Apple silicon, macOS 13 or newer). Each
 model's weights download the first time it is used, into `~/.cache/localfold`.
 The same install gives the command-line programs - `cf-af3`, `cf-af2`, `cf-ef2`,
 `cf-bioemu2`: a job file or a sequence in, a structure out

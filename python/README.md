@@ -49,7 +49,8 @@ machine but the first weight download.
 
 On Linux (the CUDA build):
 
-- Linux x86_64 with glibc 2.28 or newer (RHEL/Alma/Rocky 8, Ubuntu 20.04, Debian 11 and later)
+- Linux, x86_64 or aarch64 (NVIDIA's ARM machines: GH200, GB200, DGX Spark), with glibc 2.28 or newer
+  (RHEL/Alma/Rocky 8, Ubuntu 20.04, Debian 11 and later); on Windows, inside WSL2
 - an NVIDIA GPU from the T4 on (Turing, Ampere, Ada, Hopper, Blackwell) and a driver of the CUDA 13 era (580 or
   newer) - the binaries are built with CUDA 13, as Colab builds them
 - `curl` and `gzip` (the weight download and the MMseqs2 search)

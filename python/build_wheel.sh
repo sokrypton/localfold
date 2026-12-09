@@ -43,6 +43,8 @@ echo "site: $(find "$here/localfold/site" -type f | wc -l | tr -d ' ') files, $(
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 "$py" -m pip wheel --no-deps -w "$work" "$here"
 "$py" -m pip install -q "wheel>=0.40"
-"$py" -m wheel tags --remove --python-tag py3 --abi-tag none --platform-tag manylinux_2_28_x86_64 "$work"/localfold-*.whl
-mv "$work"/localfold-*-py3-none-manylinux_2_28_x86_64.whl "$out/"
+# (x86_64, or aarch64 - the same binaries for NVIDIA's ARM machines: GH200, GB200, DGX Spark)
+plat="manylinux_2_28_$(uname -m)"
+"$py" -m wheel tags --remove --python-tag py3 --abi-tag none --platform-tag "$plat" "$work"/localfold-*.whl
+mv "$work"/localfold-*-py3-none-"$plat".whl "$out/"
 ls -la "$out"/localfold-*.whl

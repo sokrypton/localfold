@@ -15,8 +15,14 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    container: quay.io/pypa/manylinux_2_28_x86_64
+    # x86_64, and aarch64 for NVIDIA's ARM machines (GH200, GB200, DGX Spark) on GitHub's ARM runner
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-latest }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: quay.io/pypa/manylinux_2_28_${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,16 +31,21 @@ jobs:
         run: bash python/manylinux_build.sh dist
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel
+          name: wheel-${{ matrix.arch }}
           path: dist/*.whl
 
   test:
     needs: build
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-latest }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: wheel
+          name: wheel-${{ matrix.arch }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -93,7 +104,9 @@ jobs:
         shell: bash
         run: |
           ls -la dist
-          ls dist/localfold-${GITHUB_REF_NAME#v}-py3-none-manylinux_2_28_x86_64.whl dist/localfold-${GITHUB_REF_NAME#v}-py3-none-macosx_13_0_arm64.whl
+          v=${GITHUB_REF_NAME#v}
+          ls dist/localfold-$v-py3-none-manylinux_2_28_x86_64.whl dist/localfold-$v-py3-none-manylinux_2_28_aarch64.whl \
+             dist/localfold-$v-py3-none-macosx_13_0_arm64.whl
       - name: The GitHub release (the Colab notebook installs the Linux wheel from it)
         env:
           GH_TOKEN: ${{ github.token }}
