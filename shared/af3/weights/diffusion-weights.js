@@ -134,6 +134,11 @@ function atomBlock(store, root, index, chai = false) {
     kSingleCondScaleWeights: at("ksingle_cond_scale/weights"),
     kSingleCondScaleBias: opt("ksingle_cond_scale/bias"),
     kSingleCondBias: at("ksingle_cond_bias/weights"),
+    // helico: each adaptive LayerNorm's shift bias - its norm_s carries a bias whose shift half folds into nothing
+    // else (colabfold-cpp's walk `*SingleCondShift`). Null in every other bundle, where the shift has none
+    qSingleCondShift: maybe("qsingle_cond_bias/bias"),
+    kSingleCondShift: maybe("ksingle_cond_bias/bias"),
+    ffwSingleCondShift: maybe("ffw_single_cond_bias/bias"),
     qProjection: at("q_projection/weights"),
     qBias: at("q_projection/bias"),
     kProjection: at("k_projection/weights"),
@@ -823,6 +828,9 @@ export async function diffusionWeights(store, superBlocks = undefined) {
         SingleCondScaleWeights: at("single_cond_scale/weights"),
         SingleCondScaleBias: opt("single_cond_scale/bias"),
         SingleCondBias: at("single_cond_bias/weights"),
+        // helico's shift biases (see `atomBlock`), null elsewhere
+        SingleCondShift: maybeTx("single_cond_bias/bias", s * 4 + inner),
+        ffwSingleCondShift: maybeTx("ffw_single_cond_bias/bias", s * 4 + inner),
         qProjection: at("q_projection/weights"),
         qBias: at("q_projection/bias"),
         kProjection: at("k_projection/weights"),

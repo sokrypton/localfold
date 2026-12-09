@@ -196,6 +196,10 @@ MODEL_FLOAT32 = {
     "mol1": re.compile(r"/single_transition/transition2/weights$"),
     # (and its DN rows - Boltz's DNA unknown, three vectors - which the published bundle has always carried as float32)
     "boltz2": re.compile(r"/contact_(encoder|fourier)/weights$|/contact_encoding_(unspecified|unselected)$|/boltz2_dn_"),
+    # 🔴 helico's contact table (3 x 128, 384 floats): every pair of z_init takes one of its rows, and the map it encodes
+    # is the whole difference between a fold and none (5CAJ: pLDDT 27 without its contacts, 91 with), so int5's few
+    # percent would land on every pair at once. Its shift biases are float32 already (small and 1-D per row).
+    "helico": re.compile(r"^contact_conditioning/weights$"),
 }
 
 # 🔴 SIZED IN FLOAT32 BYTES, FOR AN INT8 RESULT, exactly as the multimer export

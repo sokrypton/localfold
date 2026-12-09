@@ -510,6 +510,11 @@ export async function embedderWeights(store) {
       contactEncoderWeights: await T("contact_encoder/weights"),
       contactEncoderBias: await T("contact_encoder/bias"),
     }),
+    // helico's three-state contact table (3 x C_z: 0 unknown, 1 no contact, 2 contact), added into z_init from the
+    // batch's contactState - at the ROOT scope, outside the evoformer's. Absent from every other bundle; a helico
+    // bundle without it is refused in trunkWeights (it would fold as though no contact map were ever given)
+    ...(store.manifest?.tensors?.["contact_conditioning/weights"] === undefined ? {}
+      : { helicoContact: await store.tensor("contact_conditioning/weights") }),
     msaActivations: await T("msa_activations/weights"),
     extraMsaTargetFeat: await T("extra_msa_target_feat/weights"),
     singleActivations: await T("single_activations/weights"),
@@ -1101,7 +1106,11 @@ export async function trunkWeights(store, pairformerBlocks, msaBlocks, options =
   pairformerBlocks = pairformerBlocks ?? bundle.pairformerBlocks;
   msaBlocks = msaBlocks ?? bundle.msaBlocks;
   const msa = [];
-  for (let index = 0; index < msaBlocks; index += 1) msa.push(await msaBlockWeights(store, index));
+  // 🔴 helico (msaFree) was trained with NO MSA module: its bundle carries the module's untrained initialisation, which
+  // no pass may run - so its blocks are not read, and every backend's MSA stack runs over an empty list (the twin of
+  // colabfold-cuda's `if (msaFree) msaBlocks = 0`)
+  const msaFree = af3Dialect(store).msaFree === true;
+  if (!msaFree) for (let index = 0; index < msaBlocks; index += 1) msa.push(await msaBlockWeights(store, index));
   // Mol-1: its PairMixer stack, and the pairformer at its own width between two bias-free adapters - stated by the
   // dialect and checked against the tensors, as the native walk does
   const dialect = af3Dialect(store);
@@ -1131,9 +1140,20 @@ export async function trunkWeights(store, pairformerBlocks, msaBlocks, options =
   // AF3 from `target_feat`, and the reference and the shader both read it off
   // the weights they were handed rather than from a caller who might not pass
   // one. Deriving it once here keeps a single source.
+  // helico's contact table and its dialect go together, both ways (colabfold-cuda's helicoContacts refuses the same):
+  // its weights folded under another dialect would run the untrained MSA module, and a helico bundle with no table
+  // would fold as though no contact map were ever given
+  const embedder = { ...await embedderWeights(store), dialect };
+  if (embedder.helicoContact !== undefined && !msaFree) {
+    throw new Error("these weights are Helico's (contact_conditioning) and the dialect is another model's: fold them as helico");
+  }
+  if (msaFree && embedder.helicoContact === undefined) {
+    throw new Error("a helico bundle carries contact_conditioning/weights at the root scope, and this one does not"
+      + " (export it with --include diffuser contact_conditioning)");
+  }
   return {
     dialect,
-    embedder: { ...await embedderWeights(store), dialect },
+    embedder,
     template: await templateWeights(store, dialect),
     msaBlocks: msa,
     pairformerBlocks: pairformer,
