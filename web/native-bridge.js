@@ -206,20 +206,19 @@ function installNativeStatus() {
         // is set here, per fold, by whoever is watching
         const live = document.createElement("label");
         live.className = "native-live";
-        live.title = "Live preview: stream a CUDA fold's intermediate results as it runs - each trunk"
+        live.title = `Live preview: stream a ${nativeName} fold's intermediate results as it runs - each trunk`
           + " pass's contact map, the sampler's frames, AlphaFold 2's passes with their scores. Off, the"
           + " page shows the finished fold only. Measured at under 1% of a fold.";
         const box = document.createElement("input");
         box.type = "checkbox";
-        try { box.checked = (localStorage.getItem("localfold.nativeLive")
-          ?? localStorage.getItem("localfold.colabLive")) !== "off"; }
-        catch (cause) { box.checked = true; }
-        liveChoice = box.checked;
-        box.addEventListener("change", () => {
-          liveChoice = box.checked;
-          try { localStorage.setItem("localfold.nativeLive", box.checked ? "on" : "off"); }
-          catch (cause) { /* remembered for this page only */ }
-        });
+        // 🔴 ON AT EVERY LOAD, NOT REMEMBERED: it was kept in localStorage, which is per ORIGIN, so a Colab runtime
+        // and `localfold serve` on 127.0.0.1 each kept their own - one page read Live on, the other off, with nothing
+        // to say why. Unchecking lasts for this visit.
+        box.checked = true;
+        liveChoice = true;
+        try { localStorage.removeItem("localfold.nativeLive"); localStorage.removeItem("localfold.colabLive"); }
+        catch (cause) { /* nothing was kept */ }
+        box.addEventListener("change", () => { liveChoice = box.checked; });
         live.append(box, document.createTextNode(" Live"));
         badge.insertBefore(live, leave);
       }
