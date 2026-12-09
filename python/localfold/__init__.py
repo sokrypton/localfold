@@ -2,7 +2,7 @@
 (see `cf-af3 --help`)."""
 import os
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin")
 
 
