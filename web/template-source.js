@@ -322,7 +322,9 @@ export function residuesFromCif(text, chain, policy = {}) {
   const atoms = parseCIFAtoms(text).filter((atom) =>
     (!atom.hetero || atom.resName === "MSE" || (keepsHetero(atom.resName) && atom.labelSeq !== undefined
                                                && Number.isInteger(atom.labelSeq)))
-    && atom.occupancy > 0 && Number.isFinite(atom.x));
+    && Number.isFinite(atom.x));
+  // (an atom at occupancy 0 is still a template atom, as AlphaFold 3 has it - its template atom mask is 1 for every atom
+  // present - and occupancy only chooses between alternate locations; colabfold-cpp#3, twin of templates.h)
   const wanted = chain ?? atoms[0]?.chain;
   const keyOf = (atom) => `${atom.resSeq}${atom.iCode}`;
   const keep = chosenAltLocs(atoms.filter((atom) => atom.chain === wanted)
