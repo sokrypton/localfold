@@ -38,6 +38,12 @@
  * the projection would reproduce the pre-norm tensor, and a LayerNorm's eps
  * does not commute with a scale".
  *
+ * 🔴 AND THE HIDDEN WIDTH NEED NOT BE THE PAIR'S. helico (Protenix v1) runs its template stack's triangle 128 wide on a
+ * 64-channel pair: the projection is C x 2H, the operands, contraction and centre norm are H, the output projection
+ * H x C and the output gate C x C. `uploadTriangleWeights` reads H off the projection (`hidden`); at H == C, which is
+ * every other model and every other stack, every draw is the one it was. colabfold-cuda's pairtrack.cuh (unfused path at
+ * HW) is the twin. UNBUILT (docs/HELICO-WEB.md): never drawn on a GPU.
+ *
  * 🔴 AND NOTHING HERE HAS A BIAS. One `bias` in the whole pairformer block, on
  * the single track's query projection; these four Linears are bias-free.
  */
@@ -372,7 +378,18 @@ void main() {
 export function uploadTriangleWeights(execution, weights) {
   /** @type {Record<string, Tensor>} */
   const out = {};
-  const fused = execution.noTriangleFusedProjection ? null : fuseTriangleProjections(weights);
+  // the hidden width H (projection C x 2H), which is C everywhere but helico's template stack
+  const inWidth = weights.leftNormInputScale?.length;
+  const hidden = weights.projection?.length / (2 * inWidth);
+  if (!Number.isInteger(hidden) || hidden <= 0 || hidden % 4 !== 0 || weights.gate?.length !== weights.projection.length
+    || weights.centerNormScale?.length !== hidden || weights.outputProjection?.length !== hidden * inWidth) {
+    throw new RangeError(`af3 triangle weights: projection ${weights.projection?.length}, gate ${weights.gate?.length},`
+      + ` centre norm ${weights.centerNormScale?.length} and output ${weights.outputProjection?.length} are no C x 2H,`
+      + ` H and H x C on a ${inWidth}-channel pair (H a multiple of 4)`);
+  }
+  out.hidden = /** @type {any} */ (hidden);
+  // (fuseTriangleProjections recovers C from a square C x 2C, so it declines H != C and the two stay separate)
+  const fused = execution.noTriangleFusedProjection || hidden !== inWidth ? null : fuseTriangleProjections(weights);
   for (const name of TRIANGLE_WEIGHTS) {
     const values = weights[name];
     if (values === undefined) throw new Error(`af3 triangle weights: ${name} is missing`);
@@ -429,6 +446,11 @@ export function triangleMultiplication(execution, call) {
   if (channels % 4 !== 0) {
     throw new RangeError(`af3 triangle: channels must be a multiple of 4, got ${channels}`);
   }
+  // the hidden width (C but for helico's template stack) - every operand, the contraction and the centre norm
+  const hidden = /** @type {any} */ (w).hidden ?? channels;
+  if (w.centerNormScale.elements !== hidden) {
+    throw new RangeError(`af3 triangle: a centre norm of ${w.centerNormScale.elements} for a hidden width of ${hidden}`);
+  }
 
   const normalised = layerNorm(execution, {
     x: pair, weight: w.leftNormInputScale, bias: w.leftNormInputOffset,
@@ -438,52 +460,52 @@ export function triangleMultiplication(execution, call) {
   const fusedProjection = w.projectionGate !== undefined;
   const projection = linear(execution, {
     x: normalised, weight: fusedProjection ? w.projectionGate : w.projection, rows: pairs,
-    inChannels: channels, outChannels: channels * (fusedProjection ? 4 : 2), weightLayout: "in-major",
+    inChannels: channels, outChannels: hidden * (fusedProjection ? 4 : 2), weightLayout: "in-major",
     keepPlanes: fusedProjection,
   });
   // ...the fused projection's row planes, where it kept them: the operand draw reads them with no repack between
   const kept = /** @type {any} */ (projection).planes !== undefined ? /** @type {any} */ (projection) : null;
   const gate = fusedProjection ? projection : linear(execution, {
     x: normalised, weight: w.gate, rows: pairs,
-    inChannels: channels, outChannels: channels * 2, weightLayout: "in-major",
+    inChannels: channels, outChannels: hidden * 2, weightLayout: "in-major",
   });
   // ...straight into the contraction's padded (and, incoming, transposed) layout where the split path wants one
   // (`operandsLaidOutSource`), else as before
-  const layoutPadded = paddedPairLength(execution, length, channels);
+  const layoutPadded = paddedPairLength(execution, length, hidden);
   const layoutTransposed = direction === "incoming" && layoutPadded % 4 === 0
     && !execution.noTriangleCoalesce && !execution.noTriangleTranspose;
   const laidOut = !execution.noTriangleSplit && !execution.noTriangleFusedLayout
     && (layoutTransposed || layoutPadded !== length);
-  const planeElements = laidOut ? channels * layoutPadded * layoutPadded : channels * pairs;
+  const planeElements = laidOut ? hidden * layoutPadded * layoutPadded : hidden * pairs;
   const a = execution.allocate(planeElements, "af3.triangle.a");
   const b = execution.allocate(planeElements, "af3.triangle.b");
   execution.dispatch({
     source: laidOut
-      ? operandsLaidOutSource(length, channels, layoutPadded, layoutTransposed, fusedProjection, kept?.blockRows ?? 0)
-      : operandsSource(length, channels, fusedProjection, kept?.blockRows ?? 0),
+      ? operandsLaidOutSource(length, hidden, layoutPadded, layoutTransposed, fusedProjection, kept?.blockRows ?? 0)
+      : operandsSource(length, hidden, fusedProjection, kept?.blockRows ?? 0),
     outputs: [a, b],
     inputs: kept === null ? { projectionTex: projection, gateTex: gate, maskTex: mask }
       : { ...planeInputs(kept), maskTex: mask },
-    label: `af3.triangle.operands${laidOut ? (layoutTransposed ? ":transposed" : ":padded") : ""}:${length}x${channels}`,
+    label: `af3.triangle.operands${laidOut ? (layoutTransposed ? ":transposed" : ":padded") : ""}:${length}x${hidden}`,
   });
   if (kept !== null) for (const plane of kept.planes) execution.release(plane);
   else execution.release(projection);
   if (!fusedProjection) execution.release(gate);
 
-  const centred = execution.allocate(pairs * channels, "af3.triangle.centred");
+  const centred = execution.allocate(pairs * hidden, "af3.triangle.centred");
   if (execution.noTriangleSplit) {
     execution.dispatch({
-      source: contractSource(length, channels, direction, divideByLength),
+      source: contractSource(length, hidden, direction, divideByLength),
       output: centred,
       inputs: {
         aTex: a, bTex: b, scaleTex: w.centerNormScale, offsetTex: w.centerNormOffset,
       },
       floats: { epsilon },
-      label: `af3.triangle.contract:${direction}:${length}x${channels}`
+      label: `af3.triangle.contract:${direction}:${length}x${hidden}`
         + `${divideByLength ? ":over-length" : ""}`,
     });
   } else {
-    const contracted = execution.allocate(pairs * channels, "af3.triangle.contracted");
+    const contracted = execution.allocate(pairs * hidden, "af3.triangle.contracted");
     // 🔴 THE INCOMING CONTRACTION IS RUN AS AN OUTGOING ONE OVER TRANSPOSED
     // PLANES, so it can read whole texels too - see `planeTransposeSource`. Two
     // transposes are two passes over the tensor against L passes of
@@ -495,13 +517,13 @@ export function triangleMultiplication(execution, call) {
     // `padPairPlanesSource`. Both of them need four to divide the length, so at
     // ESMFold2's 75 tokens this stage ran the scalar loop and was 66% of the
     // whole fold. The padding is zeros, so the k loop's tail adds exactly zero.
-    const padded = paddedPairLength(execution, length, channels);
+    const padded = paddedPairLength(execution, length, hidden);
     const transposeIncoming = direction === "incoming" && padded % 4 === 0
       && !execution.noTriangleCoalesce && !execution.noTriangleTranspose;
-    const paddedPlane = channels * padded * padded;
+    const paddedPlane = hidden * padded * padded;
     if (laidOut) {
       // a and b already ARE the padded (transposed) planes; incoming-transposed is outgoing handed bT and aT
-      contractInto(execution, contracted, transposeIncoming ? b : a, transposeIncoming ? a : b, length, channels,
+      contractInto(execution, contracted, transposeIncoming ? b : a, transposeIncoming ? a : b, length, hidden,
         divideByLength, transposeIncoming ? "incoming-transposed" : direction, padded);
     } else if (transposeIncoming) {
       // The transpose writes at the padded axes in the same pass.
@@ -511,13 +533,13 @@ export function triangleMultiplication(execution, call) {
       const planes = [[a, aT, "a"], [b, bT, "b"]];
       for (const [source, target, name] of planes) {
         execution.dispatch({
-          source: planeTransposeSource(length, channels, padded),
+          source: planeTransposeSource(length, hidden, padded),
           output: target,
           inputs: { xTex: source },
-          label: `af3.triangle.transpose-${name}:${length}x${channels}`,
+          label: `af3.triangle.transpose-${name}:${length}x${hidden}`,
         });
       }
-      contractInto(execution, contracted, bT, aT, length, channels, divideByLength,
+      contractInto(execution, contracted, bT, aT, length, hidden, divideByLength,
         "incoming-transposed", padded);
       execution.release(aT);
       execution.release(bT);
@@ -526,27 +548,27 @@ export function triangleMultiplication(execution, call) {
       const pads = [a, b].map((operand, index) => {
         const target = execution.allocate(paddedPlane, `af3.triangle.padded${index}`);
         execution.dispatch({
-          source: padPairPlanesSource(length, channels, padded),
+          source: padPairPlanesSource(length, hidden, padded),
           output: target,
           inputs: { xTex: operand },
-          label: `af3.triangle.pad-planes:${length}->${padded}x${channels}`,
+          label: `af3.triangle.pad-planes:${length}->${padded}x${hidden}`,
         });
         return target;
       });
-      contractInto(execution, contracted, pads[0], pads[1], length, channels,
+      contractInto(execution, contracted, pads[0], pads[1], length, hidden,
         divideByLength, direction, padded);
       for (const operand of pads) execution.release(operand);
     } else {
-      contractInto(execution, contracted, a, b, length, channels, divideByLength, direction);
+      contractInto(execution, contracted, a, b, length, hidden, divideByLength, direction);
     }
     execution.dispatch({
-      source: centreNormSource(length, channels),
+      source: centreNormSource(length, hidden),
       output: centred,
       inputs: {
         xTex: contracted, scaleTex: w.centerNormScale, offsetTex: w.centerNormOffset,
       },
       floats: { epsilon },
-      label: `af3.triangle.centre-norm:${length}x${channels}`,
+      label: `af3.triangle.centre-norm:${length}x${hidden}`,
     });
     execution.release(contracted);
   }
@@ -564,7 +586,7 @@ export function triangleMultiplication(execution, call) {
   if (residualOf !== undefined && !execution.noLinearEpilogue) {
     const out = linear(execution, {
       x: centred, weight: w.outputProjection, rows: pairs,
-      inChannels: channels, outChannels: channels, weightLayout: "in-major",
+      inChannels: hidden, outChannels: channels, weightLayout: "in-major",
       residual: residualOf, multiplier: outputGate,
     });
     execution.release(centred);
@@ -574,7 +596,7 @@ export function triangleMultiplication(execution, call) {
   }
   const projected = linear(execution, {
     x: centred, weight: w.outputProjection, rows: pairs,
-    inChannels: channels, outChannels: channels, weightLayout: "in-major",
+    inChannels: hidden, outChannels: channels, weightLayout: "in-major",
   });
   execution.release(centred);
   let out;

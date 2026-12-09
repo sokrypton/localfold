@@ -427,7 +427,9 @@ export async function foldAf3(options) {
   // 🔴 THE MSA IS BUILT BEFORE THE WEIGHTS ARE TOUCHED, because its depth is a
   // shape: the MSA stack's pipelines are keyed on the row count, so a fold that
   // discovers its depth later would compile a second set of them.
-  const alignment = options.alignment ?? null;
+  // (Helico, msaFree: no alignment ever - its featuriser refuses one, and the page's single-sequence mode may still
+  // hand over the query's own row)
+  const alignment = options.weights?.trunk?.dialect?.msaFree === true ? null : options.alignment ?? null;
   // 🔴 THE LIGAND DICTIONARY IS FETCHED, NOT BUNDLED. AF3's own featuriser
   // reads a 515 MB CCD pickle; a fold touches only the components its ligands
   // name, and the PDB serves each as one small mmCIF. The 21 polymer components
@@ -511,6 +513,10 @@ export async function foldAf3(options) {
     // ...and its pocket and contact constraints (expandEntities' `constraints`), read by boltz2 and chai-1 alone
     ...(options.constraints === undefined || options.constraints.length === 0
       ? {} : { constraints: options.constraints, modelName: options.weights.trunk.dialect.name ?? "this model" }),
+    // ...and Helico's contact map, {path, text, top} (shared/af3/featurise/helico-contacts.js): batch.contactState, and
+    // refused for a model that reads none
+    ...(options.contacts === undefined || options.contacts === null
+      ? {} : { contacts: options.contacts, modelName: options.weights.trunk.dialect.name ?? "this model" }),
     // 🔴 THE BOND MATRIX IS PART OF THE MODEL, NOT OF THE MOLECULE. AF3 sets
     // contact[i][j] from the CCD's bond table alone; the OpenFold3 lineage was
     // trained with both directions set, and a ring ligand folded through the
@@ -525,6 +531,8 @@ export async function foldAf3(options) {
     // what every caller before nucleic acids meant.
     chainKinds: options.chainKinds,
   });
+  // (what of the contact map was kept: its pairs, present and absent, and any too close to use)
+  if (batch.contactSaid !== undefined) onStatus(batch.contactSaid);
   // 🔴 ONLY THE PASSES THAT WILL ACTUALLY RUN, or the bar spends a share of
   // itself waiting for work that never happens and then jumps. A reused trunk
   // runs none; a continued one runs the difference.

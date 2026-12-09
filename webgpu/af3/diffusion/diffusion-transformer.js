@@ -131,10 +131,18 @@ export const TX_KQ_NORM = [
   "keyLayerNormScale", "keyLayerNormOffset",
 ];
 export const txHasKqNorm = (block) => carriesTensor(block, "queryLayerNormScale");
-export const txBlockOrder = (upGate, kqNorm = false) => [
+/**
+ * 🔴 helico's AdaLN SHIFT BIAS, the same shape of variant: Protenix v1's `norm_s` Linear carries a bias whose shift
+ * half lands in `SingleCondShift`/`ffwSingleCondShift` (colabfold-cpp's walk); every other bundle's is null. LAST in
+ * both orders, so every offset before it - every other model's `const W_*` and `ZG_*` - is unchanged.
+ */
+export const TX_SHIFT = ["SingleCondShift", "ffwSingleCondShift"];
+export const txHasShift = (block) => carriesTensor(block, "SingleCondShift");
+export const txBlockOrder = (upGate, kqNorm = false, shift = false) => [
   ...BLOCK_ORDER,
   ...(upGate ? ["ffwAToB"] : []),
   ...(kqNorm ? TX_KQ_NORM : []),
+  ...(shift ? TX_SHIFT : []),
 ];
 /**
  * 🔴 ASKED OF THE THUNK, NOT OF THE VALUE. A bound block's fields are getters
@@ -183,7 +191,7 @@ function residentBlockBuffer(device, block, pack, variant = "") {
 function residentBlockOnDevice(device, block, precision) {
   return residentPackedOnDevice(device, {
     key: block, label: "difftx.block.resident",
-    order: txBlockOrder(txHasUpGate(block), txHasKqNorm(block)),
+    order: txBlockOrder(txHasUpGate(block), txHasKqNorm(block), txHasShift(block)),
     weights: block, variant: precision,
     destination: precision === "f16" ? "f16" : "f32",
   });
@@ -238,6 +246,8 @@ export const ZERO_GATE_ORDER = ["AdaptiveZeroCondWeights", "AdaptiveZeroCondBias
   "SingleCondBias", "SingleCondScaleBias",
   "ffwSingleCondLayerNormScale", "ffwSingleCondScaleWeights",
   "ffwSingleCondBias", "ffwSingleCondScaleBias"];
+/** ...and, under helico, the two shift biases after them (12-13): `AD_SH` and `FA_SH` in the kernel. */
+export const zeroGateOrder = (shift = false) => (shift ? [...ZERO_GATE_ORDER, ...TX_SHIFT] : ZERO_GATE_ORDER);
 
 export function packZeroGateWeights(blocks, precision = "f32") {
   const first = blocks[0];
@@ -252,7 +262,7 @@ export function packZeroGateWeights(blocks, precision = "f32") {
   //   0-3  the two zero gates      (attention-output's, ffw-out's)
   //   4-7  adaln's conditioned norm    ln scale, scale weights, bias, scale bias
   //   8-11 ffw-adaln's, the same four
-  const NAMES = ZERO_GATE_ORDER;
+  const NAMES = zeroGateOrder(txHasShift(first));
   const span = NAMES.reduce((total, name) => total + first[name].length, 0);
   // 🔴 CHECKED BEFORE ANYTHING IS WRITTEN, NOT AFTER. The shader finds a block
   // by multiplying this span by the block index, so a block that disagrees with
@@ -297,7 +307,7 @@ export function blockWeightOffsets(block) {
   const sources = block[SOURCES];
   const offsets = {};
   let total = 0;
-  for (const name of txBlockOrder(txHasUpGate(block), txHasKqNorm(block))) {
+  for (const name of txBlockOrder(txHasUpGate(block), txHasKqNorm(block), txHasShift(block))) {
     const thunk = sources?.[name];
     const length = Number.isInteger(thunk?.count) ? thunk.count : block[name]?.length;
     if (length === undefined) throw new Error(`diffusion block missing ${name}`);
@@ -310,7 +320,7 @@ export function blockWeightOffsets(block) {
 export function packBlockWeights(block, precision = "f32") {
   return packNamedWeights(block, {
     label: "diffusion block", precision,
-    order: txBlockOrder(txHasUpGate(block), txHasKqNorm(block)),
+    order: txBlockOrder(txHasUpGate(block), txHasKqNorm(block), txHasShift(block)),
   });
 }
 
@@ -353,6 +363,8 @@ export function createDiffusionTransformerShaders(shape, offsets) {
   // boltz2's transition up-gate; see `txBlockOrder`. It changes only the body
   // of the two ffw-wide kernels, so it must reach the pipeline key too.
   const upGate = shape.upGate === true;
+  // helico's AdaLN shift bias; see `TX_SHIFT`. Off, every source below is the text it was
+  const shift = shape.shift === true;
   const subgroups = shape.attendSubgroups === true;
   // The same capability, asked for separately: a device can be good at one
   // kernel's reductions and not another's, and these are measured apart.
@@ -1056,7 +1068,7 @@ ${useVecNorm
   }`)}`
         : `  ${overSteps((s) => overGroups((g) =>
     `var scale_${s}_${g} = ${tileLanes}(${wf(`weights[W_${prefix}SingleCondScaleBias + c_${s}]`)});
-  var shift_${s}_${g} = ${tileLanes}(0.0);`))}
+  var shift_${s}_${g} = ${tileLanes}(${shift ? wf(`weights[W_${prefix}SingleCondShift + c_${s}]`) : "0.0"});`))}
   for (var d = 0u; d < C_COND; d += 1u) {
     let w_scale_base = W_${prefix}SingleCondScaleWeights + d * C;
     let w_bias_base = W_${prefix}SingleCondBias + d * C;
@@ -1098,7 +1110,8 @@ ${useVecNorm
       // arms and never folded one. See tools/gpu/check-difftx-splits.js.
       `var scale${g} = ${tileLanes}(${mode === "fused" && !batchedGates
         ? wf(`weights[W_${prefix}SingleCondScaleBias + c]`) : "0.0"});
-    var shift${g} = ${tileLanes}(0.0);${dualOut ? `\n    var ffw_scale${g} = ${tileLanes}(0.0);\n    var ffw_shift${g} = ${tileLanes}(0.0);` : ""}`)}
+    var shift${g} = ${tileLanes}(${shift && mode === "fused" && !batchedGates
+        ? wf(`weights[W_${prefix}SingleCondShift + c]`) : "0.0"});${dualOut ? `\n    var ffw_scale${g} = ${tileLanes}(0.0);\n    var ffw_shift${g} = ${tileLanes}(0.0);` : ""}`)}
 ${batchedGates
   ? `    // 🔴 BOTH ALREADY COMPUTED, FOR EVERY BLOCK, IN ONE DISPATCH. The
     // projection that stood here - C_COND x C against a conditioning that does
@@ -1133,7 +1146,8 @@ ${batchedGates
         }`)}
       }
     }
-    ${overGroups((g) => `scale${g} += ${tileLanes}(${wf(`weights[W_${prefix}SingleCondScaleBias + c]`)});`)}`
+    ${overGroups((g) => `scale${g} += ${tileLanes}(${wf(`weights[W_${prefix}SingleCondScaleBias + c]`)});`)}${shift ? `
+    ${overGroups((g) => `shift${g} += ${tileLanes}(${wf(`weights[W_${prefix}SingleCondShift + c]`)});`)}` : ""}`
   : `    for (var d = 0u; d < ${mode === "split" ? `${normKSpan}u` : "C_COND"}; d += 1u) {
       let dw = ${mode === "split" ? `group.z * ${normKSpan}u + d` : "d"};
       let ws = ${wf(`weights[W_${prefix}SingleCondScaleWeights + dw * C + c]`)};
@@ -1622,6 +1636,8 @@ ${mode === "split" ? "" : `${batchedGates ? `  // 🔴 ALREADY COMPUTED, FOR EVE
     FA_SW: zgAdalnBase + zgAdalnSpan + condChannels,
     FA_CB: zgAdalnBase + zgAdalnSpan + condChannels + zgProjection,
     FA_SB: zgAdalnBase + zgAdalnSpan + condChannels + 2 * zgProjection,
+    // ...and helico's two shift biases, after both norms (zeroGateOrder): named only where present
+    ...(shift ? { AD_SH: zgAdalnBase + 2 * zgAdalnSpan, FA_SH: zgAdalnBase + 2 * zgAdalnSpan + channels } : {}),
   };
 
 
@@ -1652,7 +1668,7 @@ ${mode === "split" ? "" : `${batchedGates ? `  // 🔴 ALREADY COMPUTED, FOR EVE
   // is what keeps this bit-exact, and bit-exact is the bar.
   // 🔴 INSIDE THE GATE TILING'S SCOPE, because it emits overTile/overGroups
   // code and would otherwise be built under the shared tile of 1.
-  const zgNorm = (ln, sw, cb, sb, out) => `
+  const zgNorm = (ln, sw, cb, sb, out, sh = null) => `
   // 🔴 ITS OWN SCOPE, because the two prefixes generate the same names from the
   // same tile helpers and WGSL has no shadowing across a function body.
   {
@@ -1670,7 +1686,7 @@ ${mode === "split" ? "" : `${batchedGates ? `  // 🔴 ALREADY COMPUTED, FOR EVE
   }
   workgroupBarrier();
   ${overGroups((g) => `var scale${g} = ${tileLanes}(${wf(`weights[wbase + ${sb} + c]`)});`)}
-  ${overGroups((g) => `var shift${g} = ${tileLanes}(0.0);`)}
+  ${overGroups((g) => `var shift${g} = ${tileLanes}(${sh === null ? "0.0" : wf(`weights[wbase + ${sh} + c]`)});`)}
   for (var d = 0u; d < C_COND; d += 1u) {
     let ws = ${wf(`weights[wbase + ${sw} + d * C + c]`)};
     let wb = ${wf(`weights[wbase + ${cb} + d * C + c]`)};
@@ -1692,7 +1708,7 @@ ${mode === "split" ? "" : `${batchedGates ? `  // 🔴 ALREADY COMPUTED, FOR EVE
   return `${common}
 const TILE: u32 = ${gateTile}u;
 ${Object.entries(zgOffsets).map(([name, at]) => `const ${name}: u32 = ${at}u;`).join("\n")}
-const ZG_STRIDE: u32 = ${zgAdalnBase + 2 * zgAdalnSpan}u;
+const ZG_STRIDE: u32 = ${zgAdalnBase + 2 * zgAdalnSpan + (shift ? 2 * channels : 0)}u;
 // 🔴 TWO CONDITIONINGS, AND THEY ARE NOT INTERCHANGEABLE. The zero gates read
 // the RAW conditioning - attention-output's own comment says so and binds
 // condBuffer - while the conditioned norms read the NORMALISED one that
@@ -1757,8 +1773,8 @@ fn main(@builtin(workgroup_id) group: vec3<u32>,
       ffw_gates[at] = ffw${group(t)}${lane(t)};
     }
   }`)}
-${zgNorm("AD_LN", "AD_SW", "AD_CB", "AD_SB", "adaln_scale_shift")}
-${zgNorm("FA_LN", "FA_SW", "FA_CB", "FA_SB", "ffw_adaln_scale_shift")}
+${zgNorm("AD_LN", "AD_SW", "AD_CB", "AD_SB", "adaln_scale_shift", shift ? "AD_SH" : null)}
+${zgNorm("FA_LN", "FA_SW", "FA_CB", "FA_SB", "ffw_adaln_scale_shift", shift ? "FA_SH" : null)}
 }`;
   })();
 
@@ -2528,7 +2544,7 @@ export class Af3DiffusionTransformerGpu {
         const onDevice = await residentPackedOnDevice(this.device, {
           key: weights, label: "difftx.zerogate.resident", variant: weightPrecision,
           order: allBlocks.flatMap((block) =>
-            ZERO_GATE_ORDER.map((name) => ({ name, weights: block }))),
+            zeroGateOrder(txHasShift(block)).map((name) => ({ name, weights: block }))),
           weights: allBlocks[0],
           destination: weightPrecision === "f16" ? "f16" : "f32",
         });
@@ -2878,7 +2894,9 @@ export class Af3DiffusionTransformerGpu {
                     attnOutTile, channelChunk: weights.channelChunk,
                     // boltz2's transition up-gate, read off the weights; see
                     // `txBlockOrder`.
-                    upGate: txHasUpGate(weights.superBlocks?.[0]?.blocks?.[0]) };
+                    upGate: txHasUpGate(weights.superBlocks?.[0]?.blocks?.[0]),
+                    // ...and helico's AdaLN shift bias, likewise; see `TX_SHIFT`.
+                    shift: txHasShift(weights.superBlocks?.[0]?.blocks?.[0]) };
     const sources = createDiffusionTransformerShaders(shape, sampleOffsets);
     // 🔴 THE TOKEN ATTENTION ON THE SHARED FLASH KERNEL (AF2's register flash, webgpu/kernels/attention.js):
     // a key chunk staged once for 64 queries, where `attend` gives every (query, head) its own workgroup and
@@ -2907,7 +2925,9 @@ export class Af3DiffusionTransformerGpu {
       // this stack, because the offsets shift behind it.
       + `:nr${shape.noResidual}:kq${shape.kqNorm}:fa${flashAttend}`
       // ...and OpenDDE's structural attention bias, a binding and an add in the pair-logits kernels
-      + `:xb${extraBias}`;
+      + `:xb${extraBias}`
+      // ...and helico's shift bias: two `const W_*`, `ZG_STRIDE` and a term (appended only where present)
+      + (shape.shift ? ":ss" : "");
     // 🔴 AWAITED TOGETHER, NOT ONE AT A TIME. `createComputePipelineAsync`
     // compiles off the main thread, so a loop that awaits each one in turn
     // serialises eleven compilations that could overlap - and this stack's
@@ -3206,7 +3226,7 @@ export class Af3DiffusionTransformerGpu {
         ? await residentPackedOnDevice(this.device, {
             key: weights, label: "difftx.zerogate.resident", variant: weightPrecision,
             order: allBlocks.flatMap((block) =>
-              ZERO_GATE_ORDER.map((name) => ({ name, weights: block }))),
+              zeroGateOrder(txHasShift(block)).map((name) => ({ name, weights: block }))),
             weights: allBlocks[0],
             destination: weightPrecision === "f16" ? "f16" : "f32",
           })

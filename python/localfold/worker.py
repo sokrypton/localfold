@@ -102,7 +102,10 @@ def clear_stale_work():
         except PermissionError:
             pass
 AF3_FAMILIES = ("af3", "openbind0", "opendde", "opendde_v2", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1",
-                "mol1")
+                "mol1", "helico")
+# the families read with a residue contact map in place of an alignment (Helico): no alignment, no template - their
+# featuriser refuses both by name - and the page's contact-map file as `--contacts=` (web/app.js helicoContactsGroup)
+CONTACT_MAP_FAMILIES = ("helico",)
 # the featurisers: each native repository carries its own copy (cpp/featurise, the same bytes in both)
 FEATURISE = os.environ.get("LOCALFOLD_FEATURISE_DIR") or os.path.join(REPO, NATIVE, "cpp", "featurise")
 OUT = sys.stdout
@@ -674,6 +677,8 @@ class Worker:
         # the alignment, as the page's MSA row asked for it
         # (ESMFold2's experimental tier reads no alignment; the released Fast reads its profile, Full encodes it)
         mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast", "ef2.1", "ef2.1-fast") else "none"
+        if family in CONTACT_MAP_FAMILIES:
+            mode = "none"         # (Helico reads none: the page hides the row, and a job from elsewhere is not searched)
         flags, a3m = [], None
         if mode == "search":
             flags.append("--search")
@@ -700,6 +705,19 @@ class Worker:
                 raise Refused(f"the MSA mode is {mode!r} but no alignment came with the job")
         elif mode != "none":
             raise Refused(f"the {NATIVE_NAME} backend does not know the MSA mode {mode!r}")
+        # Helico's contact map: the page's file as `helicoContacts` {name, text, top} -> --contacts / --contacts-top
+        # (the featuriser reads it - helico_contacts.h - and refuses it for any other family by name)
+        contact_map = job.get("helicoContacts") or {}
+        if (contact_map.get("text") or "").strip():
+            if family not in CONTACT_MAP_FAMILIES:
+                raise Refused(f"a contact map is Helico's; {family} reads none")
+            name = os.path.basename(contact_map.get("name") or "contacts")
+            path = os.path.join(WORK, name if name.endswith((".json", ".txt", ".contacts")) else name + ".txt")
+            with open(path, "w") as handle:
+                handle.write(contact_map["text"])
+            flags.append(f"--contacts={path}")
+            if str(contact_map.get("top") or "").strip():
+                flags.append(f"--contacts-top={int(contact_map['top'])}")
 
         dev("reading the job", (time.time() - started) * 1000, begin=started)
         # the templates, resolved by the page's own code - where a row asks for one (templateKind: a row's

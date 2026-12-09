@@ -95,6 +95,10 @@ export function adaptiveLayerNorm(execution, call) {
     });
     shift = linear(execution, {
       x: condNormalised, weight: w[`${prefix}SingleCondBias`],
+      // helico: the shift's own bias - its norm_s bias's shift half, which folds into nothing else (the bundle's
+      // `*single_cond_bias/bias`). Absent everywhere else, and then the program is the bias-free one it always was.
+      // colabfold-cuda's atom.cuh adaCond is the twin. UNBUILT (docs/HELICO-WEB.md)
+      bias: w[`${prefix}SingleCondShift`] ?? undefined,
       rows, inChannels: condChannels, outChannels: channels, weightLayout: "in-major",
     });
     execution.release(condNormalised);

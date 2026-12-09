@@ -155,7 +155,9 @@ const W_BOND: u32 = ${offsets.bondEmbedding}u;
 ${offsets.tokenBondsTypeEmbed === undefined ? "" : `const W_BOND_TYPE: u32 = ${offsets.tokenBondsTypeEmbed}u;
 const W_CONTACT_UNSPECIFIED: u32 = ${offsets.contactEncodingUnspecified}u;`}
 ${shape.contactTable === true ? `const CONTACT_INDEX: u32 = ${2 * tokens * tokens}u;
-const CONTACT_TABLE: u32 = ${3 * tokens * tokens}u;` : ""}
+const CONTACT_TABLE: u32 = ${3 * tokens * tokens}u;` : ""}${shape.helicoContacts === true ? `
+const HELICO_STATE: u32 = ${tokens * tokens}u;
+const HELICO_TABLE: u32 = ${2 * tokens * tokens}u;` : ""}
 ${offsets.boltz2DnMsa === undefined ? "" : `const W_DN_MSA: u32 = ${offsets.boltz2DnMsa}u;`}
 
 fn clamp_bin(value: i32, high: i32) -> i32 { return min(max(value, 0), high); }
@@ -387,7 +389,8 @@ ${overPairThread((b) => `  {
     pair[base + c] = left[i * C_Z + c] + right[j * C_Z + c] + recycled_${b}${shape.recycleDropout === true ? " * drop_factor(row, c)" : ""} + relative_total
       + bond_val * weights[W_BOND + c]
 ${offsets.tokenBondsTypeEmbed === undefined ? "" : `      + weights[bond_type_row + c]
-      + ${shape.contactTable === true ? "bonds[CONTACT_TABLE + u32(bonds[CONTACT_INDEX + row]) * C_Z + c]" : "weights[W_CONTACT_UNSPECIFIED + c]"}`};
+      + ${shape.contactTable === true ? "bonds[CONTACT_TABLE + u32(bonds[CONTACT_INDEX + row]) * C_Z + c]" : "weights[W_CONTACT_UNSPECIFIED + c]"}`}${shape.helicoContacts === true ? `
+      + bonds[HELICO_TABLE + u32(bonds[HELICO_STATE + row]) * C_Z + c]` : ""};
   }`)}` : `  for (var c = local; c < C_Z; c += 64u) {
     var recycled = 0.0;
     for (var k = 0u; k < C_Z; k += 1u) {
@@ -419,7 +422,8 @@ ${offsets.tokenBondsTypeEmbed === undefined ? "" : `      + weights[bond_type_ro
       + bonds[row] * weights[W_BOND + c]
 ${offsets.tokenBondsTypeEmbed === undefined ? "" : `      + weights[W_BOND_TYPE
           + u32(clamp(i32(bonds[PAIRS + row]), 0, 6)) * C_Z + c]
-      + ${shape.contactTable === true ? "bonds[CONTACT_TABLE + u32(bonds[CONTACT_INDEX + row]) * C_Z + c]" : "weights[W_CONTACT_UNSPECIFIED + c]"}`};
+      + ${shape.contactTable === true ? "bonds[CONTACT_TABLE + u32(bonds[CONTACT_INDEX + row]) * C_Z + c]" : "weights[W_CONTACT_UNSPECIFIED + c]"}`}${shape.helicoContacts === true ? `
+      + bonds[HELICO_TABLE + u32(bonds[HELICO_STATE + row]) * C_Z + c]` : ""};
   }`}
 }`;
 
@@ -630,7 +634,18 @@ export class Af3EmbedderGpu {
                     // (protenix's MC dropout on the recycled term, this pass: {key, threshold, scale} - fold.js)
                     recycleDropout: input.recycleDropout !== undefined,
                     // (boltz2's pocket and contact constraints: the per-pair term read from a table - see below)
-                    contactTable: hasBondTypes(weights) && input.contactConditioning !== undefined };
+                    contactTable: hasBondTypes(weights) && input.contactConditioning !== undefined,
+                    // (helico's contact map: pair[i][j] += helicoContact[state[i][j]] - see the bonds buffer below)
+                    helicoContacts: input.contactState !== undefined };
+    // 🔴 helico's contact table goes with its map, both ways (colabfold-cuda trunk.cuh helicoContacts refuses the same):
+    // a map without a 3 x C_z table would fold as though no map were given, and boltz2's bond-type planes would collide
+    // with its two (the bonds buffer below holds one model's extra planes, never both)
+    if (shape.helicoContacts) {
+      if (weights.helicoContact == null || weights.helicoContact.length !== 3 * pairChannels) {
+        throw new Error(`the input carries a contact map and these weights have no 3 x ${pairChannels} contact table (Helico's)`);
+      }
+      if (hasBondTypes(weights)) throw new Error("a contact map and boltz2's bond-type embedding in one fold: no model has both");
+    }
     const sources = createEmbedderShaders(shape, packed.offsets, epsilon, variance,
                                           options.relative ?? "gather");
     const key = `af3-embed:${tokens}:${sequences}:${featureWidth}:${pairChannels}`
@@ -646,7 +661,9 @@ export class Af3EmbedderGpu {
       // ...and protenix's MC dropout, which binds an eighth buffer and multiplies the recycled term
       + `:md${shape.recycleDropout}`
       // ...and boltz2's constraint table, which replaces the unspecified constant's read in the source
-      + `:ct${shape.contactTable}`;
+      + `:ct${shape.contactTable}`
+      // ...and helico's contact table, a term in the source (appended only where present: every other key unchanged)
+      + (shape.helicoContacts ? ":hc" : "");
     // Compiled together, not one after another: the browser builds them in
     // parallel, and a serial loop put every one of them on a cold fold's path.
     const compiled = Object.fromEntries(await Promise.all(Object.entries(sources).map(
@@ -717,6 +734,19 @@ export class Af3EmbedderGpu {
       // table's rows are WHOLE terms: they replace the unspecified constant, which is row 0 of an unconstrained one.
       const bondMatrix = keep(this.allocator.upload("af3-embed.bonds", (() => {
         const contact = input.bondMatrix ?? new Float32Array(pairs);
+        // 🔴 helico: the bond plane, then each pair's contact STATE (0 unknown, 1 no contact, 2 contact), then the
+        // 3 x C_z table - the twin of colabfold-cuda's addConstraintTable over batch.contactState. Every pass, as
+        // z_init is rebuilt every pass; with no map nothing is added (Helico's fold(contacts=None))
+        if (shape.helicoContacts) {
+          if (input.contactState.length !== pairs) {
+            throw new Error(`contactState has ${input.contactState.length} entries; expected ${pairs}`);
+          }
+          const packed = new Float32Array(2 * pairs + weights.helicoContact.length);
+          packed.set(contact, 0);
+          packed.set(input.contactState, pairs);
+          packed.set(weights.helicoContact, 2 * pairs);
+          return packed;
+        }
         if (!bondTypes) return contact;
         const table = shape.contactTable ? boltz2ContactTable(input.contactConditioning, input.contactThreshold, {
           fourierWeights: weights.contactFourierWeights, fourierBias: weights.contactFourierBias,

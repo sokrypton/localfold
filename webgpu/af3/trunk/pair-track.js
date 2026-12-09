@@ -22,7 +22,7 @@
 import { LINEAR_GRID_WIDTH, PROJECT_TILE as PROJECT_TILE_DEFAULT, createTriangleShaders }
   from "../../kernels/triangle/shaders.js";
 import { packWeights as packTriangleWeights } from "../../kernels/triangle/weights.js";
-import { af3TriangleWeights } from "./triangle.js";
+import { af3TriangleWeights, triangleHidden } from "./triangle.js";
 import { stagedMatrixStorage } from "../../kernels/matrix-linear.js";
 import {
   createTriangleProjectMatrixShader, createTriangleProjectOutMatrixShaders,
@@ -290,8 +290,15 @@ export async function compilePairTrack(cache, options) {
   const accumulatePrecision = options.accumulatePrecision ?? "f32";
   const outColumns = accumulatePrecision === "f32"
     ? options.triangleProjectOutColumns ?? undefined : undefined;
+  // 🔴 THE TRIANGLE'S HIDDEN WIDTH, OFF THE WEIGHTS - c_z everywhere but helico's template stack (128 on a 64-channel
+  // pair; see `triangleHidden`). The shared kernels in webgpu/kernels/triangle/ were written for AF2 and take CZ and
+  // CH apart already; what assumed them equal was this track. A wide triangle runs the plain vector path only - the
+  // matrix projection, the channel-chunked and the sequential forms all size their buffers and dispatches at c_z -
+  // and its a, b and contraction get scratch at `pairs * H` (pairScratchBytes). At H == c_z nothing below changes.
+  const hidden = triangleHidden(sample.triangleMultiplicationOutgoing, channels);
+  const wideTriangle = hidden !== channels;
   const shape = {
-    length: n, cZ: channels, cHidden: channels, weightPrecision, accumulatePrecision,
+    length: n, cZ: channels, cHidden: hidden, weightPrecision, accumulatePrecision,
     // 🔴 THE DEVICE'S OWN LIMIT, because the staged LayerNorm's row tile is
     // `rows * channels` floats and at 512 channels the shipped eight-row tile
     // is 16,960 bytes against WebGPU's guaranteed 16,384. See `tileThatFits`.
@@ -341,7 +348,7 @@ export async function compilePairTrack(cache, options) {
   // webgpu/kernels/triangle/project-matrix.js.
   const abPacked = scratchStorage[1] === "f16" || scratchStorage[2] === "f16";
   const projectMatrix = options.triangleProjectMatrix !== undefined
-    && options.triangleProjectMatrix !== false && !abPacked
+    && options.triangleProjectMatrix !== false && !abPacked && !wideTriangle
     ? options.triangleProjectMatrix : false;
   // 🔴 AND THE TRIANGLE A QUARTER OF ITS CHANNELS AT A TIME, which is one more
   // pair-sized tensor. a[h] and b[h] are read only by channel h's contraction,
@@ -351,7 +358,7 @@ export async function compilePairTrack(cache, options) {
   // somewhere - runs over quarters of its rows packed into those two. Three
   // pair-sized tensors and a small one, where there were four. Same gate as the
   // grid's chunking; vector projection and contraction over f32 scratch only.
-  const compact = options.channelChunked !== false && projectMatrix === false
+  const compact = options.channelChunked !== false && projectMatrix === false && !wideTriangle
     && scratchStorage.every((storage) => storage === "f32") && n >= 9
     && (gridChunked || !gridAttention)
     && (options.forceCompact === true || gridChunkWorthIt(n, channels, sample.pairAttention1));
@@ -370,8 +377,8 @@ export async function compilePairTrack(cache, options) {
   // which need a transpose rather than an interleave. See project-matrix.js.
   const zgLayout = projectMatrix === false ? "blocked" : "transposed";
   const triangleOffsets = packTriangleWeights(
-    af3TriangleWeights(sample.triangleMultiplicationOutgoing, channels),
-    weightPrecision, { abLayout, zgLayout, cHidden: channels, cZ: channels }).offsets;
+    af3TriangleWeights(sample.triangleMultiplicationOutgoing, channels, hidden),
+    weightPrecision, { abLayout, zgLayout, cHidden: hidden, cZ: channels }).offsets;
   const gridOffsets = gridAttention
     ? packGridAttentionWeights(sample.pairAttention1).offsets : null;
   const transitionOffsets = packTransitionWeights(sample.pairTransition).offsets;
@@ -780,12 +787,18 @@ export async function compilePairTrack(cache, options) {
     pipelines.channelChunks = channelChunkUniforms(cache.device, channels, groupChannels);
     pipelines.abBytes = abBytes;
   }
+  /** The triangle's hidden width, which `encodePairTrack` dispatches a and b and the contraction over. */
+  pipelines.hidden = hidden;
   /** Bytes of scratch[index] given a full pair-sized tensor's bytes. */
-  pipelines.pairScratchBytes = (index, fullBytes) => (compact && index === 3
-    ? pipelines.abOffset + pipelines.abBytes
-    // ...and with the grid chunked, the track's width rather than the
-    // attention's, which the caller's `fullBytes` is sized by. See gridParts.
-    : gridChunked ? Math.min(fullBytes, n * n * channels * 4) : fullBytes);
+  pipelines.pairScratchBytes = (index, fullBytes) => {
+    const bytes = compact && index === 3
+      ? pipelines.abOffset + pipelines.abBytes
+      // ...and with the grid chunked, the track's width rather than the
+      // attention's, which the caller's `fullBytes` is sized by. See gridParts.
+      : gridChunked ? Math.min(fullBytes, n * n * channels * 4) : fullBytes;
+    // ...and a wide triangle's a (1), b (2) and contraction (3, then the normalised hidden in 1) are `pairs * H`
+    return wideTriangle && index >= 1 && index <= 3 ? Math.max(bytes, n * n * hidden * 4) : bytes;
+  };
   return pipelines;
 }
 
@@ -805,10 +818,11 @@ export function packPairTrackWeights(block, channels = PAIR_CHANNELS, weightPrec
   // offsets `compilePairTrack` resolves come from the SAME call with the SAME
   // flag - see triangleOffsets there - because a pack and an offset table that
   // disagree is a finite, plausible tensor.
+  // (helico's template triangle is wider than its pair: see `triangleHidden`)
   const triangle = (weights) => packTriangleWeights(
     af3TriangleWeights(weights, channels), weightPrecision,
     { abLayout, zgLayout: abLayout === "interleaved" ? "transposed" : "blocked",
-      cHidden: channels, cZ: channels }).data;
+      cHidden: triangleHidden(weights, channels), cZ: channels }).data;
   return {
     ...(triangles ? {
       outgoing: triangle(block.triangleMultiplicationOutgoing),
@@ -949,6 +963,9 @@ export function encodePairTrack(context) {
       + "leaves rows unprocessed with no validation error");
   }
   const pairs = n * n;
+  // The triangle's hidden width (compilePairTrack's `hidden`): c_z but for helico's template stack, whose wide
+  // triangle runs only the plain path below - which is the only one that reads this
+  const hidden = pipelines.hidden ?? channels;
   // 🔴 A LARGE BLOCK GOES TO THE QUEUE IN PIECES, each of these a place it can be cut, and QueuePacer says where. A block
   // too small to come near what webgpu/runtime/queue-pacing.js allows keeps its one submission, which is what lets a small
   // fold pipeline.
@@ -1107,7 +1124,7 @@ export function encodePairTrack(context) {
           pipelines.projectMatrix.x, pipelines.projectMatrix.y);
     } else {
       run("tri.project", p("projectAB"), [scratch[0], pairMask, w, scratch[1], scratch[2]],
-          ceil(channels, pipelines.projectTile.columns), perProjectTile[0], perProjectTile[1]);
+          ceil(hidden, pipelines.projectTile.columns), perProjectTile[0], perProjectTile[1]);
     }
     flush();
     if (pipelines.contractMatrix !== undefined) {
@@ -1123,7 +1140,7 @@ export function encodePairTrack(context) {
           c.x, c.y, c.z);
     } else {
       run("tri.contract", p("contract"), [scratch[1], scratch[2], scratch[3]],
-          ceil(n, pipelines.contractTile.columns), ceil(n, pipelines.contractTile.rows), channels);
+          ceil(n, pipelines.contractTile.columns), ceil(n, pipelines.contractTile.rows), hidden);
     }
     flush();
     // ...into scratch[1], which `tri.contract` was the last pass to read; see

@@ -1051,6 +1051,8 @@ async function foldHolding(device, batch, weights, options, held) {
       // ...and boltz2's pocket and contact constraints (shared/af3/featurise/constraints.js), when the job has any
       ...(batch.contactConditioning === undefined ? {}
         : { contactConditioning: batch.contactConditioning, contactThreshold: batch.contactThreshold }),
+      // ...and helico's contact map (shared/af3/featurise/helico-contacts.js), when one was given - named, as above
+      ...(batch.contactState === undefined ? {} : { contactState: batch.contactState }),
       // ...and the chain ids, which the template embedder masks its geometry
       // by. See the note at its call site in trunk.js.
       asymId: batch.asymId,

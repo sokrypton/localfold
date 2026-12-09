@@ -136,6 +136,10 @@ export async function residentTriangleOnDevice(device, options) {
   if (destination === "f16" && typeof globalThis.Float16Array !== "function") return undefined;
   const sources = triangle?.[SOURCES];
   if (sources === undefined) return undefined;
+  // 🔴 A TRIANGLE WIDER THAN ITS PAIR GOES TO THE HOST PACKER. Every plan in `triangleLayout` is square at c_z, and
+  // helico's template triangle is 128 wide on 64 channels (webgpu/af3/trunk/triangle.js triangleHidden): decoded at
+  // c_z it would be a plausible quarter of the weights. Declining is this function's ordinary "cannot"
+  if (sources.projection?.count !== 2 * channels * channels) return undefined;
 
   const layout = triangleLayout(channels, abLayout);
   const entries = [];

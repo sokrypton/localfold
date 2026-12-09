@@ -178,6 +178,14 @@ BUNDLES = {
         "module": "shared/bundles/manifests/mol1.js",
         "model": "mol1",
     },
+    # Helico (Open-Athena, Apache 2.0): Protenix v1 read with a contact map. int5 group 32, 265 MiB in eight shards,
+    # its contact table kept float32 (tools/export_af3_model.py MODEL_FLOAT32). NOT YET PUBLISHED: its registry
+    # entry has no remote until the upload, so the site build leaves its option out.
+    "helico": {
+        "export": "model-helico-int5",
+        "module": "shared/bundles/manifests/helico.js",
+        "model": "helico",
+    },
     # IntelliFold-2, whole, at int5 group 32. 612 MiB in twelve shards.
     #
     # 🔴 THE SMALLEST DIALECT IN THE FAMILY AND THE WIDEST BUNDLE. Its module

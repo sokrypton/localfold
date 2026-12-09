@@ -63,8 +63,8 @@ import { smilesComponent } from "../shared/chem/component.js";
 import { GpuBufferAllocator } from "../webgpu/runtime/allocator.js";
 import { foldBackend, getDevice, loadModel, releaseModel } from "./model.js";
 import { releaseAllWeights } from "../webgpu/runtime/resident.js";
-import { AF3_FAMILIES, ALL_ATOM_FAMILIES, BIOEMU2_FAMILIES, MODEL_BUNDLES, MODELS_WITHOUT_CONFIDENCE, NATIVE_AF3_FAMILIES,
-  SINGLE_SEQUENCE_FAMILIES, WEBGL2_FAMILIES, graphFamily }
+import { AF3_FAMILIES, ALL_ATOM_FAMILIES, BIOEMU2_FAMILIES, CONTACT_MAP_FAMILIES, MODEL_BUNDLES, MODELS_WITHOUT_CONFIDENCE,
+  NATIVE_AF3_FAMILIES, SINGLE_SEQUENCE_FAMILIES, WEBGL2_FAMILIES, graphFamily }
   from "../shared/bundles/manifests/index.js";
 import { devBeginRun, devEndRun, devNote, devPhase, devStatus, devUseDevice } from "./dev-log.js";
 import { installDevPanel } from "./dev-panel.js";
@@ -633,6 +633,26 @@ const NATIVE_ONLY_FAMILIES = ["ef2-fast", "ef2", "ef2.1-fast", "ef2.1"];
  */
 const readsNoAlignment = (family) => SINGLE_SEQUENCE_FAMILIES.includes(family);
 const isEsmfold2 = (family) => readsNoAlignment(family) || NATIVE_ONLY_FAMILIES.includes(family);
+/**
+ * 🔴 A THIRD QUESTION, AND NOT EITHER OF THOSE: Helico reads a residue CONTACT MAP where the others read an alignment
+ * (CONTACT_MAP_FAMILIES). It takes no alignment - its featuriser refuses one (dialect msaFree) - and no template - its
+ * embedder only ever built empty slots - so its MSA row is hidden and the mode forced to single as the experimental
+ * ESMFold2 tier's is, without being ESMFold2: readsNoAlignment means that tier's checkpoint, and `isEsmfold2` follows it.
+ */
+const takesContactMap = (family) => CONTACT_MAP_FAMILIES.includes(family);
+/**
+ * Helico's contact map as the fold reads it: `{path, text, top}` for the featuriser (af3BatchFromA3m `contacts`;
+ * shared/af3/featurise/helico-contacts.js), or null with no file chosen - a fold from the sequence alone. `top` is the
+ * box's string ("" for the featuriser's default: L for a contacts.json, every line of a text file). Read at fold time,
+ * because the file box keeps a File and a File's bytes are read asynchronously.
+ */
+async function helicoContactsInput(family) {
+  if (!takesContactMap(family)) return null;
+  const file = document.getElementById("helico-contacts-file")?.files?.[0];
+  if (file === undefined) return null;
+  const top = (document.getElementById("helico-contacts-top")?.value ?? "").trim();
+  return { path: file.name, text: await file.text(), top };
+}
 const supportsAllAtom = (family) => ALL_ATOM_FAMILIES.includes(family) || NATIVE_ONLY_FAMILIES.includes(family)
   || NATIVE_AF3_FAMILIES.includes(family);
 /**
@@ -663,6 +683,7 @@ const MODEL_STEMS = {
   boltz2: "boltz2",
   protenix2: "protenix2",
   mol1: "mol1",
+  helico: "helico",
   intellifold2: "intellifold2",
   rosettafold3: "rosettafold3",
   monomer: "af2",
@@ -722,6 +743,7 @@ const MODEL_LABELS = {
   boltz2: "Boltz-2",
   protenix2: "Protenix-v2",
   mol1: "Mol-1",
+  helico: "Helico",
   intellifold2: "IntelliFold-2",
   rosettafold3: "RoseTTAFold3",
   monomer: "AlphaFold 2",
@@ -825,6 +847,14 @@ const modelFamily = (ligandCount = 0, modificationCount = 0, nucleicCount = 0,
     throw new Error("Templates need an AF3-lineage model or AlphaFold 2;"
       + ` the model is set to ${choice}`);
   }
+  // 🔴 AND HELICO TAKES NONE EITHER, FOR THE OTHER REASON: its template stack is in the bundle and always runs, over
+  // Protenix's four EMPTY slots - the only input it was trained with - so a real template would be read by weights
+  // that never saw one. Its featuriser refuses it too (colabfold-cpp's af3_export.h says the same); refused here first,
+  // before anything is fetched.
+  if (templateCount > 0 && takesContactMap(choice)) {
+    throw new Error("Helico takes no template (its weights only ever saw empty slots): remove the template and give it"
+      + " a contact map instead");
+  }
   // 🔴 AND THREE OF ALPHAFOLD 2's FIVE MODELS HAVE NO TEMPLATE EMBEDDER AT ALL.
   // model_3, model_4 and model_5 are the template-free ones - `template.enabled`
   // is false in their config and the 67 tensors are simply not in the
@@ -872,7 +902,7 @@ const msaMode = () => {
   // family - "unknown model ef2-fast-600m: expected monomer, multimer, af3,
   // openbind0". The control was ignored everywhere except the one place it
   // could still throw.
-  if (readsNoAlignment(chosenFamily())) return "single";
+  if (readsNoAlignment(chosenFamily()) || takesContactMap(chosenFamily())) return "single";
   const chosen = element("msa-mode").value;
   // 🔴 `job` IS AN ACTION AND NOT A MODE, SO IT NEVER REACHES A FOLD. Selecting
   // it opens a file picker; it answers here with the mode it replaced, because
@@ -2653,7 +2683,7 @@ function syncModelControls() {
   // for a model whose evolutionary information is a language model - and offers
   // the search and an upload as the reader's choice. The reader's own setting
   // for the other models is kept and given back when one is chosen again.
-  const noAlignment = readsNoAlignment(family);
+  const noAlignment = readsNoAlignment(family) || takesContactMap(family);
   const esmfold2 = isEsmfold2(family);
   const msaSelect = document.getElementById("msa-mode");
   const msaNode = document.getElementById("msaModeGroup");
@@ -2674,7 +2704,10 @@ function syncModelControls() {
   const maxNode = document.getElementById("maxMsaGroup");
   // (every model that reads an alignment shows it - BioEmu2 and ESMFold2 with their own cap as "Default", syncMaxMsa;
   // only the experimental ESMFold2 tier, which reads none, has nothing to set)
-  if (maxNode !== null) maxNode.hidden = readsNoAlignment(family);
+  if (maxNode !== null) maxNode.hidden = readsNoAlignment(family) || takesContactMap(family);
+  // ...and Helico's contact map, in the alignment's place (helicoContactsGroup)
+  const contactsNode = document.getElementById("helicoContactsGroup");
+  if (contactsNode !== null) contactsNode.hidden = !takesContactMap(family);
   // ...and the variant row, for every ESMFold2
   const plmNode = document.getElementById("plmGroup");
   if (plmNode !== null) plmNode.hidden = !isEsmfold2(family);
@@ -3007,6 +3040,8 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
   // going from three to five runs two passes. Fewer is not a continuation -
   // nothing can undo a pass - so the cache is offered only when it is at or
   // behind what was asked for.
+  // Helico's contact map (read before the key: it is part of what the trunk folds)
+  const helicoContacts = await helicoContactsInput(family);
   const trunkKey = JSON.stringify({
     // 🔴 THE MODEL IS IN THE KEY, AND LEAVING IT OUT BROKE FOLDS SILENTLY. Two
     // bundles build this graph now, and the cached trunk is a PAIR AND SINGLE
@@ -3036,6 +3071,8 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     alignment: alignmentBlocks === null ? null : cheapHash(JSON.stringify(alignmentBlocks)),
     // ...and a template: adding one to a fold just run reused the trunk without it, and the status line said it had been used.
     templates: templates.map(({ chain, kind, source, text }) => [chain, kind, source, text === undefined ? null : cheapHash(text)]),
+    // ...and Helico's contact map: a different file, or a different top N, is a different z_init
+    contacts: helicoContacts === null ? null : [helicoContacts.top, cheapHash(helicoContacts.text)],
   });
   const cached = trunkCache?.key === trunkKey ? trunkCache.reusable : undefined;
   const reuse = cached !== undefined && cached.recycles <= recycles ? cached : undefined;
@@ -3161,6 +3198,8 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     alignment: alignmentBlocks, maxMsaSequences, ligandCodes, modifications,
     chainKinds, reuse, bonds: foldContext.bonds, constraints: foldContext.constraints,
     ...(msaColumnKinds === undefined ? {} : { msaColumnKinds }),
+    // ...and Helico's contact map, or nothing (helicoContactsInput)
+    ...(helicoContacts === null ? {} : { contacts: helicoContacts }),
     // 🔴 WHICH TOKENS THE VIEWER DRAWS, and the reason every matrix below goes
     // through it: a modified residue is one POSITION and ten TOKENS, so its
     // PAE and its contact map are wider than the structure they belong to and
@@ -4443,6 +4482,12 @@ async function foldOnBackend({ chains, chainKinds, ligandCodes, modifications,
   // said, and resolve it the way this page does.
   const { entities, controls } = formInputs();
   const request = { entities, controls };
+  // Helico's contact map travels with the job, because the file is on this machine (the worker writes it and passes
+  // --contacts; python/localfold/worker.py)
+  const helicoContacts = await helicoContactsInput(family);
+  if (helicoContacts !== null) {
+    request.helicoContacts = { name: helicoContacts.path, text: helicoContacts.text, top: helicoContacts.top };
+  }
   const label = MODEL_LABELS[family] ?? family;
   // 🔴 EVERY REMOTE FOLD IS A CUDA FOLD (remoteBackendChoice), HANDED THE JOB AS
   // AlphaFold 3 JSON, written by the same module that writes the archive's
@@ -6186,6 +6231,11 @@ function rowTypeRefusal(type) {
   }
   if (type === "pocket" && family !== "boltz2" && family !== "chai1") {
     return `${label} was not trained with pockets: choose Boltz-2 or Chai-1 for this row`;
+  }
+  // (Helico's contacts are a MAP - a file of residue pairs in the alignment's place, helicoContactsGroup - not the
+  // distance restraint a Contact row is)
+  if (type === "contact" && takesContactMap(family)) {
+    return `${label} reads a contact map file, not Contact rows: give it the file beside the model row`;
   }
   if (type === "contact" && family !== "boltz2" && family !== "chai1" && !BIOEMU2_FAMILIES.includes(family)) {
     return `${label} was not trained with contacts: choose Boltz-2, Chai-1 or BioEmu2 for this row`;

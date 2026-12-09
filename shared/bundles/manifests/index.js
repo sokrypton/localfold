@@ -314,6 +314,22 @@ export const MODEL_BUNDLES = {
     variable: "LOCALFOLD_INCLUDE_MOL1_MODEL",
     load: () => import("./mol1.js"),
   },
+  // Helico (Open-Athena, Apache 2.0): Protenix v1 trained WITHOUT alignments and read with a three-state residue contact
+  // map instead (shared/af3/dialect.js HELICO; the map shared/af3/featurise/helico-contacts.js). It takes no alignment
+  // and no template.
+  //
+  // 424 tensors at int5 group 32 in 8 shards, 265 MiB; its contact table stays float32 (tools/export_af3_model.py
+  // MODEL_FLOAT32). 🔴 NOT YET PUBLISHED: `remote: null` until the upload to huggingface.co/sokrypton/localfold, so
+  // tools/build_site.py drops its <option> from the site (a developer with model-helico-int5/ beside the page folds it).
+  // UNBUILT on WebGPU/WebGL2 - docs/HELICO.md is the handoff.
+  helico: {
+    model: "helico",
+    directory: "./model-helico-int5/",
+    remote: null,
+    release: "helico-int5",
+    variable: "LOCALFOLD_INCLUDE_HELICO_MODEL",
+    load: () => import("./helico.js"),
+  },
   // IntelliFold-2 (intelligenAI, Apache 2.0) - the smallest dialect in the
   // family and the widest bundle.
   //
@@ -459,7 +475,7 @@ export const FOLDING_FAMILIES = Object.entries(MODEL_BUNDLES)
  * is the same mistake one model later.
  */
 export const ALL_ATOM_FAMILIES = ["af3", "openbind0", "opendde", "boltz2",
-                                  "protenix2", "intellifold2", "rosettafold3", "mol1",
+                                  "protenix2", "intellifold2", "rosettafold3", "mol1", "helico",
                                   "ef2-fast-600m", "ef2-fast-300m", "bioemu2"];
 
 /**
@@ -485,6 +501,13 @@ export const BIOEMU2_FAMILIES = ["bioemu2"];
 export const SINGLE_SEQUENCE_FAMILIES = ["ef2-fast-600m", "ef2-fast-300m"];
 
 /**
+ * The families read with a residue CONTACT MAP in place of an alignment: Helico. They take no alignment (the featuriser
+ * refuses one: dialect msaFree) and no template (its embedder only ever built empty slots), and the page offers a
+ * contact-map file instead. Not SINGLE_SEQUENCE_FAMILIES, which is ESMFold2's and means its graph.
+ */
+export const CONTACT_MAP_FAMILIES = ["helico"];
+
+/**
  * The families that build AlphaFold 3's graph, as opposed to AlphaFold 2's.
  *
  * 🔴 A LIST, NOT `family === "af3"`. That comparison was in five places and
@@ -494,7 +517,7 @@ export const SINGLE_SEQUENCE_FAMILIES = ["ef2-fast-600m", "ef2-fast-300m"];
  * itself.
  */
 export const AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2",
-                             "intellifold2", "rosettafold3", "mol1"];
+                             "intellifold2", "rosettafold3", "mol1", "helico"];
 
 /**
  * AlphaFold 3-graph models only a native port folds - no WebGPU bundle: Chai-1 (its ESM2 3B tower alone is 2.5 GB as int8) and
@@ -517,7 +540,7 @@ export const NATIVE_AF3_FAMILIES = ["chai1", "opendde_v2"];
  * `test/webgl2-families.test.js` holds this list to the lineage in BOTH directions, so a family that stops (or starts)
  * re-tokenising cannot leave it quietly wrong.
  */
-export const WEBGL2_FAMILIES = ["af3", "openbind0", "boltz2", "protenix2", "intellifold2", "rosettafold3", "mol1"];
+export const WEBGL2_FAMILIES = ["af3", "openbind0", "boltz2", "protenix2", "intellifold2", "rosettafold3", "mol1", "helico"];
 
 /** @typedef {keyof typeof MODEL_BUNDLES} ModelFamily */
 

@@ -198,8 +198,9 @@ export class Af3TrunkGpu {
         pairMatrixKernels: false,
       }).run({ tokens, templates: shape.templates ?? 4 }, weights.template, dialect,
         { ...options, compileOnly: true }),
-      new Af3MsaStackGpu(this.device, this.options).run({ tokens, sequences },
-        weights.msaBlocks, dialect, { ...options, compileOnly: true }),
+      // (helico, msaFree: no MSA blocks - shared/af3/weights/weights.js reads none - so none to compile)
+      ...(weights.msaBlocks.length === 0 ? [] : [new Af3MsaStackGpu(this.device, this.options).run({ tokens, sequences },
+        weights.msaBlocks, dialect, { ...options, compileOnly: true })]),
     ]);
   }
 
@@ -389,7 +390,10 @@ export class Af3TrunkGpu {
       this.lastLeanPair = leanPair;
       // ...and one answer for the stacks that share that pool, because what the first leaves in it looks like memory in use
       const sequentialGroups = options.sequentialGroups ?? sequentialGroupsFor(this.device, pairElements * 4);
-      await stage("msa-stack", () => new Af3MsaStackGpu(this.device, trackOptions).run(
+      // 🔴 helico (msaFree) has NO MSA blocks: its bundle's MSA module is an untrained initialisation no pass may run
+      // (colabfold-cuda trunk.cuh: `if (msaFree) msaBlocks = 0`), and Af3MsaStackGpu reads blocks[0] - so the stage
+      // is skipped, not run over an empty list. z_after_msa is then z_after_template, as on the native port
+      if (weights.msaBlocks.length > 0) await stage("msa-stack", () => new Af3MsaStackGpu(this.device, trackOptions).run(
         { pairMask: input.pairMask, msaMask: input.msaMask, tokens, sequences: input.sequences },
         weights.msaBlocks, dialect,
         { ...options, stopAfterOpm: options.stopAfterOpm === true, scratchAllocator, sequentialGroups,

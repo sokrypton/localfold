@@ -25,7 +25,7 @@ import { residentWeightBuffer } from "../../runtime/resident.js";
 import { noteAllocation, noteDestroy } from "../../runtime/device-memory.js";
 import {
   derivedWorkgroupTarget, createAtomBlockShaders, createAtomCommon, packAtomBlockWeights, packCached,
-  blockHasUpGate, blockHasKqNorm,
+  blockHasUpGate, blockHasKqNorm, blockHasShift,
 } from "./atom-encoder.js";
 
 /** Which labels in a caller's `staticCache` already hold their contents. */
@@ -351,6 +351,11 @@ export class Af3AtomDecoderGpu {
     if (weights.blocks.some((b) => blockHasUpGate(b) !== upGate)) {
       throw new Error("this atom decoder's blocks disagree about ffwAToB");
     }
+    // helico's AdaLN shift bias; see `ATOM_SHIFT` in the encoder.
+    const shift = blockHasShift(weights.blocks[0]);
+    if (weights.blocks.some((b) => blockHasShift(b) !== shift)) {
+      throw new Error("this atom decoder's blocks disagree about the AdaLN shift bias");
+    }
     const shape = {
       tokens, dense, subsets, queries, keys, channels, pairChannels, heads, dimension,
       // rosettafold3's q/k LayerNorm; see the kernel in atom-encoder.js.
@@ -362,7 +367,7 @@ export class Af3AtomDecoderGpu {
       trunkSingleChannels: weights.trunkSingleChannels ?? 384,
       trunkPairChannels: weights.trunkPairChannels ?? 128,
       blocks: weights.blocks.length,
-      perBlockPair: weights.pairNormPerBlock, keyMaskedAtomAttention: keyMasked, upGate,
+      perBlockPair: weights.pairNormPerBlock, keyMaskedAtomAttention: keyMasked, upGate, shift,
       atomRowTile: shapedKnob(deviceTuning(this.device).atomRowTile),
       workgroupTarget: derivedWorkgroupTarget(this.device),
       workgroupStorageBytes: this.device.limits.maxComputeWorkgroupStorageSize,
@@ -380,7 +385,8 @@ export class Af3AtomDecoderGpu {
       // them: the arms index one buffer differently and produce one shape.
       + `:${shape.perBlockPair ? "pb" : ""}${shape.keyMaskedAtomAttention ? "km" : ""}`
       + `${chainedNorm ? "cn" : ""}${upGate ? "ug" : ""}`
-      + `:kq${kqNorm}:mp${maskPerBlock}:nr${shape.noResidual}`;
+      + `:kq${kqNorm}:mp${maskPerBlock}:nr${shape.noResidual}`
+      + (shift ? ":ss" : "");
     const compiled = {};
     // 🔴 COMPILED CONCURRENTLY - see the note in pair-track.js.
     const compiling = [];

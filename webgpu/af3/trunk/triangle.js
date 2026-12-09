@@ -32,6 +32,21 @@
 import { TriangleMultiplicationIncomingGpu, TriangleMultiplicationOutgoingGpu }
   from "../../kernels/triangle/webgpu.js";
 import { SOURCES } from "../../../shared/weights/weight-sources.js";
+import { weightLength } from "../../../shared/weights/weight-pack.js";
+
+/**
+ * 🔴 THE TRIANGLE'S HIDDEN WIDTH IS THE WEIGHTS', NOT THE PAIR'S. Every AF3-lineage track ran it at c_z until helico
+ * (Protenix v1), whose template stack runs a triangle 128 WIDE ON A 64-CHANNEL PAIR. `projection` is (c_z, 2 * H),
+ * so H falls out of its length - asked of the thunk (`weightLength`), never the value, which would decode it.
+ */
+export function triangleHidden(weights, channels) {
+  const length = weightLength(weights, "projection");
+  const hidden = length / (2 * channels);
+  if (!Number.isInteger(hidden) || hidden < 1) {
+    throw new Error(`triangle projection has ${length} elements, not 2 x H x ${channels}`);
+  }
+  return hidden;
+}
 
 /**
  * Split one of AF3's double-width weights into AF2's two, transposing as it
@@ -42,16 +57,17 @@ import { SOURCES } from "../../../shared/weights/weight-sources.js";
  * @returns {{a: Float32Array, b: Float32Array}} each (channels, channels) as
  *   `[out * channels + in]`
  */
-function splitInterleaved(fused, channels) {
-  const expected = channels * channels * 2;
+function splitInterleaved(fused, channels, hidden = channels) {
+  const expected = channels * hidden * 2;
   if (fused.length !== expected) {
     throw new Error(`fused weight has ${fused.length} elements; expected ${expected}`);
   }
-  const a = new Float32Array(channels * channels);
-  const b = new Float32Array(channels * channels);
+  // (hidden out, channels in) each: AF2's `[out * in + c]` with in = c_z
+  const a = new Float32Array(hidden * channels);
+  const b = new Float32Array(hidden * channels);
   for (let input = 0; input < channels; input += 1) {
-    const row = input * channels * 2;
-    for (let out = 0; out < channels; out += 1) {
+    const row = input * hidden * 2;
+    for (let out = 0; out < hidden; out += 1) {
       a[out * channels + input] = fused[row + out * 2];
       b[out * channels + input] = fused[row + out * 2 + 1];
     }
@@ -80,32 +96,37 @@ function transpose(source, inChannels, outChannels) {
  * @param {object} weights as `blockWeights` builds them: leftNormInput{Scale,
  *   Offset}, projection, gate, centerNorm{Scale,Offset}, outputProjection,
  *   gatingLinear.
- * @param {number} channels c_z, which equals c_hidden throughout AF3.
+ * @param {number} channels c_z
+ * @param {number} hidden c_hidden: c_z for every model but helico's template stack - see `triangleHidden`
  */
-export function af3TriangleWeights(weights, channels) {
+export function af3TriangleWeights(weights, channels, hidden = triangleHidden(weights, channels)) {
   let projection;
   let gate;
   let linearZ;
   let linearG;
   let zeroVec;
-  const getProj = () => (projection ??= splitInterleaved(weights.projection, channels));
-  const getGate = () => (gate ??= splitInterleaved(weights.gate, channels));
+  let zeroHidden;
+  const getProj = () => (projection ??= splitInterleaved(weights.projection, channels, hidden));
+  const getGate = () => (gate ??= splitInterleaved(weights.gate, channels, hidden));
   const zeros = () => (zeroVec ??= new Float32Array(channels));
+  const zerosH = () => (hidden === channels ? zeros() : (zeroHidden ??= new Float32Array(hidden)));
   const c2 = channels * channels;
+  const ch = channels * hidden;
   const out = {
     get layerNormInWeight() { return weights.leftNormInputScale; },
     get layerNormInBias() { return weights.leftNormInputOffset; },
     get linearAPWeight() { return getProj().a; },
-    get linearAPBias() { return zeros(); },
+    get linearAPBias() { return zerosH(); },
     get linearAGWeight() { return getGate().a; },
-    get linearAGBias() { return zeros(); },
+    get linearAGBias() { return zerosH(); },
     get linearBPWeight() { return getProj().b; },
-    get linearBPBias() { return zeros(); },
+    get linearBPBias() { return zerosH(); },
     get linearBGWeight() { return getGate().b; },
-    get linearBGBias() { return zeros(); },
+    get linearBGBias() { return zerosH(); },
     get layerNormOutWeight() { return weights.centerNormScale; },
     get layerNormOutBias() { return weights.centerNormOffset; },
-    get linearZWeight() { return (linearZ ??= transpose(weights.outputProjection, channels, channels)); },
+    // output_projection is (hidden in, c_z out); the gate stays c_z x c_z
+    get linearZWeight() { return (linearZ ??= transpose(weights.outputProjection, hidden, channels)); },
     get linearZBias() { return zeros(); },
     get linearGWeight() { return (linearG ??= transpose(weights.gatingLinear, channels, channels)); },
     get linearGBias() { return zeros(); },
@@ -114,17 +135,17 @@ export function af3TriangleWeights(weights, channels) {
     value: {
       layerNormInWeight: { count: channels },
       layerNormInBias: { count: channels },
-      linearAPWeight: { count: c2 },
-      linearAPBias: { count: channels },
-      linearAGWeight: { count: c2 },
-      linearAGBias: { count: channels },
-      linearBPWeight: { count: c2 },
-      linearBPBias: { count: channels },
-      linearBGWeight: { count: c2 },
-      linearBGBias: { count: channels },
-      layerNormOutWeight: { count: channels },
-      layerNormOutBias: { count: channels },
-      linearZWeight: { count: c2 },
+      linearAPWeight: { count: ch },
+      linearAPBias: { count: hidden },
+      linearAGWeight: { count: ch },
+      linearAGBias: { count: hidden },
+      linearBPWeight: { count: ch },
+      linearBPBias: { count: hidden },
+      linearBGWeight: { count: ch },
+      linearBGBias: { count: hidden },
+      layerNormOutWeight: { count: hidden },
+      layerNormOutBias: { count: hidden },
+      linearZWeight: { count: ch },
       linearZBias: { count: channels },
       linearGWeight: { count: c2 },
       linearGBias: { count: channels },
@@ -150,12 +171,13 @@ export async function af3TriangleMultiplication(
 ) {
   const Runner = direction === "outgoing"
     ? TriangleMultiplicationOutgoingGpu : TriangleMultiplicationIncomingGpu;
+  const hidden = triangleHidden(weights, channels);
   const input = {
-    shape: { length: n, cZ: channels, cHidden: channels },
+    shape: { length: n, cZ: channels, cHidden: hidden },
     epsilon: 1e-5,
     z: pair,
     mask,
-    weights: af3TriangleWeights(weights, channels),
+    weights: af3TriangleWeights(weights, channels, hidden),
   };
   // 🔴 "fast" IS NOT A PERFORMANCE KNOB. It is AF3's trunk LayerNorm formula
   // (use_fast_variance=True). The atom and diffusion stacks want "two-pass".

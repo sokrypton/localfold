@@ -255,6 +255,8 @@ export function condBatchWeights(blocks, channels) {
       if (gamma !== undefined && gamma !== null && !f32(gamma, condChannels)) return null;
       const bias = block[`${p}SingleCondScaleBias`];
       if (bias !== undefined && bias !== null && !f32(bias, channels)) return null;
+      const shiftBias = block[`${p}SingleCondShift`];
+      if (shiftBias !== undefined && shiftBias !== null && !f32(shiftBias, channels)) return null;
     }
   }
   const scaleWidth = 4 * channels * blocks.length;
@@ -283,6 +285,10 @@ export function condBatchWeights(blocks, channels) {
       }
       const bias = block[`${p}SingleCondScaleBias`];
       if (bias !== undefined && bias !== null) scaleShiftBias.set(bias, scaleAt);
+      // helico: the shift's own bias in the shift's slot, zero for every other model (colabfold-cuda's diffusion.cuh
+      // folds it into the same bias row). UNBUILT (docs/HELICO-WEB.md)
+      const shiftBias = block[`${p}SingleCondShift`];
+      if (shiftBias !== undefined && shiftBias !== null) scaleShiftBias.set(shiftBias, shiftAt);
       gateBias.set(block[`${p}AdaptiveZeroCondBias`], gateAt);
     }
   }
@@ -292,7 +298,7 @@ export function condBatchWeights(blocks, channels) {
 /** The host keys `condBatchWeights` takes over, which a batched block no longer uploads. */
 export const COND_BATCH_KEYS = ADALN_PREFIXES.flatMap((p) => [
   `${p}SingleCondLayerNormScale`, `${p}SingleCondScaleWeights`, `${p}SingleCondScaleBias`, `${p}SingleCondBias`,
-  `${p}AdaptiveZeroCondWeights`, `${p}AdaptiveZeroCondBias`,
+  `${p}AdaptiveZeroCondWeights`, `${p}AdaptiveZeroCondBias`, `${p}SingleCondShift`,
 ]);
 
 /** `adaptiveLayerNorm` from a block's slice of the step's batched projections. */

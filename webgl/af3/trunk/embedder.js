@@ -67,7 +67,7 @@ export const EMBEDDER_WEIGHTS = [
 ];
 
 /** boltz2's three (webgpu/af3/trunk/embedder.js `hasBondTypes`, `hasDnRow`), each absent from every other bundle. */
-export const OPTIONAL_EMBEDDER_WEIGHTS = ["tokenBondsTypeEmbed", "boltz2DnMsa"];
+export const OPTIONAL_EMBEDDER_WEIGHTS = ["tokenBondsTypeEmbed", "boltz2DnMsa", "helicoContact"];
 
 /** Boltz's DNA unknown: a DNA column's class 30, marked on the host where the bundle carries the row. */
 export const DN_CODE = 64;
@@ -121,6 +121,26 @@ void main() {
     // a pocket or contact constraint
     + fetch4(typeWeightTex, clamp(int(fetch1(orderTex, pair)), 0, 6) * C4 + group)
     + fetch4(contactTableTex, int(fetch1(contactIndexTex, pair)) * C4 + group)` : ""};
+}`);
+
+/**
+ * helico's contact map into z_init: `pair[i][j][c] += table[state[i][j]][c]`, state 0 unknown, 1 no contact, 2 contact
+ * (Helico's `z_init + linear_contact(one_hot(contact_state, 3))`, a bias-free 3 -> C_z linear, so a row lookup).
+ * Its own program, so boltz2's bond pass - and every other model's - keeps its text. colabfold-cuda's trunk.cuh
+ * `helicoContacts` is the twin. UNBUILT (docs/HELICO-WEB.md): written on a box with no GPU browser.
+ */
+const helicoContactSourceUncached = (tokens, pairChannels) => sized({ ELEMENTS: tokens * tokens * pairChannels }, `${PRELUDE}${ONE_TARGET}
+const int C4 = ${pairChannels / 4};
+uniform sampler2D pairTex;
+uniform sampler2D stateTex;
+uniform sampler2D tableTex;
+
+void main() {
+  int texel = linearTexel();
+  if (texel * 4 >= ELEMENTS) { result = vec4(0.0); return; }
+  int group = texel % C4;
+  int pair = texel / C4;
+  result = fetch4(pairTex, texel) + fetch4(tableTex, clamp(int(fetch1(stateTex, pair)), 0, 2) * C4 + group);
 }`);
 
 /** `pair[i][j][c] = left[i][c] + right[j][c]`. */
@@ -394,6 +414,23 @@ export function embed(execution, call) {
     execution.release(pair);
     pair = bonded;
   }
+  // helico's contact map (call.helicoContactState, tokens x tokens of 0/1/2), only where the input carries one: with no
+  // map nothing is added, as Helico's fold(contacts=None) - not row 0 everywhere. A map with no 3 x C_z table is refused
+  if (call.helicoContactState !== undefined) {
+    if (w.helicoContact === undefined || w.helicoContact.elements !== 3 * pairChannels) {
+      throw new Error(`af3 embed: the input carries a contact map and these weights have no 3 x ${pairChannels} contact`
+        + " table (Helico's)");
+    }
+    const contacted = execution.allocate(pairs * pairChannels, "af3.embed.contacts");
+    execution.dispatch({
+      source: helicoContactSource(tokens, pairChannels),
+      output: contacted,
+      inputs: { pairTex: pair, stateTex: call.helicoContactState, tableTex: w.helicoContact },
+      label: `af3.embed.contacts:${tokens}x${pairChannels}`,
+    });
+    execution.release(pair);
+    pair = contacted;
+  }
 
   const relative = execution.allocate(pairs * pairChannels, "af3.embed.relative");
   execution.dispatch({
@@ -479,6 +516,7 @@ float recycleDropFactor(int element) {
 
 export const recycleDropoutSource = memoSource(recycleDropoutSourceUncached);
 export const bondEmbeddingSource = memoSource(bondEmbeddingSourceUncached);
+export const helicoContactSource = memoSource(helicoContactSourceUncached);
 export const pairInitSource = memoSource(pairInitSourceUncached);
 export const relativeEncodingSource = memoSource(relativeEncodingSourceUncached);
 export const msaEmbedSource = memoSource(msaEmbedSourceUncached);

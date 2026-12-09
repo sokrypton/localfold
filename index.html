@@ -198,6 +198,11 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                        (no triangle attention) and a 320-channel trunk between two width adapters. See
                        shared/af3/dialect.js MOL1. -->
                   <option value="mol1">Mol-1</option>
+                  <!-- Helico (Open-Athena): Protenix v1 trained WITHOUT alignments and read with a residue contact map
+                       instead (helicoContactsGroup below; cf-mfold's contacts.json, or `i j [present|absent]` lines). It
+                       takes no alignment and no template. shared/af3/dialect.js HELICO. Its bundle is not yet published,
+                       so tools/build_site.py drops this option from the site until it is (registry `remote: null`). -->
+                  <option value="helico">Helico</option>
                   <!-- 🔴 THE SMALLEST DIALECT AND THE WIDEST BUNDLE. Its module
                        tree is stock AlphaFold 3's - the nine-projection
                        template embedder and AF3's MSA stack - and the reference
@@ -357,6 +362,16 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    conditioned on a starting frame at a lag, chained. Its contacts
                    are the entity list's Contact rows (bioemu2ContactsFromRows), not
                    a box of their own. -->
+              <!-- Helico's contact map: a file in place of an alignment (shared/af3/featurise/helico-contacts.js) -
+                   cf-mfold's contacts.json, of which the first N pairs (default L) are CONTACT, or text, a pair a line,
+                   `i j` or `A:i B:j`, each optionally `present` or `absent`. Unlisted pairs are unknown. Without a file
+                   Helico folds from the sequence alone. -->
+              <div class="fetch-option-group" id="helicoContactsGroup" hidden>
+                <span class="fetch-option-title">Contacts</span>
+                <input type="file" id="helico-contacts-file" accept=".json,.txt,.contacts" title="cf-mfold's contacts.json, or a text file with a pair a line: i j [present|absent] (A:i B:j across chains). Unlisted pairs are unknown.">
+                <span class="fetch-option-title">Top</span>
+                <input type="number" id="helico-contacts-top" min="0" step="1" placeholder="L" title="How many of the file's pairs to take, in order (a contacts.json is ranked; empty: the residue count L for a contacts.json, every line for a text file).">
+              </div>
               <div class="fetch-option-group" id="bioemu2ModeGroup" hidden>
                 <span class="fetch-option-title">Mode</span>
                 <select id="bioemu2-mode" title="Structure: predict a structure (BioEmu2's non-MD mode). Equilibrium: sample its equilibrium ensemble (MD mode). Propagate: run time forward from a structure of this input, each step one lag.">

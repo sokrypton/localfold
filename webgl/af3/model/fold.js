@@ -725,6 +725,8 @@ export function* foldAf3Steps(execution, call) {
     ...(hostWeights.trunk.embedder.tokenBondsTypeEmbed == null ? {} : {
       contactTerms: contactTermsFor(upload, batch, tokens, hostWeights.trunk.embedder, "af3.batch.contact"),
     }),
+    // helico's contact map (0 unknown, 1 no contact, 2 contact a pair), where the input carries one (helico-contacts.js)
+    ...(batch.contactState === undefined ? {} : { helicoContactState: upload(batch.contactState, "af3.batch.contact-state") }),
     // ...the token bonds and their orders, zeros where the featuriser built none (it allocates them only for bonds)
     bondMatrix: upload(batch.bondMatrix ?? new Float32Array(tokens * tokens), "af3.batch.bonds"),
     bondOrderMatrix: upload(batch.bondOrderMatrix === undefined
@@ -884,6 +886,7 @@ export function* foldAf3Steps(execution, call) {
       // the token bonds (every family's z-init term, zero for a bond-free input) and boltz2's bond orders
       bondMatrix: batchTensors.bondMatrix, bondOrderMatrix: batchTensors.bondOrderMatrix,
       contactTerms: batchTensors.contactTerms,
+      helicoContactState: batchTensors.helicoContactState,
     });
     call.onStage?.("embed", { pass });
     yield { stage: "embed", pass };

@@ -85,10 +85,18 @@ export const ATOM_KQ_NORM = [
   "keyLayerNormScale", "keyLayerNormOffset",
 ];
 export const blockHasKqNorm = (block) => carriesTensor(block, "queryLayerNormScale");
-export const blockOrderFor = (upGate, kqNorm = false) => [
+/**
+ * 🔴 helico's AdaLN SHIFT BIAS, THE SAME SHAPE OF VARIANT AGAIN. Protenix v1's `norm_s` Linear has a bias, whose
+ * shift half lands here (colabfold-cpp's walk: `*SingleCondShift`); every other bundle's is bias-free. LAST in the
+ * order, so every offset before it - and so every other model's `const W_*` - is unchanged.
+ */
+export const ATOM_SHIFT = ["qSingleCondShift", "kSingleCondShift", "ffwSingleCondShift"];
+export const blockHasShift = (block) => carriesTensor(block, "qSingleCondShift");
+export const blockOrderFor = (upGate, kqNorm = false, shift = false) => [
   ...BLOCK_ORDER,
   ...(upGate ? ["ffwAToB"] : []),
   ...(kqNorm ? ATOM_KQ_NORM : []),
+  ...(shift ? ATOM_SHIFT : []),
 ];
 /** 🔴 THE THUNK, NOT THE VALUE - `carriesTensor` is where that rule lives. */
 export const blockHasUpGate = (block) => carriesTensor(block, "ffwAToB");
@@ -123,7 +131,7 @@ export function packAtomBlockWeights(block) {
   // name in it is required by construction and there is no optional list.
   return packNamedWeights(block, {
     label: "atom block",
-    order: blockOrderFor(blockHasUpGate(block), blockHasKqNorm(block)),
+    order: blockOrderFor(blockHasUpGate(block), blockHasKqNorm(block), blockHasShift(block)),
   });
 }
 
@@ -816,6 +824,10 @@ function atomBlockShadersAt(common, shape, outputRowTile) {
   // compiled with it differ only inside the transition, which no dimension in
   // the key can see.
   const upGate = shape.upGate === true;
+  // helico's shift bias (see ATOM_SHIFT): the conditioned shift's accumulator starts at it rather than at zero.
+  // Off, the text is "0.0" exactly as before - no other model's source changes by a byte
+  const shift = shape.shift === true;
+  const shiftAt = (name, c) => (shift ? `weights[W_${name}SingleCondShift + ${c}]` : "0.0");
   const intermediate = channels * 2;
   const rowWidth = Math.min(4, outputRowTile);
   const rowGroups = outputRowTile / rowWidth;
@@ -937,7 +949,7 @@ ${channels % 64 === 0 && (shape.heads * shape.dimension) % 64 === 0
     ${overCSteps((s) => `let c_${s} = local + ${s * 64}u;`)}
     ${overCSteps((s) => overRowGroups((g) =>
       `var scale_value_${s}_${g} = ${rowVector}(weights[W_${prefix}SingleCondScaleBias + c_${s}]);
-    var shift_${s}_${g} = ${rowVector}(0.0);`))}
+    var shift_${s}_${g} = ${rowVector}(${shiftAt(prefix, `c_${s}`)});`))}
     for (var d = 0u; d < C; d += 1u) {
       let w_s_base = W_${prefix}SingleCondScaleWeights + d * C;
       let w_b_base = W_${prefix}SingleCondBias + d * C;
@@ -983,7 +995,7 @@ ${channels % 64 === 0 && (shape.heads * shape.dimension) % 64 === 0
   : `  for (var c = local; c < C; c += 64u) {
     ${overRowGroups((g) =>
       `var scale_value${g} = ${rowVector}(weights[W_${prefix}SingleCondScaleBias + c]);
-    var shift${g} = ${rowVector}(0.0);`)}
+    var shift${g} = ${rowVector}(${shiftAt(prefix, "c")});`)}
     for (var d = 0u; d < C; d += 1u) {
       let ws = weights[W_${prefix}SingleCondScaleWeights + d * C + c];
       let wb = weights[W_${prefix}SingleCondBias + d * C + c];
@@ -1086,7 +1098,7 @@ fn main(@builtin(workgroup_id) group: vec3<u32>,
   workgroupBarrier();
   for (var c = local; c < C; c += 64u) {
     var scale_value = weights[W_kSingleCondScaleBias + c];
-    var shift = 0.0;
+    var shift = ${shiftAt("k", "c")};
     for (var d = 0u; d < C; d += 1u) {
       scale_value += kcond[d] * weights[W_kSingleCondScaleWeights + d * C + c];
       shift += kcond[d] * weights[W_kSingleCondBias + d * C + c];
@@ -1182,7 +1194,7 @@ ${unrollReduceDual}
   }
   workgroupBarrier();
 
-${cSteps > 0 ? `  ${overCSteps((s) => `let c_${s} = local + ${s * 64}u;\n  var scale_value_${s} = weights[W_qSingleCondScaleBias + c_${s}];\n  var shift_${s} = 0.0;`)}
+${cSteps > 0 ? `  ${overCSteps((s) => `let c_${s} = local + ${s * 64}u;\n  var scale_value_${s} = weights[W_qSingleCondScaleBias + c_${s}];\n  var shift_${s} = ${shiftAt("q", `c_${s}`)};`)}
   for (var d = 0u; d < C; d += 1u) {
     let cd = cond[d];
     let ws_base = W_qSingleCondScaleWeights + d * C;
@@ -1191,7 +1203,7 @@ ${cSteps > 0 ? `  ${overCSteps((s) => `let c_${s} = local + ${s * 64}u;\n  var s
   }
   ${overCSteps((s) => `normalised[base + c_${s}] = 1.0 / (1.0 + exp(-scale_value_${s})) * ((act[base + c_${s}] - mean) * inverse) + shift_${s};`)}` : `  for (var c = local; c < C; c += 64u) {
     var scale_value = weights[W_qSingleCondScaleBias + c];
-    var shift = 0.0;
+    var shift = ${shiftAt("q", "c")};
     for (var d = 0u; d < C; d += 1u) {
       scale_value += cond[d] * weights[W_qSingleCondScaleWeights + d * C + c];
       shift += cond[d] * weights[W_qSingleCondBias + d * C + c];
@@ -1556,7 +1568,7 @@ ${channels % 64 === 0 && intermediate % 64 === 0
     ${overCSteps((s) => `let c_${s} = local + ${s * 64}u;`)}
     ${overCSteps((s) => overRowGroups((g) =>
       `var scale_value_${s}_${g} = ${rowVector}(weights[W_ffwSingleCondScaleBias + c_${s}]);
-    var shift_${s}_${g} = ${rowVector}(0.0);`))}
+    var shift_${s}_${g} = ${rowVector}(${shiftAt("ffw", `c_${s}`)});`))}
     for (var d = 0u; d < C; d += 1u) {
       let ws_base = W_ffwSingleCondScaleWeights + d * C;
       let wb_base = W_ffwSingleCondBias + d * C;
@@ -1685,7 +1697,7 @@ ${shape.noResidual !== true ? "" : `      before[${rowGroup(t)}u * C + c]${rowLa
   for (var c = local; c < C; c += 64u) {
     ${overRowGroups((g) =>
       `var scale_value${g} = ${rowVector}(weights[W_ffwSingleCondScaleBias + c]);
-    var shift${g} = ${rowVector}(0.0);`)}
+    var shift${g} = ${rowVector}(${shiftAt("ffw", "c")});`)}
     for (var d = 0u; d < C; d += 1u) {
       let ws = weights[W_ffwSingleCondScaleWeights + d * C + c];
       let wb = weights[W_ffwSingleCondBias + d * C + c];
@@ -2045,6 +2057,11 @@ export class Af3AtomEncoderGpu {
     if (weights.blocks.some((b) => blockHasKqNorm(b) !== kqNorm)) {
       throw new Error("this atom stack's blocks disagree about kq_norm");
     }
+    // helico's AdaLN shift bias, read off the WEIGHTS; see `ATOM_SHIFT`.
+    const shift = blockHasShift(weights.blocks[0]);
+    if (weights.blocks.some((b) => blockHasShift(b) !== shift)) {
+      throw new Error("this atom stack's blocks disagree about the AdaLN shift bias");
+    }
     // 🔴 rosettafold3's CHIRALITY TERM, AND THE DIFFUSION ENCODER'S ALONE. The
     // trunk's input embedder hands this class no coordinates, so there is
     // nothing to take a gradient of and the weight is not in that scope either
@@ -2087,7 +2104,7 @@ export class Af3AtomEncoderGpu {
       noResidual: weights.blocks[0]?.diffusionNoResidual === true,
       perTokenChannels, trunkSingleChannels: weights.trunkSingleChannels,
       trunkPairChannels: weights.trunkPairChannels, blocks: weights.blocks.length,
-      perBlockPair, keyMaskedAtomAttention: keyMasked, upGate,
+      perBlockPair, keyMaskedAtomAttention: keyMasked, upGate, shift,
       atomRowTile: shapedKnob(deviceTuning(this.device).atomRowTile),
       workgroupTarget: derivedWorkgroupTarget(this.device),
       workgroupStorageBytes: this.device.limits.maxComputeWorkgroupStorageSize,
@@ -2100,6 +2117,8 @@ export class Af3AtomEncoderGpu {
       // ...and rosettafold3's two, both of which shift the block's weight
       // offsets and so appear as `const W_*` in EVERY source in this stack.
       + `:kq${kqNorm}:mp${maskPerBlock}:nr${shape.noResidual}`
+      // ...and helico's shift bias, three `const W_*` and a term (appended only where present: other keys unchanged)
+      + (shift ? ":ss" : "")
       // ...and the chirality term, which adds a BINDING to build-act as well as
       // a term, so a shared pipeline would fail its bind group rather than
       // quietly compute the wrong thing.
