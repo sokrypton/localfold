@@ -1,6 +1,6 @@
 import { parseA3m } from "./a3m.js";
 import { gunzip } from "./inflate.js";
-import { AF3_FAMILIES, MODEL_BUNDLES, graphFamily } from "../bundles/manifests/index.js";
+import { AF3_FAMILIES, MODEL_BUNDLES, NATIVE_AF3_FAMILIES, graphFamily } from "../bundles/manifests/index.js";
 import { concatenateA3mBlocks, cropA3mRows, mergeChainA3ms, deduplicateUnpairedAgainstPaired, mergeRowAlignedChainA3ms, mergeUnpairedChainA3ms, MULTIMER_MSA_CROP, nonGappedRows }
   from "./chains.js";
 
@@ -25,7 +25,7 @@ import { concatenateA3mBlocks, cropA3mRows, mergeChainA3ms, deduplicateUnpairedA
 const CHAIN_MERGES = {
   monomer: mergeUnpairedChainA3ms,
   multimer: mergeChainA3ms,
-  ...Object.fromEntries(AF3_FAMILIES.map((family) => [family, mergeRowAlignedChainA3ms])),
+  ...Object.fromEntries([...AF3_FAMILIES, ...NATIVE_AF3_FAMILIES].map((family) => [family, mergeRowAlignedChainA3ms])),
   // BioEmu2 lines its chains' rows up by index (Boltz-1's MSA), so it takes the row-aligned merge; its featuriser
   // splits the merged text back into one alignment a chain (shared/bioemu2/inputs.js, splitA3mByChains).
   bioemu2: mergeRowAlignedChainA3ms,

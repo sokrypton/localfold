@@ -176,6 +176,13 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                        a structure and a contact map with no pLDDT or PAE - the
                        same shape as EF2-fast. See docs/OPENDDE.md. -->
                   <option value="opendde">OpenDDE</option>
+                  <!-- Native only (NATIVE_AF3_FAMILIES): shown when the backend's /health lists them, weights fetched on
+                       first use. OpenDDE-v2 is under its Community License (a service for others needs prior notice to
+                       Aureka); Chai-1 reads ESM2 3B's embeddings, 5 GB more on its first fold. -->
+                  <option value="opendde_v2" data-native-model="opendde_v2" hidden
+                          title="OpenDDE-v2 (2.0.0) - native backend only; the OpenDDE-v2 Community License">OpenDDE-v2</option>
+                  <option value="chai1" data-native-model="chai1" hidden
+                          title="Chai-1 - native backend only; ESM2 3B (5 GB) downloads with it on first use">Chai-1</option>
                   <!-- 🔴 AlphaFold 3's GRAPH AT TWO OTHER MODELS' WIDTHS. Both
                        are AF3-lineage and neither is AlphaFold 3: Boltz-2's
                        diffusion single conditioning projects to 768 where

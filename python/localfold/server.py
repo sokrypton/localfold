@@ -71,7 +71,10 @@ NATIVE = "metal" if sys.platform == "darwin" else "cuda"
 NATIVE_ONLY = {"ef2-fast": (("model-esmfold2-fast-f32", "model-esmc-6b-int8"), ("esmfold2_fast", "esmc")),
                "ef2": (("model-esmfold2-f32", "model-esmc-6b-int8"), ("esmfold2", "esmc")),
                "ef2.1-fast": None,      # (None: always offered, fetched on first use)
-               "ef2.1": None}
+               "ef2.1": None,
+               # ...and two AlphaFold 3-graph models with no WebGPU bundle (web: NATIVE_AF3_FAMILIES)
+               "chai1": None,
+               "opendde_v2": None}
 
 
 def native_models():

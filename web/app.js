@@ -63,7 +63,7 @@ import { smilesComponent } from "../shared/chem/component.js";
 import { GpuBufferAllocator } from "../webgpu/runtime/allocator.js";
 import { foldBackend, getDevice, loadModel, releaseModel } from "./model.js";
 import { releaseAllWeights } from "../webgpu/runtime/resident.js";
-import { AF3_FAMILIES, ALL_ATOM_FAMILIES, BIOEMU2_FAMILIES, MODEL_BUNDLES, MODELS_WITHOUT_CONFIDENCE,
+import { AF3_FAMILIES, ALL_ATOM_FAMILIES, BIOEMU2_FAMILIES, MODEL_BUNDLES, MODELS_WITHOUT_CONFIDENCE, NATIVE_AF3_FAMILIES,
   SINGLE_SEQUENCE_FAMILIES, WEBGL2_FAMILIES, graphFamily }
   from "../shared/bundles/manifests/index.js";
 import { devBeginRun, devEndRun, devNote, devPhase, devStatus, devUseDevice } from "./dev-log.js";
@@ -604,7 +604,8 @@ const af2Sweep = (family) => {
     .map((number) => (number === "1" ? row : `${row}-${number}`))
     .filter((name) => MODEL_BUNDLES[name] !== undefined);
 };
-const isAf3Family = (family) => AF3_FAMILIES.includes(family);
+// (Chai-1 and OpenDDE-v2 too: AlphaFold 3's graph on a native port only - NATIVE_AF3_FAMILIES)
+const isAf3Family = (family) => AF3_FAMILIES.includes(family) || NATIVE_AF3_FAMILIES.includes(family);
 /**
  * 🔴 "CAN THIS MODEL SEE AN ATOM" IS NOT "IS THIS AN AlphaFold 3 GRAPH", AND
  * THE SECOND MODEL THAT NEEDED THEM SPLIT THEM. ESMFold2 runs a different graph
@@ -632,7 +633,8 @@ const NATIVE_ONLY_FAMILIES = ["ef2-fast", "ef2", "ef2.1-fast", "ef2.1"];
  */
 const readsNoAlignment = (family) => SINGLE_SEQUENCE_FAMILIES.includes(family);
 const isEsmfold2 = (family) => readsNoAlignment(family) || NATIVE_ONLY_FAMILIES.includes(family);
-const supportsAllAtom = (family) => ALL_ATOM_FAMILIES.includes(family) || NATIVE_ONLY_FAMILIES.includes(family);
+const supportsAllAtom = (family) => ALL_ATOM_FAMILIES.includes(family) || NATIVE_ONLY_FAMILIES.includes(family)
+  || NATIVE_AF3_FAMILIES.includes(family);
 /**
  * Which models read a declared covalent bond - a Bond row, and a Crosslink row, which is a bridge ligand bonded to two
  * residues: the AlphaFold 3 lineage, ESMFold2 (its `token_bonds`, as `esm`'s own pipeline builds them) and BioEmu2
@@ -656,6 +658,8 @@ const MODEL_STEMS = {
   af3: "af3",
   openbind0: "openbind0",
   opendde: "opendde",
+  opendde_v2: "opendde_v2",
+  chai1: "chai1",
   boltz2: "boltz2",
   protenix2: "protenix2",
   mol1: "mol1",
@@ -710,6 +714,8 @@ const MODEL_LABELS = {
   // number is not decoration.
   openbind0: "OpenBind-0",
   opendde: "OpenDDE",
+  opendde_v2: "OpenDDE-v2",
+  chai1: "Chai-1",
   // Upstream's own names, for the reason OpenBind-0 keeps its number: the
   // release is what the weights are, and a shortened label would name a family
   // that has more than one member.
@@ -5021,7 +5027,7 @@ async function fold(event) {
     // watch. Everything above still runs - the entities are validated, the
     // model is resolved, the terms are asked - because those are questions
     // about the JOB, and the job is the same wherever it runs.
-    if (NATIVE_ONLY_FAMILIES.includes(family) && remoteBackend() === null) {
+    if ((NATIVE_ONLY_FAMILIES.includes(family) || NATIVE_AF3_FAMILIES.includes(family)) && remoteBackend() === null) {
       throw new Error(`${MODEL_LABELS[family] ?? family} folds on a native backend only - run \`localfold serve\``
         + " with its export on disk (metal/dev/METAL.md)");
     }

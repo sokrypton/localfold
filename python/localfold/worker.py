@@ -101,7 +101,8 @@ def clear_stale_work():
             shutil.rmtree(path, ignore_errors=True)
         except PermissionError:
             pass
-AF3_FAMILIES = ("af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1", "mol1")
+AF3_FAMILIES = ("af3", "openbind0", "opendde", "opendde_v2", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1",
+                "mol1")
 # the featurisers: each native repository carries its own copy (cpp/featurise, the same bytes in both)
 FEATURISE = os.environ.get("LOCALFOLD_FEATURISE_DIR") or os.path.join(REPO, NATIVE, "cpp", "featurise")
 OUT = sys.stdout

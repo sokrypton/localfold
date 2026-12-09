@@ -122,6 +122,12 @@ def cases(offline):
          "job": job([s5])}, (f"{FIX}/5caj-crystal.pdb", "A"), 0.6, None, None),
         ("opendde 6mrr", {"family": "opendde", "controls": controls(**{"model-family": "opendde"}),
          "entities": [protein(S6)], "job": job([S6])}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.0, 68, None),
+        # OpenDDE-v2 (2.0.0): native only (no WebGPU bundle), offered by /health and fetched on first use
+        ("opendde_v2 6mrr", {"family": "opendde_v2", "controls": controls(**{"model-family": "opendde_v2"}),
+         "entities": [protein(S6)], "job": job([S6])}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.0, 68, None),
+        ("opendde_v2 6mrr + GOL + SEP3", {"family": "opendde_v2", "controls": controls(**{"model-family": "opendde_v2"}),
+         "entities": [protein(S6), {"type": "ligand", "value": "GOL", "copies": 1}],
+         "job": job([S6], ["GOL"], {0: [("SEP", 3)]})}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.5, 68 + 9 + 6, None),
         ("af3 6mrr + GOL + SEP3", {"family": "af3", "controls": controls(),
          "entities": [protein(S6), {"type": "ligand", "value": "GOL", "copies": 1}],
          "job": job([S6], ["GOL"], {0: [("SEP", 3)]})}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.5, 68 + 9 + 6, None),
@@ -407,6 +413,10 @@ def page_arm(bad):
             arms.insert(3, ("ef2-fast", 68, True))
         if "ef2.1-fast" in served:
             arms.insert(3, ("ef2.1-fast", 68, True))
+        # ...and the AlphaFold 3-graph models with no WebGPU bundle, chosen from the model row as a reader does
+        for native_af3 in ("opendde_v2", "chai1"):
+            if native_af3 in served:
+                arms.insert(3, (native_af3, 68, True))
         # ...and the lineage again, streamed, after other folds: a later fold's trunk must draw its contact maps (the
         # first fold's frames used to hold the panel and drop every one)
         arms.insert(len(arms) - 1, (lineage, 68, True))
@@ -640,6 +650,7 @@ def main():
         # AF3 lineage its sampler and each trunk pass's contact map, AF2 each pass (structure + scores, and
         # contacts where the bundle carries the distogram head), ESMFold2 its trunk's contacts and sampler
         family = payload["family"].split("-")[0].split(".")[0]      # (ef2.1-fast streams as ef2 does)
+        family = "opendde" if family == "opendde_v2" else family
         want = {"frame": 5, "contacts": 1} if family in ("af3", "openbind0", "opendde", "boltz2", "protenix2",
                                                          "intellifold2", "rosettafold3", "chai1", "ef2") \
             else {"frame": 1, "scores": 1, **({"contacts": 1} if family == "monomer" else {})}
