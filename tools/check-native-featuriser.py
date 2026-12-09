@@ -207,6 +207,22 @@ def cases():
         ("tmpl-homomer-packed", "af3", job("t", [protein(c, SEQ_6MRR) for c in "ABCDEF"]),
          ["--template=" + "&".join(f"@F/6mrr-crystal.pdb:A@{i}" for i in range(6))], ["af3", "rosettafold3"]),
     ]
+    # helico (a protenix2 variant, MSA-free, read with a contact map - shared/af3/featurise/helico-contacts.js): the CCD's
+    # ideal conformers, the profile zeroed, the contact map from text and from cf-mfold's contacts.json (its top L, and
+    # --contacts-top), and the refusals - an alignment, a template, --contacts for another model, --contacts-top alone
+    out += [
+        ("helico-6mrr", "af3", job("t", [protein("A", SEQ_6MRR)]), [], ["helico"]),
+        ("helico-contacts-text", "af3", job("t", [protein("A", SEQ_6MRR)]), ["--contacts=@F/helico-6mrr.contacts"], ["helico"]),
+        ("helico-contacts-json", "af3", job("t", [protein("A", SEQ_6MRR)]), ["--contacts=@F/helico-6mrr.contacts.json"],
+         ["helico"]),
+        ("helico-contacts-top", "af3", job("t", [protein("A", SEQ_6MRR)]),
+         ["--contacts=@F/helico-6mrr.contacts.json", "--contacts-top=17"], ["helico"]),
+        ("helico-refuses-msa", "af3", job("t", [protein("A", TEST_QUERY)]), ["--a3m=@test.a3m"], ["helico"]),
+        ("helico-refuses-template", "af3", job("t", [protein("A", caj)]), ["--template=@F/5caj-crystal.pdb:A@0"], ["helico"]),
+        ("contacts-refused", "af3", job("t", [protein("A", SEQ_6MRR)]), ["--contacts=@F/helico-6mrr.contacts"],
+         ["protenix2", "af3"]),
+        ("contacts-top-alone", "af3", job("t", [protein("A", SEQ_6MRR)]), ["--contacts-top=5"], ["helico"]),
+    ]
     # chai-1's own MSA inputs (shared/af3/featurise/chai-msa.js): a chain's uint8 profile over its deduplicated rows (600
     # rows: a column's count passes 256 and wraps), the single-sequence context of a modified protein and a DNA chain
     # with none, the duplicate rows masked - and an alignment of nothing but the query, which is none (ColabFold ebbd90d)

@@ -316,6 +316,12 @@ export const ALPHAFOLD3 = Object.freeze({
   msaNativeSample: false,
   recycleMcDropout: null,
   recycleMcDropoutOdds: null,
+  // helico (Open-Athena/helico): trained with no alignment by any route - no MSA module, and s_inputs' profile and
+  // deletion mean zero (its model/features.py build_s_inputs, use_msa=False)
+  msaFree: false,
+  // helico: every standard residue's reference conformer the CCD's IDEAL coordinates, matched by atom name (its
+  // data.py to_features), not this table's RDKit conformer
+  ccdIdealConformers: false,
   maskAtomActPerBlock: false,
   // 🔴 RoseTTAFold3 SCALES THE TRIANGLE CONTRACTION BY 1/L, and it is
   // observable ONLY because the centre LayerNorm's epsilon does not commute
@@ -488,6 +494,8 @@ export const OPENBIND0 = Object.freeze({
   msaNativeSample: false,
   recycleMcDropout: null,
   recycleMcDropoutOdds: null,
+  msaFree: false,
+  ccdIdealConformers: false,
   maskAtomActPerBlock: false,
   triangleMulDivideByLength: false,
   structuralTokens: false,
@@ -720,6 +728,8 @@ export const OPENDDE = Object.freeze({
   msaNativeSample: false,
   recycleMcDropout: null,
   recycleMcDropoutOdds: null,
+  msaFree: false,
+  ccdIdealConformers: false,
   maskAtomActPerBlock: false,
   triangleMulDivideByLength: false,
   structuralTokens: true,
@@ -860,6 +870,8 @@ export const PROTENIX2 = Object.freeze({
   msaNativeSample: true,
   recycleMcDropout: 0.4,
   recycleMcDropoutOdds: 0.4,
+  msaFree: false,
+  ccdIdealConformers: false,
   maskAtomActPerBlock: false,
   triangleMulDivideByLength: false,
   structuralTokens: false,
@@ -1078,6 +1090,8 @@ export const BOLTZ2 = Object.freeze({
   msaNativeSample: false,
   recycleMcDropout: null,
   recycleMcDropoutOdds: null,
+  msaFree: false,
+  ccdIdealConformers: false,
   maskAtomActPerBlock: false,
   triangleMulDivideByLength: false,
   structuralTokens: false,
@@ -1363,6 +1377,8 @@ export const INTELLIFOLD2 = Object.freeze({
   msaNativeSample: false,
   recycleMcDropout: null,
   recycleMcDropoutOdds: null,
+  msaFree: false,
+  ccdIdealConformers: false,
   maskAtomActPerBlock: true,
   triangleMulDivideByLength: false,
   structuralTokens: false,
@@ -1603,6 +1619,8 @@ export const ROSETTAFOLD3 = Object.freeze({
   msaNativeSample: false,
   recycleMcDropout: null,
   recycleMcDropoutOdds: null,
+  msaFree: false,
+  ccdIdealConformers: false,
   maskAtomActPerBlock: false,
   triangleMulDivideByLength: true,
   structuralTokens: false,
@@ -1735,6 +1753,8 @@ export const CHAI1 = Object.freeze({
   msaNativeSample: false,
   recycleMcDropout: null,
   recycleMcDropoutOdds: null,
+  msaFree: false,
+  ccdIdealConformers: false,
   maskAtomActPerBlock: true,
   triangleMulDivideByLength: false,
   structuralTokens: false,
@@ -1789,6 +1809,29 @@ export const MOL1 = Object.freeze({
   rebuildCterminalOxygens: true,
 });
 
+/**
+ * Helico (Open-Athena/helico, Apache-2.0): Protenix v1.0.0's network - every width read off its bundle, as protenix2's
+ * are - trained WITHOUT alignments and conditioned on a three-state residue contact map instead (the bundle's
+ * `contact_conditioning/weights`, 3 x C_z: 0 unknown, 1 no contact, 2 contact, added into z_init from the batch's
+ * `contactState`). Its template stack's triangle is 128 wide on a 64-channel pair (read off the projection), and its
+ * adaptive LayerNorms carry a shift bias (`single_cond_bias/bias`). colabfold-cpp's variants.h `helico` is the twin:
+ *   - msaFree: no MSA module (the bundle carries its untrained initialisation, which no pass runs), profile and
+ *     deletion mean zero;
+ *   - its conformers the CCD's ideal coordinates, centred per reference space and never turned or moved;
+ *   - no MC dropout on the recycled pair (Protenix applies one at inference; Helico's trunk loop none - it cost the
+ *     native port's seeds 3.5 pLDDT until it was taken out).
+ * No alignment and no template: its template embedder only ever builds Protenix's four empty slots.
+ */
+export const HELICO = Object.freeze({
+  ...PROTENIX2,
+  msaFree: true,
+  ccdIdealConformers: true,
+  protenixConformers: false,
+  translateConformers: false,
+  recycleMcDropout: null,
+  recycleMcDropoutOdds: null,
+});
+
 export const DIALECTS = Object.freeze({
   protenix2: PROTENIX2,
   boltz2: BOLTZ2,
@@ -1799,6 +1842,7 @@ export const DIALECTS = Object.freeze({
   rosettafold3: ROSETTAFOLD3,
   chai1: CHAI1,
   mol1: MOL1,
+  helico: HELICO,
 });
 
 /**
@@ -1904,6 +1948,8 @@ export function featuriserDialect(dialect) {
     chaiMsaFeatures: dialect.chaiMsaFeatures,
     familyMsa: dialect.familyMsa,
     constraintFamily: dialect.constraintFamily,
+    msaFree: dialect.msaFree,
+    ccdIdealConformers: dialect.ccdIdealConformers,
   };
 }
 

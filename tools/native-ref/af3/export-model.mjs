@@ -259,6 +259,12 @@ if (sequence !== "") {
     ...(modifications.length === 0 ? {} : { modifications }),
     ...(kinds === "" ? {} : { chainKinds: kinds.split(",") }),
     ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }),
+    // helico's contact map (shared/af3/featurise/helico-contacts.js; colabfold-cpp's --contacts / --contacts-top)
+    ...(option("contacts", "") === "" ? {} : { contacts: { path: option("contacts", ""),
+                                                          text: readFileSync(option("contacts", ""), "utf8"),
+                                                          top: option("contacts-top", "") } }),
+    ...(option("contacts", "") === "" ? { contactsTop: option("contacts-top", "") } : {}),
+    modelName: option("family", ""),
   }).batch;
 } else {
   batch = batchFromDump(JSON.parse(readFileSync(batchPath, "utf8")));
@@ -275,7 +281,7 @@ if (dialect?.chaiTokenEmbedding === true) delete batch.bondMatrix;
   const exported = {};
   for (const key in batch) {
     if (key === "msa") exported.msaPacked = packMsa(batch.msa, batch.msaMask, batch.deletionMatrix);
-    else if (key !== "msaMask" && key !== "deletionMatrix") exported[key] = batch[key];
+    else if (key !== "msaMask" && key !== "deletionMatrix" && key !== "contactSaid") exported[key] = batch[key];
   }
   add("batch", exported);
 }
@@ -323,6 +329,12 @@ if (dialect.structuralTokens) {
 //        cross-chain block always masked - what the worker sends for the page's rows.
 // A slot uses one or the other. Each part is built by the page's own buildTemplate.
 const templateSpecs = option("template", "").split(",").filter(Boolean);
+// helico: its template embedder never reads a template (it always builds Protenix's four empty slots) - refused, as
+// colabfold-cpp's af3_export.h refuses it
+if (dialect?.msaFree === true && (templateSpecs.length > 0 || args.includes("--search-templates")
+    || option("template-search-chains", "") !== "" || (jobRequest?.templates ?? []).length > 0)) {
+  throw new Error("helico takes no template (its weights only ever saw empty slots); give it --contacts=");
+}
 const TEMPLATES = 4;                    // the padded slot count every family folds with
 if (templateSpecs.length > TEMPLATES) throw new Error("at most four template slots");
 const { templateGeometry, multichainMaskFor, coverageOf } =

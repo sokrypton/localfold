@@ -287,6 +287,20 @@ export function chiralKeysOf(atoms, bonds, from = 0, count = atoms.length) {
   return keys;
 }
 
+/** The standard residues' CCD ideal coordinates, as overrideConformer's tables: {code: {atom: [x, y, z]}} (Helico). */
+let CCD_IDEAL_CONFORMERS = null;
+function ccdIdealConformers() {
+  if (CCD_IDEAL_CONFORMERS !== null) return CCD_IDEAL_CONFORMERS;
+  const table = {};
+  for (const [code, text] of Object.entries(STANDARD_COMPONENTS)) {
+    const entry = {};
+    for (const atom of parseCcdComponent(text).atoms) entry[atom.name] = [atom.x, atom.y, atom.z];
+    table[code] = entry;
+  }
+  CCD_IDEAL_CONFORMERS = Object.freeze(table);
+  return CCD_IDEAL_CONFORMERS;
+}
+
 export function featuriseProtein(sequence, options = {}) {
   const chains = sequence.split(":").filter((chain) => chain.length > 0);
   const joined = chains.join("");
@@ -1711,6 +1725,12 @@ export function featuriseProtein(sequence, options = {}) {
   // differed from genuine Protenix by up to 2.8 A within a residue (TRP), on every residue of every fold.
   if (options.protenixConformers === true) {
     for (let token = 0; token < tokens; token += 1) overrideConformer(token, PROTENIX_CONFORMERS);
+  }
+  // (Helico: every standard residue on its CCD entry's IDEAL coordinates, matched by atom name - its data.py
+  // to_features - from the entries this featuriser carries (standard-components.js; colabfold-cpp's tables.inc holds
+  // the same text), so nothing is fetched. A residue with no entry - UNK, N, DN - keeps the shared conformer)
+  if (options.ccdIdealConformers === true) {
+    for (let token = 0; token < tokens; token += 1) overrideConformer(token, ccdIdealConformers());
   }
   // (IntelliFold-2: its CCD cache's "Computed" conformer a residue type, uncentred - intellifold2-conformers.js)
   if (options.intellifold2Conformers === true) {

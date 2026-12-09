@@ -157,6 +157,12 @@ BLOBS = {
     # mol1-port branch, converters/mol1.py).
     #     curl -sSLO https://huggingface.co/sokrypton/af3-any-model/resolve/1b41e3337b861081c321420c3f4a40ff9e2a6044/mol1/mol1.bin.zst
     "mol1": "~/af3_ported/mol1.bin.zst",
+    # Helico (Open-Athena, Apache 2.0): Protenix v1 trained without alignments and conditioned on a contact map
+    # (af3-any-model converters/helico.py). 🔴 ITS CONTACT TABLE IS AT THE ROOT SCOPE, `contact_conditioning/weights`,
+    # outside `diffuser/`: export with `--include diffuser contact_conditioning`, or the bundle folds as if no map was
+    # ever given (shared/af3/weights/weights.js refuses a helico bundle without it).
+    #     curl -sSLO https://huggingface.co/sokrypton/af3-any-model/resolve/033ef45e33bfad72476e240ece6a8c78630399bb/helico/helico.bin.zst
+    "helico": "~/af3_ported/helico.bin.zst",
 }
 
 # The trunk: the evoformer stacks, the conditioning that builds their inputs

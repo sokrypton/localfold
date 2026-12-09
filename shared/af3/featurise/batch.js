@@ -10,6 +10,7 @@ import { featuriseProtein } from "./featurise.js";
 import { applyChaiMsa } from "./chai-msa.js";
 import { applyBoltzMsa, applyProtenixMsa, applyRf3Msa, boltzChainMsa, perChainTexts } from "./family-msa.js";
 import { applyConstraints } from "./constraints.js";
+import { helicoContactState } from "./helico-contacts.js";
 
 /**
  * A sequence plus an A3M, as the batch AF3's graph is actually fed.
@@ -75,6 +76,11 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
         + "too: give every chain's pairedMsa the same rows, or none and let the search pair them)");
     }
   }
+  // helico (msaFree) reads no alignment: one handed in is refused rather than dropped (colabfold-cpp's af3_export.h says
+  // the same sentence; the page never sends one)
+  if (options.msaFree === true && alignment !== null && alignment !== undefined) {
+    throw new Error(`${options.modelName ?? "helico"} reads no alignment (it was trained without one): drop --search/--a3m, and give it --contacts=`);
+  }
   const rows = alignment === null || alignment === undefined
     ? { msa: [], deletionMatrix: [], depth: 1, unpairedFrom: 0 }
     : af3MsaFromA3m(alignment, {
@@ -121,6 +127,8 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     ...(options.chaiConformers === undefined
       ? {} : { chaiConformers: options.chaiConformers }),
     ...(options.protenixConformers === undefined ? {} : { protenixConformers: options.protenixConformers }),
+    // (Helico: the CCD's ideal coordinates for every standard residue - featurise.js ccdIdealConformers)
+    ...(options.ccdIdealConformers === undefined ? {} : { ccdIdealConformers: options.ccdIdealConformers }),
     ...(options.boltz2ConformerSets === undefined ? {} : { boltz2ConformerSets: options.boltz2ConformerSets }),
     ...(options.intellifold2Conformers === undefined ? {} : { intellifold2Conformers: options.intellifold2Conformers }),
     // (OpenDDE's and protenix's U(-1, 1) move of each conformer, and boltz2's draw among its stored ones: the fold's seed)
@@ -244,6 +252,23 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
   // 🔴 THE JOB'S POCKET AND CONTACT CONSTRAINTS, built on the finished batch as the family's own featuriser builds them,
   // or refused by a family trained on neither (constraints.js). `constraints` are resolved: asym numbers, not letters.
   applyConstraints(batch, options.constraints, options.constraintFamily ?? null, options.modelName);
+  // 🔴 HELICO (msaFree) WAS TRAINED WITH NO ALIGNMENT BY ANY ROUTE: the trunk skips its MSA module, and s_inputs' profile
+  // and deletion mean are zero whatever the alignment held (its model/features.py build_s_inputs, use_msa=False) -
+  // gating the module alone would leave the alignment's conservation in s_inputs. colabfold-cpp's af3_export.h twin.
+  if (options.msaFree === true) {
+    batch.profile.fill(0);
+    batch.deletionMean.fill(0);
+  }
+  // ...and its contact map (helico-contacts.js): {path, text, top}, refused for any model that reads none - never dropped
+  if (options.contacts !== undefined && options.contacts !== null) {
+    if (options.msaFree !== true) {
+      throw new Error(`--contacts is Helico's contact map (--model=helico); ${options.modelName ?? "this model"} reads none`);
+    }
+    batch.contactSaid = helicoContactState(batch, options.contacts.path ?? "contacts", options.contacts.text,
+                                           options.contacts.top ?? "");
+  } else if (options.contactsTop !== undefined && options.contactsTop !== "") {
+    throw new Error("--contacts-top cuts a --contacts file, and there is none");
+  }
   // 🔴 HOW MANY ROWS A TRUNK PASS READS (AF3's num_msa), drawn afresh each pass from the pool above by the trunk
   // (shared/af3/msa-draw.js). The pool no longer depends on the seed or on this number; the trunk's draw does.
   batch.numMsa = options.maxSequences ?? options.msaDepth ?? 1024;   // (OpenDDE: its dialect's msaDepth, 1280)

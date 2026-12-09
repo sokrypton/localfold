@@ -1,0 +1,7 @@
+# helico's contact-file reader: present, absent, a chain letter, a comment, a pair too close (dropped)
+3 40
+A:5 A:30 present
+10 52 absent
+12 45 2   # a state written as its number
+20 23
+7 51 1
