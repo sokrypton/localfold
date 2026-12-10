@@ -110,6 +110,14 @@ def cases():
                                   bondedAtomPairs=[[["A", 1, "SG"], ["A", 4, "SG"]], [["A", 1, "C"], ["A", 2, "N"]],
                                                    [["A", 9, "SG"], ["B", 1, "SG"]], [["A", 6, "OG"], ["C", 1, "C1"]]]),
          [], AF3_FAMILIES),
+        # (the Protenix family's restype off each component's own CCD type and letter - ccdRestype: PCA reads Q on an E,
+        # an ACE and an NME cap keep their links to the chain as token bonds, a GDP ligand reads G and a DAL ligand A;
+        # every family's own rule for the rest)
+        ("ccd-restype", "af3", job("t", [protein("A", "AKTEYIAKQRA", modifications=[
+                                             {"ptmType": "ACE", "ptmPosition": 1}, {"ptmType": "PCA", "ptmPosition": 4},
+                                             {"ptmType": "NME", "ptmPosition": 11}]),
+                                         {"ligand": {"id": "B", "ccdCodes": ["GDP"]}},
+                                         {"ligand": {"id": "C", "ccdCodes": ["DAL"]}}]), [], AF3_FAMILIES),
         # (a bond naming an atom its residue does not have is refused by name - here chai1's and openbind0's dropped
         # terminal OXT, and a mistyped name for everyone - not bonded to the residue regardless)
         # (protenix and OpenDDE drop the leaving group at a declared bond: a head-to-tail cyclic peptide's C-terminal
@@ -357,7 +365,7 @@ def cases():
     if os.path.isdir(AF3_EXAMPLES):
         for name in sorted(os.listdir(AF3_EXAMPLES)):
             if name.endswith(".json"):
-                out.append((f"example-{name[:-5]}", "af3", os.path.join(AF3_EXAMPLES, name), [], ["af3", "boltz2", "rosettafold3"]))
+                out.append((f"example-{name[:-5]}", "af3", os.path.join(AF3_EXAMPLES, name), [], ["af3", "boltz2", "rosettafold3", "protenix2", "opendde", "openbind0", "intellifold2"]))
                 out.append((f"ef2-example-{name[:-5]}", "ef2", os.path.join(AF3_EXAMPLES, name), [], ["ef2"]))
                 out.append((f"bioemu2-example-{name[:-5]}", "bioemu2", os.path.join(AF3_EXAMPLES, name), [], ["bioemu2"]))
     return out

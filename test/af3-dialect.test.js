@@ -116,6 +116,9 @@ describe("the dialect table", () => {
       // its reference conformers per `ref_space_uid`. Missing here, it was
       // worth 2.89e-2 -> 2.47e-2 on openbind0's sequence-featurised
       // `target_feat` against af3-any-model. See shared/af3/featurise/featurise.js.
+      // (a component's restype off its own CCD type and letter, as Protenix's add_cano_seq_resname - colabfold-cpp
+      // 1798678, dcaf5ec)
+      "ccdRestype",
       // (an unknown amino acid as the CCD's UNK, CB and CG, as Protenix's featuriser - colabfold-cpp bd31f6c)
       "ccdUnknownResidue",
       "centreRefConformers",

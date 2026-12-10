@@ -257,7 +257,11 @@ export function parseCcdComponent(text) {
     bonds: bondLoop.rows.map((row) => [bondAt(row, "atom_id_1"), bondAt(row, "atom_id_2"),
                                        (bondAt(row, "value_order") ?? "SING").toUpperCase()]),
   };
-  return { code, atoms, bonds, parent, glycan, oneLetter, graph };
+  // (its _chem_comp.type as cifValue reads it - the first word, unquoted, upper-cased - for the Protenix family's
+  // restype: ccdRestype in featurise.js)
+  const typeWord = text.match(/_chem_comp\.type\s+(\S+)/)?.[1]?.replace(/['"]/g, "").toUpperCase() ?? "";
+  const ccdType = typeWord === "?" || typeWord === "." ? "" : typeWord;
+  return { code, atoms, bonds, parent, glycan, oneLetter, graph, type: ccdType };
 }
 
 /**
@@ -278,7 +282,7 @@ export function ligandChain(components) {
   for (const component of components) {
     const from = atoms.length;
     residues.push({ code: component.code, from, count: component.atoms.length, glycan: component.glycan === true,
-                    graph: component.graph });
+                    graph: component.graph, type: component.type ?? "", oneLetter: component.oneLetter ?? null });
     atoms.push(...component.atoms);
     for (const bond of component.bonds) bonds.push({ ...bond, from: bond.from + from, to: bond.to + from });
   }
@@ -328,6 +332,7 @@ export function polymerResidue(component, isTerminal, terminalAtom = "OXT") {
     code: component.code,
     parent: component.parent ?? null,
     oneLetter: component.oneLetter ?? null,
+    type: component.type ?? "",
     graph: component.graph,
     // 🔴 EACH KEPT ATOM REMEMBERS ITS INDEX IN THE COMPONENT, because a
     // one-token modified residue is laid out by that index and NOT compacted.
