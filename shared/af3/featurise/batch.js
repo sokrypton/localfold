@@ -7,7 +7,7 @@
  */
 import { af3MsaFromA3m } from "./msa-features.js";
 import { featuriseProtein } from "./featurise.js";
-import { applyChaiMsa } from "./chai-msa.js";
+import { applyChaiMsa, chaiTables } from "./chai-msa.js";
 import { applyBoltzMsa, applyProtenixMsa, applyRf3Msa, boltzChainMsa, perChainTexts } from "./family-msa.js";
 import { applyConstraints } from "./constraints.js";
 
@@ -223,15 +223,10 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
   // ...and with one, chai's own profile, single-sequence context and row deduplication (chai-msa.js), unless every row
   // is a chain's own query, which is no alignment either (ColabFold ebbd90d)
   if (options.chaiMsaFeatures === true) {
-    const texts = alignment === null || alignment === undefined ? null
-      : typeof alignment === "string" ? { unpaired: alignment }
-        : { paired: alignment.paired ?? null, unpaired: alignment.unpairedProfile ?? alignment.unpaired ?? null };
-    const chains = sequence.split(":").map((one, index) => ({
-      sequence: one, kind: options.chainKinds?.[index] ?? "protein",
-      modifications: (options.modifications ?? []).filter((mod) => mod.chain === index)
-        .map((mod) => ({ position: mod.position, code: mod.code })),
-    }));
-    if (texts === null || !applyChaiMsa(batch, chains, texts, options.msaColumnKinds?.some((kind) => kind !== "protein") === true)) {
+    const coversNucleic = options.msaColumnKinds?.some((kind) => kind !== "protein") === true;
+    const chains = sequence.split(":").map((one, index) => ({ sequence: one, kind: options.chainKinds?.[index] ?? "protein" }));
+    const present = alignment !== null && alignment !== undefined;
+    if (!present || !applyChaiMsa(batch, chains, chaiTables(alignment, chains, coversNucleic), coversNucleic)) {
       batch.msaMask.fill(0); batch.profile.fill(0); batch.deletionMean.fill(0);
     }
   }

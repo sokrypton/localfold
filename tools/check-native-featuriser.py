@@ -545,7 +545,13 @@ def main():
     if not os.access(native, os.X_OK):
         sys.exit(f"{native} is not built (bash cuda/build.sh featurise)")
     os.makedirs(WORK, exist_ok=True)
-    ccd = [f"--ccd={os.path.abspath(a.ccd)}"] if a.ccd else []
+    # (without --ccd, the native side fetches each component from the RCSB into a cache of its own made for this run, as the
+    # JavaScript fetches it: its standing cache, ~/.cache/localfold/ccd, keeps a component as it was the day it was
+    # first fetched, and the RCSB revises them - HEM's ideal coordinates on 2026-11-20 - so the two read different
+    # conformers of one code and the gate blamed the featurisers. BioEmu2's exporter is the exception: it reads that
+    # standing cache itself, as its native twin does, so its native side keeps it)
+    ccd_dir = os.path.join(WORK, f"ccd-{os.getpid()}")
+    ccd = [f"--ccd={os.path.abspath(a.ccd)}"] if a.ccd else [f"--ccd-dir={ccd_dir}"]
     failed, passed, skipped = [], 0, 0
     for case in cases():
         name, port, spec, extra, families = case[:5]
@@ -569,7 +575,7 @@ def main():
             if port == "bioemu2":
                 common = [f"--job={job_path}", *args]
                 js_code, js_said, js_s = run([*NODE, os.path.join(REPO, "tools", "native-ref", "bioemu2", "export_input.mjs"), base + "/js", *common])
-                nv_code, nv_said, nv_s = run([native.replace("af3-featurise", "bioemu2-featurise"), base + "/native", *common, *ccd])
+                nv_code, nv_said, nv_s = run([native.replace("af3-featurise", "bioemu2-featurise"), base + "/native", *common, *(ccd if a.ccd else [])])
                 js_said = js_said.replace(base + "/js", "<out>")
                 nv_said = nv_said.replace(base + "/native", "<out>")
             elif port == "ef2":
@@ -632,6 +638,7 @@ def main():
         else:
             passed += 1
             print(f"  ok   {name}: " + ("the native resolver fetched it (no JavaScript reference)" if network == "native-only" else "identical"))
+    shutil.rmtree(ccd_dir, ignore_errors=True)
     print(f"\n{passed} identical, {len(failed)} differ" + (f": {', '.join(failed)}" if failed else ""))
     sys.exit(1 if failed else 0)
 
