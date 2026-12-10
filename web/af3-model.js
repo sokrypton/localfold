@@ -17,7 +17,7 @@
 import { startFromPdb } from "../shared/af3/structure/warm-start.js";
 import { motifSlots } from "../cpu/af3/diffusion/inpaint.js";
 import { ccdUrl, parseCcdComponent, ligandChain } from "../shared/af3/featurise/ccd-component.js";
-import { smilesComponent } from "../shared/chem/component.js";
+import { smilesComponent, rdkitAromatic } from "../shared/chem/component.js";
 import { CROSSLINKER_COMPONENTS } from "../shared/chem/crosslinkers.js";
 import { af3BatchFromA3m } from "../shared/af3/featurise/batch.js";
 import { featuriserDialect, templatePolicyFor } from "../shared/af3/dialect.js";
@@ -449,7 +449,9 @@ export async function foldAf3(options) {
       if (!response.ok) {
         throw new Error(`No chemical component ${code} at the PDB (${response.status})`);
       }
-      componentCache.set(code, parseCcdComponent(await response.text()));
+      // (Boltz-2's bonds typed by RDKit's aromaticity: the dialect's rdkitCcdBonds)
+      const parsed = parseCcdComponent(await response.text());
+      componentCache.set(code, options.weights?.trunk?.dialect?.rdkitCcdBonds === true ? rdkitAromatic(parsed) : parsed);
     }
     return componentCache.get(code);
   };

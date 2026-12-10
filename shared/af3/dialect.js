@@ -88,6 +88,7 @@ export const ALPHAFOLD3 = Object.freeze({
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   // OpenDDE's and protenix's inference augmentation: each centred conformer moved by U(-1, 1) per axis (featurise.js)
@@ -413,6 +414,7 @@ export const OPENBIND0 = Object.freeze({
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: "normal",   // (AF3's random_augmentation, atomworks' and OpenFold3's: each conformer centred, uniformly rotated, N(0, 1) per axis)
@@ -608,6 +610,7 @@ export const OPENDDE = Object.freeze({
   chaiConformers: false,
   protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: true,
@@ -927,6 +930,7 @@ export const PROTENIX2 = Object.freeze({
   chaiConformers: false,
   protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: true,
@@ -1180,6 +1184,10 @@ export const BOLTZ2 = Object.freeze({
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: true,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  // 🔴 A DICTIONARY COMPONENT'S BONDS TYPED BY RDKit's AROMATICITY, as Boltz-2's mols/ hold them: the CCD's
+  // pdbx_aromatic_flag is N on guanine's six-ring, uracil, a pyridone (ccd-component.js rdkitAromatic; colabfold-cpp
+  // c2b9fb3, boltz 2.2.1 schema.py:766)
+  rdkitCcdBonds: true,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: true,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: false,
@@ -1312,6 +1320,7 @@ export const INTELLIFOLD2 = Object.freeze({
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
   intellifold2Conformers: true,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: true,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: "global",   // (its featurizer: ONE uniform rotation and N(0, 1) shift for the whole ref_pos, uncentred - center_random_augmentation(centering=False))
@@ -1539,6 +1548,7 @@ export const ROSETTAFOLD3 = Object.freeze({
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: "normal",   // (AF3's random_augmentation, atomworks' and OpenFold3's: each conformer centred, uniformly rotated, N(0, 1) per axis)
@@ -1697,6 +1707,7 @@ export const CHAI1 = Object.freeze({
   chaiConformers: true,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: false,

@@ -263,3 +263,32 @@ export function nameSmilesLigands(strings) {
     return named.get(text);
   });
 }
+
+const RDKIT_ORGANIC = new Set([5, 6, 7, 8, 9, 14, 15, 16, 17, 33, 34, 35, 52, 53]);
+
+/**
+ * A dictionary component's bonds typed by RDKit's aromaticity, as Boltz-2's mols/ hold them (the dialect's
+ * `rdkitCcdBonds`): the CCD's pdbx_aromatic_flag is N on guanine's six-ring, uracil, a pyridone, where RDKit calls
+ * them aromatic. A component with an atom outside RDKit's organic set (a metal complex) is returned unchanged
+ * (colabfold-cpp c2b9fb3: chem.h rdkitAromatic).
+ */
+export function rdkitAromatic(component) {
+  const index = new Map();
+  const atoms = [];
+  for (const atom of component.atoms) {
+    if (!RDKIT_ORGANIC.has(atom.element)) return component;
+    index.set(atom.name, atoms.length);
+    atoms.push({ symbol: ELEMENT_SYMBOLS[atom.element - 1], element: atom.element, aromatic: false,
+                 charge: Math.trunc(atom.charge), isotope: 0, hydrogens: 0, chirality: null, mapClass: 0, bracket: false });
+  }
+  const bonds = [];
+  for (const [x, y, order] of component.graph.bonds) {
+    const hx = !index.has(x), hy = !index.has(y);                // (hydrogens)
+    if (!hx && !hy) {
+      bonds.push({ from: index.get(x), to: index.get(y), order: order === "DOUB" ? 2 : order === "TRIP" ? 3 : 1,
+                   direction: null, ring: false, side: [0, 0] });
+    } else if (!hx || !hy) atoms[index.get(hx ? y : x)].hydrogens += 1;
+  }
+  const orders = rdkitBondOrders({ atoms, bonds });
+  return { ...component, bonds: component.bonds.map((bond, k) => ({ ...bond, order: orders[k] })) };
+}

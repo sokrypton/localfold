@@ -211,7 +211,7 @@ if (sequence !== "") {
   // --ligands=GOL,ATP (CCD codes, fetched from the RCSB), --smiles=OCC(O)CO|..., --kinds=protein,dna
   // (one per ":"-chain), --modify=SEP@3[@chain] (the position as tools/gpu/probe-modified.js takes it, chain index from 0)
   const { ccdUrl, parseCcdComponent, ligandChain } = await import(`${repo}/shared/af3/featurise/ccd-component.js`);
-  const { nameSmilesLigands, smilesComponent } = await import(`${repo}/shared/chem/component.js`);
+  const { nameSmilesLigands, smilesComponent, rdkitAromatic } = await import(`${repo}/shared/chem/component.js`);
   // a job's own userCCD first (each data_ block one component), then the RCSB
   const userComponents = new Map();
   if (jobUserCcd) {
@@ -228,7 +228,8 @@ if (sequence !== "") {
     if (CROSSLINKER_COMPONENTS[code] !== undefined) return parseCcdComponent(CROSSLINKER_COMPONENTS[code]);
     const response = await fetch(ccdUrl(code));
     if (!response.ok) throw new Error(`could not fetch ${code}: ${response.status}`);
-    return parseCcdComponent(await response.text());
+    const component = parseCcdComponent(await response.text());
+    return dialect?.rdkitCcdBonds === true ? rdkitAromatic(component) : component;
   };
   const ligands = [];
   const modifications = [];
