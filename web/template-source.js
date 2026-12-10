@@ -441,6 +441,25 @@ export function describeCoverage(coverage) {
 }
 
 /**
+ * 🔴 A CHAIN THE MULTIMER'S SLOT DOES NOT COVER IS RESTYPE 0, NOT GAP: AlphaFold-Multimer's own pipeline pads it so
+ * (msa_pairing._pad_templates) and ColabFold's mock template is all alanine (colabfold 1.6.3 batch.py:134-143). The
+ * page had kept it gaps, as the native exporter used to (colabfold-cpp 80ecd6b; tools/native-ref/af2/export_input.mjs
+ * `--template-pad`). Only a whole untemplated chain - a templated chain's unaligned residues stay gaps.
+ *
+ * @param {{aatype: Int32Array}} slot  changed in place
+ * @param {number[]} chainLengths
+ * @param {Set<number>} templated  the chains a template covers
+ */
+export function padUntemplatedChains(slot, chainLengths, templated) {
+  let offset = 0;
+  chainLengths.forEach((length, at) => {
+    if (!templated.has(at)) slot.aatype.fill(0, offset, offset + length);
+    offset += length;
+  });
+  return slot;
+}
+
+/**
  * AlphaFold 2 multimer's one template slot, from per-chain atom37 slots that
  * `buildTemplate` wrote at each chain's offset over the same token axis.
  *

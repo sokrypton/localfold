@@ -85,7 +85,8 @@ import {
 } from "./fold-session.js";
 import { looksLikeZip, readZip, writeZip } from "./zip.js";
 import { createEntityList } from "./entity-ui.js";
-import { buildTemplate, describeCoverage, fetchStructure, mergeAtom37Templates, parseSource } from "./template-source.js";
+import { buildTemplate, describeCoverage, fetchStructure, mergeAtom37Templates, padUntemplatedChains, parseSource }
+  from "./template-source.js";
 import { IMPOSSIBLE_FOLD, isImpossibleFold } from "./impossible-fold.js";
 import { fetchMmseqs2Templates } from "../shared/input/mmseqs2-api.js";
 import { RuntimeEstimator } from "../webgpu/runtime/cost-model.js";
@@ -3856,6 +3857,7 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     chainPairIptm: result.confidence.chainPairIptm,
     chainPtm: result.confidence.chainPtm,
     chainIptm: result.confidence.chainIptm,
+    tokenFrame: result.confidence.tokenFrame,
     contactProbs: result.contacts,
   };
   const finalDense = toDensePositions(result.features, result.coordinates);
@@ -5454,6 +5456,7 @@ async function fold(event) {
         }));
       }
       af2Template = built.length === 1 ? built[0] : mergeAtom37Templates(built, sequence.length);
+      if (multimer) padUntemplatedChains(af2Template.slot, chainLengths, seen);
       throwIfAborted(signal);
     }
 

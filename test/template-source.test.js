@@ -1,6 +1,6 @@
 import { describe, expect, it } from "./harness.js";
 import {
-  buildTemplate, describeCoverage, fetchStructure, mapToQuery, parseSource,
+  buildTemplate, describeCoverage, fetchStructure, mapToQuery, padUntemplatedChains, parseSource,
   residuesFromCif,
 } from "../web/template-source.js";
 import { chainResidues } from "../shared/af3/featurise/template-input.js";
@@ -285,5 +285,15 @@ HETATM 9 O HOH A 900 9.0 9.0 9.0 1.0
     const built = buildTemplate({ text: cif, chain: "A", tokens: 2 });
     expect(built.coverage.residues).toBe(2);
     expect(built.coverage.atoms).toBe(8);
+  });
+});
+
+// 🔴 AlphaFold-Multimer pads a chain no template covers with restype 0 - alanine, as ColabFold's mock template - and
+// not with gaps (colabfold-cpp 80ecd6b). A templated chain's own unaligned residues stay gaps.
+describe("padUntemplatedChains", () => {
+  it("types a whole untemplated chain 0 and leaves a templated chain's gaps", () => {
+    const slot = { aatype: Int32Array.of(4, GAP_AATYPE, 7, GAP_AATYPE, GAP_AATYPE, GAP_AATYPE) };
+    padUntemplatedChains(slot, [3, 3], new Set([0]));
+    expect(Array.from(slot.aatype)).toEqual([4, GAP_AATYPE, 7, 0, 0, 0]);
   });
 });
