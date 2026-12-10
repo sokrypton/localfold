@@ -123,8 +123,8 @@ ways, and none of them is a submodule.
   `webgpu/runtime/device.js` and `webgpu/runtime/wgsl-compat.js` for its own engine's device request and Firefox WGSL
   rewrites). `npm run sync:localfold [<commit>]` (`tools/sync-localfold.mjs`) reads those files with `git show
   <commit>:<path>` from a LocalFold checkout (`../localfold`, or `LOCALFOLD_DIR`), follows every relative import, and
-  copies the whole closure into `vendor/localfold-<commit>/`, keeping LocalFold's layout. `web/localfold.js` and
-  `webgpu/localfold-runtime.js` re-export it. At commit 1edc50a7 that is about 190 files: webgpu, webgl, shared,
+  copies the whole closure into `vendor/localfold-<commit>/`, keeping LocalFold's layout. Two generated
+  files in rfd4-proteina-webgpu re-export it, one for the refold entries and one for the runtime. At commit 1edc50a7 that is about 190 files: webgpu, webgl, shared,
   cpu and a few web.
   - **Never edit `vendor/` there.** A bug in vendored code is fixed in LocalFold and re-synced. That rule is what
     keeps the two from diverging; it does for the web code what the submodule pins do for `cuda/` and `metal/`.
@@ -134,9 +134,9 @@ ways, and none of them is a submodule.
     that their import closure still resolves.
   - The commit in the vendor path is the cache-busting: a re-sync is a new directory, so a browser never mixes two
     LocalFold versions.
-- **RFD4-Proteina's JavaScript lives there, not here.** `webgpu/rfd4p`, `webgl/rfd4p`, `shared/rfd4p` and
-  `cpu/rfd4p` are in rfd4-proteina-webgpu; LocalFold's `main` has none (they remain on the local `local-design`
-  branch). `cpu/rfd4p` is the CPU reference that colabfold-cuda's `rfd4p/README.md` ("Against LocalFold's CPU
+- **RFD4-Proteina's JavaScript lives there, not here.** Its `rfd4p` folders under webgpu, webgl, shared and cpu are
+  in rfd4-proteina-webgpu; LocalFold's `main` has none (they remain on the local `local-design`
+  branch). Its cpu `rfd4p` folder is the CPU reference that colabfold-cuda's `rfd4p/README.md` ("Against LocalFold's CPU
   (JavaScript) reference") was measured against. `docs/RFD4P-FROM-LOCALDESIGN.md` here records what that repository
   measured on its kernels.
 - **The native `cf-rfd4p` reads its weights.** `cpp/featurise/fetch.h` fetches the int8 RFD4-Proteina bundle from
