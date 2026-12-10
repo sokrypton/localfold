@@ -227,7 +227,7 @@ export async function buildTargetFeat(batch, weights, device) {
 }
 
 import { uniformFrom, normalFrom } from "../../shared/af3/random.js";
-import { msaDrawRows, msaNativeRows, gatherRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
+import { msaDrawRows, msaNativeRows, nativeMsaCutoff, gatherRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
   from "../../shared/af3/msa-draw.js";
 export { uniformFrom, normalFrom } from "../../shared/af3/random.js";
 
@@ -762,7 +762,8 @@ async function foldHolding(device, batch, weights, options, held) {
   const slotOcc = slotMsa ? msaChainOccupancy(batch.msa, batch.msaMask, tokens, slotChains.chainOf, slotChains.chains) : null;
   const msaRowsOf = (pass) => {
     const seed = options.seed ?? 20260831;
-    const chosen = nativeMsa ? msaNativeRows(seed, options.msaDraw === "once" ? 0 : pass, msaPool)
+    const chosen = nativeMsa ? msaNativeRows(seed, options.msaDraw === "once" ? 0 : pass, msaPool,
+      nativeMsaCutoff(batch.numMsa))
       : msaDrawRows(msaDrawMode, seed, pass, msaPool, msaCap);
     const rows = nativeMsa ? Math.min(msaPool, 2 ** Math.ceil(Math.log2(chosen.length))) : chosen.length;
     const src = slotMsa ? msaSlotSources(chosen, slotOcc, msaPool, slotChains.chains, seed, pass, !chaiRows) : null;

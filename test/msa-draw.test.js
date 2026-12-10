@@ -2,7 +2,7 @@
 // cuda/af3 and metal/af3 draw with the twin, the page with this, and a seed has to name the same rows on all three.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { msaDraw, msaDrawRows, gatherRows, packMsa, msaNativeRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold,
+import { msaDraw, msaDrawRows, gatherRows, packMsa, msaNativeRows, nativeMsaCutoff, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold,
   mcDropoutKeep, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows } from "../shared/af3/msa-draw.js";
 
 test("a draw is `count` distinct rows of the pool, ascending", () => {
@@ -71,6 +71,15 @@ test("protenix's native draw: a count from 1 to all, uncapped, as msa_draw.h dra
     assert.deepEqual([rows.length, rows[0], weighted, mcDropoutKey(seed, pass)], [count, first, sum, key]);
   }
   assert.deepEqual(msaDrawRows("native", 1, 2, 5631, 1024), msaNativeRows(1, 2, 5631));
+  // ...and a cutoff below 1024 (the page's MSA dial, protenix's sample_cutoff) caps the count, the C++'s rows at 16
+  // (colabfold-cpp a8cda39; checked against msa_draw.h), and none at 1024 or above
+  for (const [seed, pass, first, sum] of [[1, 2, 156, 432890], [4294967297, 1, 97, 473551]]) {
+    const rows = msaNativeRows(seed, pass, 5631, nativeMsaCutoff(16));
+    let weighted = 0;
+    rows.forEach((row, at) => { weighted += row * (at + 1); });
+    assert.deepEqual([rows.length, rows[0], weighted], [16, first, sum]);
+  }
+  assert.deepEqual(msaNativeRows(1, 2, 5631, nativeMsaCutoff(1024)), msaNativeRows(1, 2, 5631));
   // a single row is always itself, and the counts span the pool
   assert.deepEqual(Array.from(msaNativeRows(9, 4, 1)), [0]);
   const counts = Array.from({ length: 200 }, (_, pass) => msaNativeRows(3, pass, 100).length);
