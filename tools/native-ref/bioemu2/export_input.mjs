@@ -33,7 +33,7 @@
 import { readFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync, renameSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
-import { featuriseBioemu2, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD } from "../../../shared/bioemu2/featurise.js";
+import { featuriseBioemu2, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD, a3mRows } from "../../../shared/bioemu2/featurise.js";
 import { ccdUrl, ELEMENT_SYMBOLS } from "../../../shared/af3/featurise/ccd-component.js";
 import { STANDARD_COMPONENTS } from "../../../shared/af3/featurise/standard-components.js";
 import { CROSSLINKER_COMPONENTS } from "../../../shared/chem/crosslinkers.js";
@@ -54,8 +54,11 @@ if (option("job", "") !== "") json = JSON.parse(readFileSync(option("job", ""), 
 else {
   json = { sequences: option("sequence", "").split(":").map((s, i) => ({ protein: { id: String.fromCharCode(65 + i), sequence: s.toUpperCase() } })) };
 }
-const job = bioemu2JobFromAf3Json(json);
-const mode = option("mode", "structure");
+const job = bioemu2JobFromAf3Json(json, { a3mGiven: option("a3m", "") !== "", pairedA3mGiven: option("paired-a3m", "") !== "" });
+// (--propagate-from samples in equilibrium mode, its default there: colabfold-cpp 3b6b4f1)
+const propagating = option("propagate-from", "") !== "";
+const mode = option("mode", propagating ? "equilibrium" : "structure");
+if (propagating && mode !== "equilibrium") throw new Error(`--propagate-from samples in equilibrium mode, not --mode=${mode}`);
 if (!(mode in METHOD)) throw new Error(`--mode=${mode}: structure or equilibrium`);
 
 // ---- the components the job names, resolved before the (synchronous) featuriser runs: the job's userCCD, the
@@ -117,12 +120,19 @@ const alignmentsOf = (arg) => {
 };
 const unpairedA3ms = alignmentsOf(option("a3m", ""));
 const pairedA3ms = alignmentsOf(option("paired-a3m", ""));
+if (pairedA3ms !== null && unpairedA3ms === null) throw new Error("--paired-a3m needs --a3m beside it");
 if (unpairedA3ms !== null) {
   if (option("a3m", "").split(",").length === 1) {
-    const bySequence = new Map(proteins.map((c, at) => [c.sequence.toUpperCase(),
-      { unpaired: unpairedA3ms[at], paired: pairedA3ms?.[at] ?? null }]));
+    // (a homomer's alignment may be one copy wide: the later pieces are empty - colabfold-cpp 19481ee)
+    const bySequence = new Map();
+    proteins.forEach((c, at) => {
+      if (a3mRows(unpairedA3ms[at]).length > 0) {
+        bySequence.set(c.sequence.toUpperCase(), { unpaired: unpairedA3ms[at], paired: pairedA3ms?.[at] ?? null });
+      }
+    });
     for (const chain of proteins) {
       const found = bySequence.get(chain.sequence.toUpperCase());
+      if (found === undefined) throw new Error(`the merged alignment has no columns for chain ${chain.id}`);
       chain.unpairedMsa = found.unpaired;
       chain.pairedMsa = found.paired;
     }
@@ -245,6 +255,9 @@ const atomsOfChain = new Map(chainOrder.map((id) => [id, []]));
 atomKeys.forEach((key, atom) => atomsOfChain.get(key[0]).push(atom));
 const records = [];
 const outTokens = [], tokenChainIds = [], tokenResIds = [];
+// each written atom (BioEmu2 atom, chain, residue, residue name, atom name, element, mol type + 1, HETATM) and its place
+// among them, which the declared bonds below are written as (colabfold-cpp d63f50f)
+const atomMetadata = [], atomOrder = new Map();
 const polymer = new Map(job.chains.map((c) => [c.id, ["protein", "rna", "dna"].includes(c.kind)]));
 const modified = new Map(job.chains.map((c) => [c.id, new Set((c.modifications ?? []).map((m) => m.position))]));
 let serial = 1;
@@ -265,6 +278,8 @@ chainOrder.forEach((id, c) => {
     const element = topology.element[atom] === 0 ? "X" : ELEMENT_SYMBOLS[topology.element[atom] - 1] ?? "X";
     const symbol = element.length === 1 ? element : element[0] + element.slice(1).toLowerCase();
     const field = name.length < 4 && symbol.length === 1 ? ` ${name}`.padEnd(4) : name.padEnd(4).slice(0, 4);
+    atomOrder.set(`${id}\u0000${residue}\u0000${name}`, atomOrder.size);
+    atomMetadata.push([atom, id, residue, resName, name, symbol.toUpperCase(), topology.molType[atom] + 1, het ? 1 : 0]);
     records.push((het ? "HETATM" : "ATOM  ") + String(serial % 100000).padStart(5) + " " + field + " "
       + resName.slice(0, 3).padStart(3) + " " + letter + String(residue).padStart(4) + "    "
       + Math.floor(atom / 1000).toFixed(3).padStart(8) + (atom % 1000).toFixed(3).padStart(8) + (0).toFixed(3).padStart(8)
@@ -281,7 +296,12 @@ const links = pdbLinkRecords(records, (job.bondedAtomPairs ?? []).map((pair) =>
 const pdb = [...links, ...records].join("\n") + "\nEND\n";
 writeFileSync(`${out}/pdb.template`, pdb);
 writeFileSync(`${out}/confidence.template.json`, JSON.stringify({
-  tokens: outTokens, token_chain_ids: tokenChainIds, token_res_ids: tokenResIds,
+  tokens: outTokens, token_chain_ids: tokenChainIds, token_res_ids: tokenResIds, atoms: atomMetadata,
+  bonds: (job.bondedAtomPairs ?? []).map((pair) => pair.map(([id, residue, atom]) => {
+    const at = atomOrder.get(`${id}\u0000${residue}\u0000${atom}`);
+    if (at === undefined) throw new Error("Output bond references a missing atom");
+    return at;
+  })),
 }));
 writeFileSync(`${out}/model.idx.tmp`, lines.join("\n") + "\n");
 renameSync(`${out}/model.idx.tmp`, `${out}/model.idx`);

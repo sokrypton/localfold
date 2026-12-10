@@ -76,6 +76,8 @@ const add = (name, value) => {
     let v;
     try { v = value[key]; } catch { continue; }
     if (typeof v === "function" || typeof v === "string") continue;
+    // (a modified residue's CCD stereocentres are read through chiralKeys, which is not exported either - entries.h)
+    if (key === "stereo" && /\.modifiedSpans\.\d+\.atoms\.\d+$/.test(name)) continue;
     add(`${name}.${key}`, v);
   }
 };
@@ -273,11 +275,14 @@ if (dialect?.chaiTokenEmbedding === true) delete batch.bondMatrix;
 {
   const { packMsa } = await import(`${repo}/shared/af3/msa-draw.js`);
   const exported = {};
+  // (chiralKeys is read by the stereocentres below, not as a batch tensor; outputAsymId follows the batch -
+  // cuda/cpp/featurise entries.h addBatch and af3_export.h)
   for (const key in batch) {
     if (key === "msa") exported.msaPacked = packMsa(batch.msa, batch.msaMask, batch.deletionMatrix);
-    else if (key !== "msaMask" && key !== "deletionMatrix") exported[key] = batch[key];
+    else if (!["msaMask", "deletionMatrix", "chiralKeys", "outputAsymId"].includes(key)) exported[key] = batch[key];
   }
   add("batch", exported);
+  add("batch.outputAsymId", batch.outputAsymId);
 }
 // chai1's tokens read ESM2 3B, which native runs (cuda/plm/esm2.cuh, --esm-bundle): each protein chain's token ids and
 // every token's row (shared/af3/featurise/esm2-input.js) - unless the batch already carries the embeddings (a dump's)

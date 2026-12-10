@@ -841,6 +841,9 @@ export function featuriseProtein(sequence, options = {}) {
   // atomised residue - the preceding residue to its N, and its C to the
   // following residue, each way round. Without them the phosphoserine is a
   // ligand floating beside the chain as far as the pair track is concerned.
+  // each token's chain as the job names it, before rf3 groups covalently bonded components into one model unit below:
+  // the chains a structure is written out under (colabfold-cpp d63f50f)
+  const outputAsymId = Int32Array.from(asymId);
   const bondedGroups = [
     // 🔴 A ONE-TOKEN MODIFIED RESIDUE CONTRIBUTES NO TOKEN-TOKEN BONDS. Its
     // bonds are INSIDE the token, and `base + bond.from` only means a token
@@ -1984,7 +1987,7 @@ export function featuriseProtein(sequence, options = {}) {
     shape: { tokens, dense: DENSE, subsets, queries: QUERIES, keys },
     aatype, profile, deletionMean,
     msa, msaMask, deletionMatrix,
-    residueIndex, tokenIndex, asymId, entityId, symId, seqMask,
+    residueIndex, tokenIndex, asymId, entityId, symId, seqMask, outputAsymId,
     refPos, refMask, refElement, refCharge, refAtomNameChars, refSpaceUid,
     displayAtomNameChars,
     // AF3 keeps these separate and they are equal for a protein-only chain:
