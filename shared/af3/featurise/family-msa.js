@@ -486,11 +486,16 @@ function pxDedup(m) {
   m.seqs.forEach((s, i) => { const key = s.replace(/[a-z]/g, ""); if (!seen.has(key)) { seen.add(key); seqs.push(s); descs.push(m.descs[i]); } });
   return { seqs, descs };
 }
-/** Protenix's codes (20 amino acids, UNK 20, RNA A G C U N 21-25, DNA 26-30, gap 31); -1 an insertion */
+/**
+ * Protenix's codes (20 amino acids, UNK 20, RNA A G C U N 21-25, DNA 26-30, gap 31); -1 an insertion. A nucleic chain's
+ * other capitals are its N (protenix/data/constants.py:350-369 MSA_RNA_SEQ_TO_ID, MSA_DNA_SEQ_TO_ID: A-Z first;
+ * colabfold-cpp 0b70dfb, bd61fd5)
+ */
 function pxCode(c, kind) {
   if (c === "-") return 31;
-  if (kind === "rna") return { A: 21, G: 22, C: 23, U: 24, N: 25 }[c] ?? -1;
-  if (kind === "dna") return { A: 26, G: 27, C: 28, T: 29, N: 30 }[c] ?? -1;
+  const capital = c >= "A" && c <= "Z";
+  if (kind === "rna") return { A: 21, G: 22, C: 23, U: 24 }[c] ?? (capital ? 25 : -1);
+  if (kind === "dna") return { A: 26, G: 27, C: 28, T: 29 }[c] ?? (capital ? 30 : -1);
   const special = { B: 3, Z: 6, U: 4, J: 20, O: 20, X: 20 }[c];
   if (special !== undefined) return special;
   const k = "ARNDCQEGHILKMFPSTWYV".indexOf(c);

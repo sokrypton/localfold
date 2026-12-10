@@ -279,6 +279,10 @@ export function chiralKeysOf(atoms, bonds, from = 0, count = atoms.length) {
     if (atoms[c].stereo !== true) continue;
     const bonded = [...(neighbours.get(c) ?? [])].sort((x, y) => x - y);
     if (bonded.length !== 3 && bonded.length !== 4) continue;
+    // (not a P or S bonded to two oxygens, R or S in the CCD as ATP's PA and PB are: atomworks 2.2.1
+    // rdkit_utils.py:250-273 get_chiral_centers; colabfold-cpp c312a85)
+    if ((atoms[c].element === 15 || atoms[c].element === 16)
+        && bonded.filter((k) => atoms[k].element === 8).length >= 2) continue;
     for (let a = 0; a < bonded.length; a += 1) for (let b = a + 1; b < bonded.length; b += 1)
       for (let d = b + 1; d < bonded.length; d += 1) {
         const side = [bonded[a], bonded[b], bonded[d]];
