@@ -476,7 +476,7 @@ export const AF3_MAX_PAIRED_ROWS = 8192;
  *   pair (anything but protein), which takes the query row and gaps
  * @returns {?string}
  */
-export function pairA3msBySpecies(a3mTexts, { anyLetter = false, pairable = undefined } = {}) {
+export function pairA3msBySpecies(a3mTexts, { anyLetter = false, pairable = undefined, picked = undefined } = {}) {
   const alignments = a3mTexts.map((text) => parseA3m(text, { anyLetter }));
   const speciesRows = alignments.map((alignment, chain) => {
     const rows = new Map();
@@ -525,6 +525,8 @@ export function pairA3msBySpecies(a3mTexts, { anyLetter = false, pairable = unde
     seen += block.length;
     if (seen >= AF3_MAX_PAIRED_ROWS) break;
   }
+  // (each paired row's record in every chain, -1 none, for rowAlignBySpecies)
+  if (picked !== undefined) picked.push(...selected.slice(0, AF3_MAX_PAIRED_ROWS));
   const lines = [];
   for (const row of selected.slice(0, AF3_MAX_PAIRED_ROWS)) {
     const parts = row.map((index, chain) => (
@@ -536,6 +538,54 @@ export function pairA3msBySpecies(a3mTexts, { anyLetter = false, pairable = unde
     lines.push(`>${label}`, parts.join(""));
   }
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * That species pairing written back into each chain's own A3Ms, for the pools that read row k of every chain as one
+ * organism (Boltz-2, IntelliFold-2, RF3, Chai-1, the Protenix family); a hit with no partner joins its chain's unpaired
+ * rows. Only for raw hit lists - AF3's own pipeline's pairedMsa: some row names two species, and the depths are unequal
+ * (unless the pool refuses those, as Protenix's does) or at the pipeline's 50,000 cap. A row-aligned block such as
+ * ColabFold's stays as given, and this returns null (colabfold-cpp fc7437d, msa.h rowAlignBySpecies).
+ *
+ * @param {number[][]} picked pairA3msBySpecies's rows
+ * @param {boolean} refusesUnequal
+ * @param {string[]} paired each chain's own pairedMsa ("" none)
+ * @param {string[]} unpaired each chain's own unpairedMsa
+ * @returns {?{paired: string[], unpaired: string[]}}
+ */
+export function rowAlignBySpecies(picked, refusesUnequal, paired, unpaired) {
+  const PIPELINE_CAP = 50000;   // (AF3's data/pipeline.py: its UniProt search's max_sequences)
+  const alignments = paired.map((text) => (text === "" ? null : parseA3m(text, { anyLetter: true })));
+  const depths = new Set();
+  const speciesOf = new Map();  // each row's, in the first chain that names one
+  let mixed = false;
+  for (const a of alignments) {
+    const depth = a === null ? 0 : a.descriptions.length;
+    if (depth > 1) depths.add(depth);
+    for (let row = 1; row < depth && !mixed; row += 1) {
+      const species = uniprotSpecies(a.descriptions[row]);
+      if (species === "") continue;
+      if (!speciesOf.has(row)) speciesOf.set(row, species);
+      mixed = speciesOf.get(row) !== species;
+    }
+  }
+  if (!mixed || (depths.size > 1 ? refusesUnequal : Math.min(...depths) < PIPELINE_CAP)) return null;
+  const outPaired = paired.slice(), outUnpaired = unpaired.slice();
+  alignments.forEach((a, c) => {
+    const depth = a === null ? 0 : a.descriptions.length;
+    if (depth < 2) return;
+    const record = (row) => `>${a.descriptions[row]}\n${a.rawSequences[row]}\n`;
+    const used = new Set();
+    let text = "";
+    for (const row of picked) {
+      text += row[c] < 0 ? `>-\n${"-".repeat(a.sequences[0].length)}\n` : record(row[c]);
+      used.add(row[c]);
+    }
+    outPaired[c] = text;
+    outUnpaired[c] += outUnpaired[c] === "" ? record(0) : "\n";
+    for (let row = 1; row < depth; row += 1) if (!used.has(row)) outUnpaired[c] += record(row);
+  });
+  return { paired: outPaired, unpaired: outUnpaired };
 }
 
 /**
@@ -569,21 +619,34 @@ export function mergeJobAlignments(perChain, chains, chainKinds) {
     : null);
   // a pairedMsa whose rows name UniProt species (AF3's own pipeline) is paired by species, as AF3 pairs it;
   // one without (ColabFold's, row-aligned already) row by row
+  const ownPaired = perChain.paired.map((t) => t ?? ""), ownUnpaired = perChain.unpaired.map((t) => t ?? "");
+  // (and those hits written back row-aligned into each chain's own texts, for the pools that read them by position -
+  // per whether the pool refuses unequal depths: rowAlignBySpecies)
+  let bySpeciesRows = null;
   const paired = () => {
     if (!perChain.paired.some(Boolean)) return null;
     if (perChain.paired.length > 1) {
+      const picked = [];
       const bySpecies = pairA3msBySpecies(fill(perChain.paired),
-        { anyLetter, pairable: chainKinds.map((kind) => kind === "protein") });
-      if (bySpecies !== null) return bySpecies;
+        { anyLetter, pairable: chainKinds.map((kind) => kind === "protein"), picked });
+      if (bySpecies !== null) {
+        bySpeciesRows = {
+          unequal: rowAlignBySpecies(picked, false, ownPaired, ownUnpaired),
+          equalOnly: rowAlignBySpecies(picked, true, ownPaired, ownUnpaired),
+        };
+        return bySpecies;
+      }
     }
     return merged(perChain.paired);
   };
+  const pairedText = paired();
   return {
     // (and each chain's own texts as the job gave them: the family builders - Protenix's, RoseTTAFold3's, Boltz-2's -
     // read a chain's alignment with its own records, where splitting the merged one back hands each chain the merge's
     // gap padding as rows; the native exporter reads the job's own texts the same way - perChainTexts)
-    alignment: { unpaired: merged(perChain.unpaired), paired: paired(),
-                 perChain: { unpaired: perChain.unpaired.map((t) => t ?? ""), paired: perChain.paired.map((t) => t ?? "") } },
+    alignment: { unpaired: merged(perChain.unpaired), paired: pairedText,
+                 perChain: { unpaired: ownUnpaired, paired: ownPaired,
+                             ...(bySpeciesRows === null ? {} : { bySpecies: bySpeciesRows }) } },
     msaColumnKinds: chainKinds.flatMap((kind, i) => Array(chains[i].length).fill(kind)),
   };
 }

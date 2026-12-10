@@ -277,8 +277,17 @@ if (dialect?.chaiTokenEmbedding === true) delete batch.bondMatrix;
   const exported = {};
   // (chiralKeys is read by the stereocentres below, not as a batch tensor; outputAsymId follows the batch -
   // cuda/cpp/featurise entries.h addBatch and af3_export.h)
+  // (Boltz-2's and RoseTTAFold3's per-cell species-pairing flag rides in each packed cell, bit 17 - boltz_pool.h,
+  // rf3_pool.h - where chai-1's stays a tensor of its own: entries.h)
+  const pairedBits = batch.msaPaired !== undefined && dialect?.chaiMsaFeatures !== true;
   for (const key in batch) {
-    if (key === "msa") exported.msaPacked = packMsa(batch.msa, batch.msaMask, batch.deletionMatrix);
+    if (key === "msa") {
+      exported.msaPacked = packMsa(batch.msa, batch.msaMask, batch.deletionMatrix);
+      if (pairedBits) {
+        for (let k = 0; k < exported.msaPacked.length; k += 1) if (batch.msaPaired[k]) exported.msaPacked[k] |= 1 << 17;
+        exported.msaPairedBits = 1;
+      }
+    } else if (pairedBits && key === "msaPaired") continue;
     else if (!["msaMask", "deletionMatrix", "chiralKeys", "outputAsymId"].includes(key)) exported[key] = batch[key];
   }
   add("batch", exported);
