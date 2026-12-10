@@ -41,14 +41,14 @@
  * have yet. The page reads this bundle's manifest.json beside its shards instead (web/marinfold-model.js), and the
  * Contacts row's "MarinFold (predicted)" runs it in the browser before a Helico fold (webgpu/ and webgl/marinfold/).
  *
- * 🔴 NOT YET PUBLISHED: `remote: null`, so the shards come from the export beside the page (a developer's
- * `model-marinfold-int4/`, tools/export_marinfold_model.py then the quantiser). Publishing it is: upload, pin the
- * remote here, and - if it should be a MODEL_BUNDLES entry like esmc - a write_manifest_module.py entry and module.
+ * Published 2026-12-10 at huggingface.co/sokrypton/localfold `marinfold-int4/` (int4 g32 asymmetric, 915 MiB; the
+ * quantisation study is tools/check-marinfold-quantisation.py). Its manifest.json is read beside the shards, so it has
+ * no compiled module and no shard digests - a re-upload must be a new pinned commit, never an edit under this one.
  */
 export const MARINFOLD_BUNDLE = {
   model: "marinfold",
   directory: "./model-marinfold-int4/",
-  remote: null,
+  remote: "https://huggingface.co/sokrypton/localfold/resolve/f5281a4518344f9c609568001e5a46b0715ccb87/marinfold-int4/",
   release: "marinfold-int4",
   // (it folds nothing: a picker must never offer it)
   foldingModel: false,
@@ -339,13 +339,12 @@ export const MODEL_BUNDLES = {
   // and no template.
   //
   // 424 tensors at int5 group 32 in 8 shards, 265 MiB; its contact table stays float32 (tools/export_af3_model.py
-  // MODEL_FLOAT32). 🔴 NOT YET PUBLISHED: `remote: null` until the upload to huggingface.co/sokrypton/localfold, so
-  // tools/build_site.py drops its <option> from the site (a developer with model-helico-int5/ beside the page folds it).
-  // UNBUILT on WebGPU/WebGL2 - docs/HELICO.md is the handoff.
+  // MODEL_FLOAT32). Published 2026-12-10 at huggingface.co/sokrypton/localfold `helico-int5/`.
+  // 🔴 NOT YET RUN on WebGPU/WebGL2 - docs/HELICO-WEB.md is the handoff; do not merge to main before it passes.
   helico: {
     model: "helico",
     directory: "./model-helico-int5/",
-    remote: null,
+    remote: "https://huggingface.co/sokrypton/localfold/resolve/f5281a4518344f9c609568001e5a46b0715ccb87/helico-int5/",
     release: "helico-int5",
     variable: "LOCALFOLD_INCLUDE_HELICO_MODEL",
     // ...and its contact predictor, run in the browser when the Contacts row says "MarinFold" (MARINFOLD_BUNDLE above)

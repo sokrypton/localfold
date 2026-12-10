@@ -68,10 +68,11 @@ describe("the Contacts row", () => {
 });
 
 describe("MarinFold's bundle", () => {
-  it("is Helico's contact predictor, unpublished, and never a folding model", () => {
+  it("is Helico's contact predictor, published at a pinned commit, and never a folding model", () => {
     assert.equal(MODEL_BUNDLES.helico.contactPredictor, "marinfold");
     assert.equal(MARINFOLD_BUNDLE.model, "marinfold");
-    assert.equal(MARINFOLD_BUNDLE.remote, null);
+    // a pinned commit, never `main`: a shard changing under the manifest read beside it folds noise
+    assert.match(MARINFOLD_BUNDLE.remote, /^https:\/\/huggingface\.co\/sokrypton\/localfold\/resolve\/[0-9a-f]{40}\/marinfold-int4\/$/);
     assert.ok(MARINFOLD_BUNDLE.directory.endsWith("/"));
     assert.ok(!FOLDING_FAMILIES.includes("marinfold"));
     assert.ok(!("marinfold" in MODEL_BUNDLES));   // (no generated manifest module yet: see the entry's comment)

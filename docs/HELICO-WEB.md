@@ -70,9 +70,10 @@ fold reading ~27 with contacts means the contact table is not reaching z_init. 8
 
 ## Not done
 
-- **Publishing**: `model-helico-int5` and `model-marinfold-int4` are local only (registry `remote: null`; build_site.py
-  drops the option). Upload to huggingface.co/sokrypton/localfold, then `tools/write_manifest_module.py` for both and
-  re-pin, and add the `helico` line to colabfold-cpp's generated `bundles.inc` (the one failing `npm test`).
+- **Published 2026-12-10** at huggingface.co/sokrypton/localfold commit f5281a45 (`helico-int5/`, `marinfold-int4/`),
+  and pinned in the registry - so the site build now OFFERS Helico. **Keep this branch off `main` until the run-first
+  list passes**: pushing to main is the deploy. Still to do: the `helico` line in colabfold-cpp's generated
+  `bundles.inc` (the one failing `npm test`).
 - **The native box needs cf-mfold and its weights placed by hand** (`$LOCALFOLD_MFOLD_WEIGHTS`): fetch.h has no mfold
   entry. The map comes back to the page through `--mfold-out` (colabfold-cpp#11), which worker.py passes and clears
   before each job.
