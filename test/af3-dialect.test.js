@@ -73,6 +73,8 @@ describe("the dialect table", () => {
       // window's edge is the atom COUNT. `tools/check-atom-windows.js` is the
       // gate and all seven models are exact on it.
       "dropTerminalAtoms",
+      // (its chains one entity on their letters alone, whatever their kind or modifications - colabfold-cpp f452061)
+      "entityKey",
       "keepLigandLeavingAtoms", "keysUidFromQueriesLayout", "mainMsaCap", "maskPaddedKeys", "modifiedLeavingAtEnds",
       "padSingleCondUnknownDna", "perAtomHeadsByRank", "symmetriseBonds", "templateGapWhereNoAtoms", "templateModified",
       // (this port's template reading for every family but stock AF3, until each is held to its own featuriser)
@@ -114,6 +116,8 @@ describe("the dialect table", () => {
       // its reference conformers per `ref_space_uid`. Missing here, it was
       // worth 2.89e-2 -> 2.47e-2 on openbind0's sequence-featurised
       // `target_feat` against af3-any-model. See shared/af3/featurise/featurise.js.
+      // (an unknown amino acid as the CCD's UNK, CB and CG, as Protenix's featuriser - colabfold-cpp bd31f6c)
+      "ccdUnknownResidue",
       "centreRefConformers",
       "chainedAtomLayerNorm",
       // 🔴 DECLARED BONDS AS PROTENIX'S include_discont_poly_poly_bonds ("discontinuous": af3-any-model 964990e)
@@ -151,7 +155,8 @@ describe("the dialect table", () => {
       "paddedAtomKeys",
       "pairInitFromSingle",
       "perBlockAtomPairLayerNorm",
-      "perBlockPairLayerNorm", "protenixConformers", "protenixUnpairedMsa", "sampler",
+      // (each chain padded with zero template slots after its own: protenixSlotPadding, colabfold-cpp 90d6a17)
+      "perBlockPairLayerNorm", "protenixConformers", "protenixTemplateSlots", "protenixUnpairedMsa", "sampler",
       "splitPairConditioning",
       "structuralTokens",
       "swapTransposedBias",

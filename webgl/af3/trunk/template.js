@@ -44,6 +44,7 @@
  * went unnoticed because every check had a ONE-CHAIN query, where all-ones and
  * per-chain are the same array."
  */
+import { geometrySlot } from "../../../shared/af3/featurise/template-input.js";
 import { ONE_TARGET, PRELUDE, sized, memoSource } from "../../runtime/execution.js";
 import { drain } from "../../runtime/steps.js";
 import { add, relu, scale } from "../../runtime/elementwise.js";
@@ -172,9 +173,10 @@ export function slotCodes(input) {
     // 🔴 THE FIRST EMPTY SLOT, NOT SLOT ZERO: "with a real template in slot 0
     // the featuriser's 'one empty template' is the first unoccupied one".
     const gap = input.emptyTemplateAatype ?? null;
+    // (Protenix's per-chain padding: the GAP slot only when no slot has a template - protenixSlotPadding)
     const code = input.templateGapWhereNoAtoms === true
       ? GAP_RESTYPE
-      : (gap !== null && slot === firstEmpty ? gap : 0);
+      : (gap !== null && slot === firstEmpty && (firstEmpty === 0 || input.protenixTemplateSlots !== true) ? gap : 0);
     return out.fill(code);
   }
   const dense = template.atomMask.length / tokens;
@@ -223,8 +225,9 @@ export function slotGeometry(input) {
       spanChains: template.spanChains === true,
     });
   })();
+  // (OpenBind-0: a modified residue measured from its CB and backbone frame - geometrySlot)
   return packTemplateGeometry(/** @type {any} */ (
-    templateGeometry(template, chainMask, tokens)), tokens);
+    templateGeometry(geometrySlot(template, input.policy), chainMask, tokens)), tokens);
 }
 
 /**

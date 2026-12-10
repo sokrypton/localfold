@@ -22,12 +22,13 @@
  * is geometry, so a slot covering zero residues is the GAP token everywhere,
  * which is a claim rather than an absence. Better to refuse.
  */
-import { alignPositions } from "./align.js";
+import { alignTemplatePositions } from "./align.js";
 import {
   GAP_AATYPE, chainResidues, chosenAltLocs, filterByConfidence, finishResidue, identityMap, isStandardAmino, keepsHetero,
   residueCode, templateSlot, templateSlotAtom37,
 } from "../shared/af3/featurise/template-input.js";
 import { ONE_LETTER } from "../webgpu/af3/fold.js";
+import { BACKBONE_SLOTS, NUM_DENSE, slotOf } from "../shared/af3/featurise/template-features.js";
 import { parseCIFPolySeq, parseCIFAtoms } from "../shared/input/mmcif-atoms.js";
 
 const RCSB = "https://files.rcsb.org/download";
@@ -173,13 +174,14 @@ export function mapToQuery(structure, query) {
   if (query === structure.sequence) {
     return { map: identityMap(structure), sequence: query, identical: true };
   }
-  // 🔴 alignPositions, NOT correspondence. correspondence short-circuits to the
+  // 🔴 alignTemplatePositions, NOT correspondence. correspondence short-circuits to the
   // identity whenever the two are the SAME LENGTH, which is right for a point
   // mutation and wrong here: a template of the same length as the query is not
   // the same protein, and taking it index for index would map every residue to
   // whatever happens to sit at its number.
   const map = new Map();
-  for (const [queryIndex, templateIndex] of alignPositions(query, structure.sequence)) {
+  // (BLOSUM62 with affine gaps, as BLAST and MMseqs2 score it - colabfold-cpp 512da51)
+  for (const [queryIndex, templateIndex] of alignTemplatePositions(query, structure.sequence)) {
     map.set(queryIndex, templateIndex);
   }
   return { map, sequence: query, identical: false };
@@ -201,6 +203,10 @@ function explicitMap(mapping, structure, query) {
   for (const [queryIndex, templateIndex] of mapping) {
     if (query !== "" && queryIndex >= query.length) {
       throw new Error(`template mapping: query index ${queryIndex} is past the ${query.length}-residue chain`);
+    }
+    if (structure.counted > 0 && templateIndex >= structure.counted) {
+      throw new Error(`template mapping: template index ${templateIndex} is past its ${structure.counted} residues`
+        + " (this mmCIF lists no sequence, so templateIndices count the residues present, from 0)");
     }
     if (labelled) {
       if (byLabel.has(templateIndex)) map.set(queryIndex, byLabel.get(templateIndex));
@@ -285,6 +291,34 @@ export function buildTemplate(options) {
     throw new Error("that template covers none of the chain"
       + (options.minConfidence ? ` above pLDDT ${options.minConfidence}` : ""));
   }
+  // 🔴 RF3 CONDITIONS EVERY TOKEN ON ITS CENTRE ATOM (rf3/data/ground_truth_template.py:41,63-66), and an atomised
+  // residue's tokens are its atoms: each takes that atom's template coordinate, in the slot its features read
+  // (BACKBONE_SLOTS[aatype][1]); an atom the template lacks stays unset (colabfold-cpp templates.h atomizedCenters)
+  if (options.atomizedCenters !== undefined && options.atomizedCenters !== null) {
+    const at = options.tokenOf ?? ((residue) => residue + (options.offset ?? 0));
+    for (const [queryIndex, templateIndex] of kept) {
+      const first = at(queryIndex);
+      const residue = structure.residues[templateIndex];
+      if (first < 0 || first >= options.tokens || residue === undefined) continue;
+      for (const span of options.atomizedCenters) {
+        if (span.from !== first || span.oneToken === true) continue;
+        const restype = slot.aatype[first];
+        const center = slotOf(BACKBONE_SLOTS, restype)[1];
+        for (let a = 0; a < span.count; a += 1) {
+          const token = first + a;
+          slot.aatype[token] = restype;
+          slot.atomMask.fill(0, token * NUM_DENSE, (token + 1) * NUM_DENSE);
+          slot.atomPositions.fill(0, token * NUM_DENSE * 3, (token + 1) * NUM_DENSE * 3);
+          // (the shared reader names MSE's selenium SD; an atomised MSE's token is still SE)
+          const position = residue.atoms.get(span.atoms[a].name)
+            ?? (residue.resName === "MSE" && span.atoms[a].name === "SE" ? residue.atoms.get("SD") : undefined);
+          if (position === undefined) continue;
+          slot.atomMask[token * NUM_DENSE + center] = 1;
+          slot.atomPositions.set(position, (token * NUM_DENSE + center) * 3);
+        }
+      }
+    }
+  }
   slot.spanChains = options.spanChains === true;
   return {
     slot,
@@ -319,7 +353,21 @@ export function residuesFromCif(text, chain, policy = {}) {
   // selenomethionine out of the middle of a chain, and keeping every one makes
   // the waters into residues.
   // (and a modified amino acid - its CCD parent standard - in the polymer: see keepsHetero in template-input.js)
-  const atoms = parseCIFAtoms(text).filter((atom) =>
+  const labelled = (atom) => Number.isInteger(atom.labelSeq);
+  const parsed = parseCIFAtoms(text);
+  // (AF3 counts unresolved residues only where the file lists its sequence; otherwise a chain's i-th residue is its
+  // number i - colabfold-cpp 2580d57, alphafold3 structure/parsing.py:1212-1225)
+  const rank = new Map();
+  if (!text.includes("_entity_poly_seq.") && !text.includes("_pdbx_poly_seq_scheme.")) {
+    for (const atom of parsed) {
+      if (!labelled(atom)) continue;
+      if (!rank.has(atom.chain)) rank.set(atom.chain, new Map());
+      const ranks = rank.get(atom.chain), key = `${atom.labelSeq}\u0000${atom.iCode ?? ""}`;
+      if (!ranks.has(key)) ranks.set(key, ranks.size + 1);
+      atom.labelSeq = ranks.get(key);
+    }
+  }
+  const atoms = parsed.filter((atom) =>
     (!atom.hetero || atom.resName === "MSE" || (keepsHetero(atom.resName) && atom.labelSeq !== undefined
                                                && Number.isInteger(atom.labelSeq)))
     && Number.isFinite(atom.x));
@@ -374,6 +422,8 @@ export function residuesFromCif(text, chain, policy = {}) {
     chain: wanted,
     residues: order,
     sequence: order.map((residue) => residue.code).join(""),
+    // (an mmCIF that lists no sequence: how many residues its chain has, which a templateIndex counts - else 0)
+    counted: rank.get(wanted)?.size ?? 0,
   };
 }
 

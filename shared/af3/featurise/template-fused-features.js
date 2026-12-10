@@ -20,6 +20,9 @@ import { DGRAM_BINS, boltz2TemplateFeatures, rosettafold3TemplateFeatures, templ
  * in docs/AF3.md and gated by nothing yet. Building it from that specification
  * and checking it against a reference built the same way would prove nothing.
  */
+const PROTENIX_RESTYPE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+                          31, 21, 22, 23, 24, 26, 27, 28, 29, 25];
+
 export function fusedTemplateFeatures(template, tokens, width, dialect,
                                       multichainMask2d = undefined, useGap = true) {
   if (template !== undefined && template !== null) {
@@ -82,7 +85,11 @@ export function fusedTemplateFeatures(template, tokens, width, dialect,
           features[base + bin] = geometry.distogram[pair * distogramBins + bin];
         }
         features[base + distogramBins] = geometry.pseudoBetaMask2d[pair];
-        const ci = template.aatype[j], cj = template.aatype[i];
+        // (a_proj one-hots the vendor's 32-class order - protenix/data/constants.py:315 STD_RESIDUES_WITH_GAP: RNA
+        // A G C U N 21-25, DNA DA DG DC DT DN 26-30, GAP 31 - where a slot holds AF3's 31-class order, GAP 21, A G C U
+        // 22-25, DA..DT 26-29, N 30: colabfold-cpp 88b3257)
+        const mapped = (code) => (code >= 0 && code < 31 ? PROTENIX_RESTYPE[code] : -1);
+        const ci = mapped(template.aatype[j]), cj = mapped(template.aatype[i]);
         if (ci >= 0 && ci < restypes) features[base + restypeI + ci] = 1;
         if (cj >= 0 && cj < restypes) features[base + restypeJ + cj] = 1;
         for (let axis = 0; axis < 3; axis += 1) {

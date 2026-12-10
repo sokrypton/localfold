@@ -34,7 +34,7 @@ import { AF3_FAMILIES, bundleBaseUrl, loadManifest }
   from "../shared/bundles/manifests/index.js";
 import { throwIfAborted } from "../webgpu/runtime/abort.js";
 import { buildTemplate } from "./template-source.js";
-import { mergeTemplateSlots } from "../shared/af3/featurise/template-input.js";
+import { mergeTemplateSlots, shareAtomisedTemplate } from "../shared/af3/featurise/template-input.js";
 import { yieldToBrowser } from "../webgpu/runtime/yield.js";
 import { af3Plan, af3TrunkStageSpans, RuntimeEstimator }
   from "../webgpu/runtime/cost-model.js";
@@ -657,8 +657,15 @@ export async function foldAf3(options) {
         ?? -1] ?? -1,
       // (how this model reads a template's modified residues and altlocs: templatePolicyFor)
       policy: templatePolicyFor(options.weights.trunk.dialect),
+      // (rf3: an atomised residue's tokens each on its own atom - buildTemplate's atomizedCenters)
+      ...(options.weights.trunk.dialect?.rosettafold3TemplateFeatures === true
+        ? { atomizedCenters: batch.modifiedSpans ?? [] } : {}),
     })).map((built, at) => {
       if (built === null) return null;
+      // (every other family: an atomised residue's tokens share its template row - shareAtomisedTemplate)
+      if (options.weights.trunk.dialect?.rosettafold3TemplateFeatures !== true && batch.residueOfToken !== undefined) {
+        shareAtomisedTemplate(built.slot, batch.residueOfToken);
+      }
       templateCoverage.push(built.coverage);
       return { chain: templateSources[at].chain, slot: built.slot };
     }).filter((one) => one !== null)));

@@ -64,6 +64,8 @@ import { mcDropoutApplies, mcDropoutKey, mcDropoutThreshold, markPairedCodes } f
 import { chiralCentres, coverageOf, multichainMaskFor } from "../../../shared/af3/featurise/template-features.js";
 import { boltz2ContactTable } from "../../../shared/af3/featurise/constraints.js";
 import { fusedTemplateFeatures } from "../../../shared/af3/featurise/template-fused-features.js";
+import { protenixSlotPadding } from "../../../shared/af3/featurise/template-input.js";
+import { templatePolicyFor } from "../../../shared/af3/dialect.js";
 import { Execution, memoSource } from "../../runtime/execution.js";
 import { atomCrossAttentionEncoder } from "../diffusion/atom-encoder.js";
 import { perAtomConditioning } from "../diffusion/atom-conditioning.js";
@@ -365,7 +367,9 @@ export function fusedTemplatePasses(slots, { tokens, templates, dialect, asymId,
   const chainMaskFor = (template) => multichainMaskFor(asymId, tokens, {
     coverage: coverageOf(template, tokens), spanChains: template.spanChains === true,
   });
-  const given = slots.filter((slot) => slot !== undefined && slot !== null);
+  const present0 = slots.filter((slot) => slot !== undefined && slot !== null);
+  // (Protenix, Mol-1, OpenDDE: each chain padded with zero slots after its templates - protenixSlotPadding)
+  const given = dialect.protenixTemplateSlots === true ? protenixSlotPadding(present0, asymId) : present0;
   if (dialect.templateFeatureMeanOnePass === true) {
     const present = given.filter((slot) => Array.prototype.some.call(slot.atomMask, (v) => v > 0));
     let features;
@@ -373,11 +377,14 @@ export function fusedTemplatePasses(slots, { tokens, templates, dialect, asymId,
       features = fusedTemplateFeatures(undefined, tokens, width, dialect, undefined, false);
     } else {
       features = fusedTemplateFeatures(present[0], tokens, width, dialect, chainMaskFor(present[0]), false);
+      // (each pair from the first slot that covers it - webgpu/af3/trunk/template.js, colabfold-cpp 90c1397)
       for (let extra = 1; extra < present.length; extra += 1) {
         const more = fusedTemplateFeatures(present[extra], tokens, width, dialect, chainMaskFor(present[extra]), false);
-        for (let index = 0; index < features.length; index += 1) features[index] += more[index];
+        for (let pair = 0; pair < tokens * tokens; pair += 1) {
+          if (features[pair * width + 64] > 0) continue;
+          features.set(more.subarray(pair * width, (pair + 1) * width), pair * width);
+        }
       }
-      if (present.length > 1) for (let index = 0; index < features.length; index += 1) features[index] /= present.length;
     }
     return { passes: [{ features, repeat: templates }], divisor: templates };
   }
@@ -392,7 +399,7 @@ export function fusedTemplatePasses(slots, { tokens, templates, dialect, asymId,
   if (!visibility && emptySlots > 0) {
     const gap = dialect.emptyTemplateAatype ?? null;
     if (dialect.templateGapWhereNoAtoms === true) passes.push(empty(21, emptySlots));
-    else if (gap !== null) {
+    else if (gap !== null && (given.length === 0 || dialect.protenixTemplateSlots !== true)) {
       passes.push(empty(gap, 1));
       if (emptySlots > 1) passes.push(empty(0, emptySlots - 1));
     } else passes.push(empty(0, emptySlots));
@@ -792,13 +799,18 @@ export function* foldAf3Steps(execution, call) {
   }
 
   // The template slots, built once: they do not depend on the pass.
+  // (Protenix, Mol-1, OpenDDE: each chain padded with zero slots after its templates - protenixSlotPadding)
+  const templateSlots = weights.dialect?.protenixTemplateSlots === true && call.templateSlots !== undefined
+    ? protenixSlotPadding(call.templateSlots, batch.asymId) : call.templateSlots;
   const slotInput = (slot) => ({
-    template: call.templateSlots?.[slot] ?? null,
+    template: templateSlots?.[slot] ?? null,
     tokens, slot, firstEmpty: call.templateSlots?.length ?? 0,
     asymId: batch.asymId,
     emptyTemplateAatype: weights.dialect?.emptyTemplateAatype ?? null,
     templateGapWhereNoAtoms: weights.dialect?.templateGapWhereNoAtoms === true,
     templateUncoveredChainGap: weights.dialect?.templateUncoveredChainGap === true,
+    protenixTemplateSlots: weights.dialect?.protenixTemplateSlots === true,
+    policy: templatePolicyFor(weights.dialect),
   });
   const hostCodes = Array.from({ length: templates }, (_, slot) => slotCodes(slotInput(slot)));
   const codes = hostCodes.map((values, slot) => upload(values, `af3.template.codes.${slot}`));

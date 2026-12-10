@@ -244,9 +244,10 @@ describe("CCD component", () => {
     assert.deepEqual(gol.atoms.map((a) => a.name), ["C1", "O1", "C2", "O2", "C3", "O3'"]);
     assert.deepEqual(gol.atoms.map((a) => a.element), [6, 8, 6, 8, 6, 8]);
     // `leaving` marks an atom the polymer loses on forming a peptide bond; a
-    // glycerol has none, being a ligand. See polymerResidue.
+    // glycerol has none, being a ligand. See polymerResidue. (The coordinates are the ideal ones centred on the heavy
+    // atoms, as colabfold-cpp 8d873e0 reads them: the file's -0.665 and 0.295, less the centre's y and z.)
     assert.deepEqual(gol.atoms[0],
-      { name: "C1", element: 6, charge: 0, leaving: false, stereo: false, x: -1.249, y: -0.665, z: 0.295 });
+      { name: "C1", element: 6, charge: 0, leaving: false, stereo: false, x: -1.249, y: -0.653, z: 0.309 });
   });
 
   it("prefers the ideal conformer over the model one", () => {

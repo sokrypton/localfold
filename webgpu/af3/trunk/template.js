@@ -89,6 +89,8 @@ const FUSED_ORDER = [
 const TEMPLATE_EMBED_ROWS = 4;
 
 import { fusedTemplateFeatures, emptyTemplateColumns, SPARSE_PAD, sparseTemplateFeatures, fusedTemplateFeaturesSparse } from "../../../shared/af3/featurise/template-fused-features.js";
+import { geometrySlot, protenixSlotPadding } from "../../../shared/af3/featurise/template-input.js";
+import { templatePolicyFor } from "../../../shared/af3/dialect.js";
 export { fusedTemplateFeatures, emptyTemplateColumns, SPARSE_PAD, sparseTemplateFeatures, fusedTemplateFeaturesSparse } from "../../../shared/af3/featurise/template-fused-features.js";
 
 const packedByWeights = new WeakMap();
@@ -478,7 +480,14 @@ export class Af3TemplateEmbedderGpu {
    */
   async run(input, weights, dialect, options = {}) {
     const { tokens, templates } = input;
-    const slots = input.slots ?? [];
+    // (Protenix, Mol-1, OpenDDE: each chain padded with zero slots after its templates - protenixSlotPadding)
+    const given = input.slots ?? [];
+    let slots = given;
+    if (dialect?.protenixTemplateSlots === true && input.asymId !== undefined) {
+      const padded = protenixSlotPadding(given.filter((one) => one !== undefined && one !== null), input.asymId);
+      let at = 0;
+      slots = given.map((one) => (one === undefined || one === null ? one : padded[at++]));
+    }
     if (slots.length > templates) {
       throw new RangeError(`${slots.length} templates for ${templates} slots`);
     }
@@ -692,14 +701,15 @@ export class Af3TemplateEmbedderGpu {
         } else {
           features = fusedTemplateFeatures(present[0], tokens, featureWidth, dialect,
                                            chainMaskFor(present[0]), false);
+          // 🔴 rf3 READS ONE ONE-HOT DISTOGRAM A PAIR: the first slot that covers it (its column 64, the pair's
+          // mask), later slots filling only the gaps - a mean gave a chain with fewer templates than its partner a
+          // fraction of one (colabfold-cpp 90c1397; rc-foundry ground_truth_template.py:349-374)
           for (let extra = 1; extra < present.length; extra += 1) {
             const more = fusedTemplateFeatures(present[extra], tokens, featureWidth,
                                                dialect, chainMaskFor(present[extra]), false);
-            for (let index = 0; index < features.length; index += 1) features[index] += more[index];
-          }
-          if (present.length > 1) {
-            for (let index = 0; index < features.length; index += 1) {
-              features[index] /= present.length;
+            for (let pair = 0; pair < tokens * tokens; pair += 1) {
+              if (features[pair * featureWidth + 64] > 0) continue;
+              features.set(more.subarray(pair * featureWidth, (pair + 1) * featureWidth), pair * featureWidth);
             }
           }
         }
@@ -726,7 +736,9 @@ export class Af3TemplateEmbedderGpu {
       // (openbind0: every empty slot GAP, not the first alone - templateGapWhereNoAtoms)
       if (emptySlots > 0 && dialect.templateGapWhereNoAtoms === true) {
         passes.push({ template: undefined, repeat: emptySlots, emptyAatype: 21 });
-      } else if (emptySlots > 0 && gap !== null) {
+      } else if (emptySlots > 0 && gap !== null
+                 && (emptySlots === templates || dialect.protenixTemplateSlots !== true)) {
+        // (Protenix: the GAP slot only with no template at all - after a template, zero slots; protenixSlotPadding)
         passes.push({ template: undefined, repeat: 1, emptyAatype: gap });
         if (emptySlots > 1) {
           passes.push({ template: undefined, repeat: emptySlots - 1, emptyAatype: 0 });
@@ -780,7 +792,7 @@ export class Af3TemplateEmbedderGpu {
             `af3-template.geometry.${slot}`,
             template !== undefined && template !== null
               ? packTemplateGeometry(
-                templateGeometry(template, chainMaskFor(template), tokens), tokens)
+                templateGeometry(geometrySlot(template, templatePolicyFor(dialect)), chainMaskFor(template), tokens), tokens)
               : empty,
             storage)),
           // 🔴 THE FUSED EMBEDDER'S 108 COLUMNS. For an EMPTY slot they are
