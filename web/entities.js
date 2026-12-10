@@ -509,7 +509,8 @@ export function modificationProblem(modification, sequence) {
   }
   const known = COMMON_MODIFICATIONS.find((entry) => entry.code === code);
   const parent = sequence[modification.position - 1];
-  if (known !== undefined && parent !== known.parent) {
+  // (pyroglutamate forms from Q too - colabfold-cpp 5a5ec45)
+  if (known !== undefined && parent !== known.parent && !(code === "PCA" && parent === "Q")) {
     return `${code} modifies ${known.parent}, but position ${modification.position}`
       + ` is ${parent}`;
   }
