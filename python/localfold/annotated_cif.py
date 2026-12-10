@@ -169,7 +169,7 @@ class ModelRunner:
         if self.esm:
             command += [f"--fold-bundle={self.weights}"]
         elif self.port == "af3":
-            command += ["--no-weights", f"--family={self.family}"]
+            command += ["--no-weights", "--wide-tokens", f"--family={self.family}"]
         elif self.port == "af2":
             command += [f"--weights={self.weights}", f"--recycles={self.num_recycles}"]
         flags = data / "featurise-flags.json"
