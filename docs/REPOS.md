@@ -147,7 +147,7 @@ ways, and none of them is a submodule.
 
 ## Related repositories outside the six
 
-Six more repositories matter to this one. None is wired in by submodule, vendoring or generated table, but each is
+Seven more repositories matter to this one. None is wired in by submodule, vendoring or generated table, but each is
 either where LocalFold came from or something the native ports are measured against.
 
 | Repository | What it is | How LocalFold relates to it |
@@ -157,6 +157,7 @@ either where LocalFold came from or something the native ports are measured agai
 | [mirditalab/colabfold-kernels](https://github.com/mirditalab/colabfold-kernels) | Milot Mirdita's fused kernels for ColabFold in Pallas (attention, layer norm, gated dual projection, the AF2 pair-stack fusions, opt-in FP8 on sm_89+), with a CUDA fallback for Volta and Turing | **ColabFold's fast path, and the native AF2 port's yardstick.** It selects a kernel per device and returns `None` where unsupported; it loads the two CUDA packages below through XLA FFI. Timing work against the native port lands there as PRs authored as sokrypton (docs/PALLAS-HANDOFF.md) |
 | [mirditalab/colabfold-cuda-kernels](https://github.com/mirditalab/colabfold-cuda-kernels) | Prebuilt CUDA kernels for Ampere and newer: the AF3-family diffusion sampler as one megakernel (every step and sample in a single launch), and the triangle multiplication's FP8 contraction via cuBLASLt (sm_89+) | **Some of it adapted from the native port.** CUDA kernels from colabfold-cuda's AF2 were contributed there as a PR; the AF3 diffusion megakernel there and the one prototyped for colabfold-cuda's AF3 are separate efforts |
 | [mirditalab/colabfold-legacy-kernels](https://github.com/mirditalab/colabfold-legacy-kernels) | Prebuilt CUDA kernels for Volta and Turing that stand in for the Ampere+ Pallas/Triton ones: attention (with a backward pass returning dQ, dK, dV and dBias), layer norm, the gated dual projection and the AF2 pair-stack fusions | **The T4 counterpart.** Colab's free tier is a T4 (sm_75), so this is what ColabFold's fast path runs there - the same card colabfold-cuda keeps working on (`npm run test:t4-build`). Its attention backward is the piece relevant to design and training through the AF2 trunk |
+| [sokrypton/py2Dmol](https://github.com/sokrypton/py2Dmol) | The structure viewer (ours, Beerware): the page's 3D view, frames, contact-map and PAE panels, and session files | **Vendored, mirrored by a tool.** `web/vendor/` holds three files - `py2Dmol.full.min.js` (built by py2Dmol's own `tools/bundle.py build`), `py2Dmol.app.css` and `py2Dmol.align.js` (TM-align) - and `web/vendor/SOURCE.md` records the py2Dmol commit they came from (6fe3daf now). `python3 tools/sync-py2dmol.py [--from <checkout>]` rebuilds and copies them from a sibling `../py2Dmol` checkout; `--check` says whether the mirror has drifted. **Never edit `web/vendor/`**: a viewer change goes into py2Dmol and is re-synced. Several of its hidden page elements are load-bearing for the fold path (CLAUDE.md, "Is a hidden py2Dmol element dead") |
 | [martin-steinegger/alphafold2-webgpu](https://github.com/martin-steinegger/alphafold2-webgpu) | AlphaFold2 WebGPU, Martin Steinegger's: AlphaFold 2 in the browser on WebGPU | **Where LocalFold began.** LocalFold is a fork of it: its first eight commits are his. The two diverged on 2026-08-30 and are developed independently. Ideas still cross by porting, not merging - the MMseqs2 search client and the row-chunked transition came from there, and docs/AF2.md and docs/A100.md compare against its measurements (the packed-f16 pair that moved its binding ceiling, credited to Milot Mirdita). Older docs call it `upstream`; add it as a remote (`git remote add upstream https://github.com/martin-steinegger/alphafold2-webgpu`) to diff against it. Remember that `gh` then needs `-R sokrypton/localfold` (CLAUDE.md, "gh talks to the other port") |
 
 What follows from them:
@@ -165,7 +166,7 @@ What follows from them:
   paired and unpaired A3M blocks. The page's client and colabfold-cpp's client are held to each other by
   `python3 tools/check-native-featuriser.py --network`; neither is held to ColabFold's own `colabfold_search`, so a server-side change
   is noticed when a search fails, not before.
-- **Nothing here imports ColabFold, steineggerlab's AlphaFold, the mirditalab kernel packages or AlphaFold2 WebGPU**, as nothing imports colabfold-jax.
+- **Nothing here imports ColabFold, steineggerlab's AlphaFold, the mirditalab kernel packages, py2Dmol or AlphaFold2 WebGPU**, as nothing imports colabfold-jax.
   Code that comes from AlphaFold2 WebGPU comes as a port with its credit in the commit and the README.
 
 ## Weights
