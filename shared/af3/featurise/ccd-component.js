@@ -43,6 +43,34 @@ export function ccdUrl(code) {
   return `https://files.rcsb.org/ligands/download/${upper}.cif`;
 }
 
+// a quoted value's quotes (an unquoted C1' keeps its prime)
+function stripQuotes(value) {
+  if (value === "" || (value[0] !== "'" && value[0] !== '"')) return value;
+  let v = value.slice(1);
+  if (v !== "" && (v.endsWith("'") || v.endsWith('"'))) v = v.slice(0, -1);
+  return v;
+}
+
+// a line's values: a quoted one ends at the first such quote that a space follows ('C1'' is C1')
+function cifFields(line) {
+  const out = [];
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === "'" || c === '"') {
+      let close = line.indexOf(c, i + 1);
+      while (close >= 0 && close < line.length - 1 && !/\s/.test(line[close + 1])) close = line.indexOf(c, close + 1);
+      if (close >= 0) { out.push(line.slice(i, close + 1)); i = close + 1; continue; }
+    }
+    if (/\s/.test(c)) { i += 1; continue; }
+    let j = i;
+    while (j < line.length && !/\s/.test(line[j])) j += 1;
+    out.push(line.slice(i, j));
+    i = j;
+  }
+  return out;
+}
+
 /**
  * The column names of an mmCIF category and the rows under it.
  *
@@ -56,14 +84,19 @@ export function ccdUrl(code) {
  * their values discarded, and the "# #" line that follows was then accepted as
  * a two-field row - so MG parsed as one atom with no name, element zero and no
  * coordinates, and folded. A wrong answer, quietly.
+ *
+ * 🔴 A COMMENT OR A BLANK LINE DOES NOT END A LOOP, A ROW MAY RUN OVER
+ * SEVERAL LINES, and a single-quoted 'C1'' is C1' - all valid mmCIF, and a userCCD written that way lost its remaining
+ * atoms or bonds (colabfold-cpp e305c75, ccd.h loopOf). A row with the wrong number of values is refused rather than
+ * ending the table. (files.rcsb.org ends ATP's atom loop with the line "# #": a comment.)
  */
 export function loopOf(text, prefix) {
   const lines = text.split(/\r?\n/);
   const columns = [];
   const rows = [];
-  // The unlooped form: item -> its value, gathered from the same lines that
-  // name the columns.
+  // The unlooped form: item -> its value, gathered from the same lines that name the columns.
   const single = new Map();
+  let fields = [];   // (the row so far: it may run over several lines)
   let inHeader = false;
   let inBody = false;
   for (const line of lines) {
@@ -72,37 +105,31 @@ export function loopOf(text, prefix) {
       if (inBody) break;              // a second loop with the same prefix
       const [item, ...value] = trimmed.slice(prefix.length + 1).split(/\s+/);
       columns.push(item);
-      if (value.length > 0) single.set(item, value.join(" "));
+      if (value.length > 0 && value[0][0] !== "#") single.set(item, value.join(" "));
       inHeader = true;
       continue;
     }
-    if (!inHeader) continue;
-    // 🔴 A COMMENT IS NOT ALWAYS A LONE "#". files.rcsb.org ends ATP's atom loop
-    // with the line "# #", which passed this test, tokenised into a two-field
-    // "row", and became an atom with no coordinates - so every ATP fold died on
-    // "ATP has no usable x coordinate" and the same went for any component
-    // written that way. Anything made only of hashes and spaces is a comment.
-    if (trimmed === "" || trimmed === "loop_" || /^[#\s]+$/.test(trimmed)) {
+    if (!inHeader || trimmed === "" || trimmed[0] === "#") continue;
+    const keyword = trimmed.slice(0, 5).toUpperCase();
+    if (keyword === "LOOP_") {
       if (inBody) break;
       continue;
     }
-    if (trimmed.startsWith("_")) break;
-    // Values may be quoted, and an atom name like O5' or "C1'" can carry one.
-    const fields = trimmed.match(/'[^']*'|"[^"]*"|\S+/g)?.map(
-      (value) => value.replace(/^['"]|['"]$/g, "")) ?? [];
-    // 🔴 AND A ROW HAS AS MANY FIELDS AS THERE ARE COLUMNS. A short line is not
-    // a row of this loop whatever else it is; accepting one puts undefined in
-    // every column and the error that follows names the wrong thing entirely.
-    // In these files a row is always one line, so the first mismatch is the end.
-    if (fields.length !== columns.length) {
-      if (inBody) break;
-      continue;
+    if (trimmed[0] === "_" || keyword === "DATA_") break;
+    if (single.size > 0) continue;
+    for (const field of cifFields(trimmed)) {
+      if (field[0] === "#") break;
+      fields.push(stripQuotes(field));
     }
     inBody = true;
-    rows.push(fields);
+    if (fields.length > columns.length) break;
+    if (fields.length === columns.length) { rows.push(fields); fields = []; }
+  }
+  if (fields.length > 0) {
+    throw new Error(`${prefix} row ${rows.length + 1} does not have one value for each of the ${columns.length} columns`);
   }
   if (rows.length === 0 && single.size > 0) {
-    rows.push(columns.map((item) => (single.get(item) ?? "").replace(/^['"]|['"]$/g, "")));
+    rows.push(columns.map((item) => stripQuotes(single.get(item) ?? "")));
   }
   return { columns, rows };
 }
@@ -368,7 +395,9 @@ export const ELEMENT_SYMBOLS = [
   "SB", "TE", "I", "XE", "CS", "BA", "LA", "CE", "PR", "ND",
   "PM", "SM", "EU", "GD", "TB", "DY", "HO", "ER", "TM", "YB",
   "LU", "HF", "TA", "W", "RE", "OS", "IR", "PT", "AU", "HG",
-  "TL", "PB", "BI", "PO", "AT", "RN",
+  "TL", "PB", "BI", "PO", "AT", "RN", "FR", "RA", "AC", "TH",
+  "PA", "U", "NP", "PU", "AM", "CM", "BK", "CF", "ES", "FM",
+  "MD", "NO", "LR",
 ];
 
 const BOND_ORDERS = { SING: 1, DOUB: 2, TRIP: 3, QUAD: 4, AROM: 1 };
