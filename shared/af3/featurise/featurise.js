@@ -740,6 +740,13 @@ export function featuriseProtein(sequence, options = {}) {
         // slot 24 is the NEXT token's slot 0)
         const slotHere = slotOf(source, atom);
         if (slotHere >= DENSE) {
+          // 🔴 THE PAGE REFUSES IT BY NAME: its kernels are built for 24 slots, where cf-af3 widens Boltz-2's tokens to
+          // fit (--wide-tokens, colabfold-cpp b7ceb58 / colabfold-cuda dba764d) - and a 5' GTP that lost most of its
+          // base is not a fold of GTP. The reference exporter keeps the native featuriser's warning, byte for byte.
+          if (options.refuseDroppedAtoms === true) {
+            throw new Error(`${modification.code} has more atoms than one token's ${DENSE} slots, and this model keeps a`
+              + " modified residue in one token: fold it with the native port (which widens the token) or another model");
+          }
           console.warn(`${modification.code}: atom ${source.name} is past the token's ${DENSE} slots and is dropped`);
           continue;
         }

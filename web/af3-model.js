@@ -505,6 +505,8 @@ export async function foldAf3(options) {
     seed: options.seed ?? 0,
     ligands,
     modifications,
+    // (Boltz-2's one-token modified residue: refused past 24 atoms rather than cut - see featurise.js)
+    refuseDroppedAtoms: true,
     // 🔴 AND THE BONDS THE JOB DECLARED - `bondedAtomPairs`. A covalent
     // inhibitor folded beside its target rather than bonded to it is a
     // different answer, and this literal is exactly the kind that loses a key.

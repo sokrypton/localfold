@@ -108,6 +108,8 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     // three lines up and the bug that lost `modifications` on the ESMFold2
     // path. See featurise.js's `tokenOfEndpoint`.
     ...(options.bonds === undefined ? {} : { bonds: options.bonds }),
+    // (the page: refuse a one-token modified residue wider than a token, rather than drop its atoms)
+    ...(options.refuseDroppedAtoms === true ? { refuseDroppedAtoms: true } : {}),
     ...(options.symmetriseBonds === undefined
       ? {} : { symmetriseBonds: options.symmetriseBonds }),
     ...(options.chainKinds === undefined ? {} : { chainKinds: options.chainKinds }),
