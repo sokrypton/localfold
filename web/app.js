@@ -5309,10 +5309,14 @@ async function fold(event) {
       // sequence). An empty box still takes the alignment's query.
       const typed = proteinChains.length === 1 && proteinChains[0] !== ""
         ? parseA3m(`>query\n${proteinChains[0]}\n`).query : "";   // (the alignment's own letter normalisation)
-      const abbreviate = (s) => (s.length <= 24 ? s : `${s.slice(0, 10)}...${s.slice(-10)}`);
       if (typed !== "" && alignedQuery !== typed) {
-        throw new Error(`The alignment's query (${alignedQuery.length} residues, ${abbreviate(alignedQuery)}) is not`
-          + ` the sequence entered (${proteinChains[0].length} residues, ${abbreviate(proteinChains[0])}) - fold the`
+        // name the first residue that differs: a point mutant abbreviated at both ends read as two identical strings
+        let at = 0;
+        while (at < alignedQuery.length && at < typed.length && alignedQuery[at] === typed[at]) at += 1;
+        const where = at < alignedQuery.length && at < typed.length
+          ? `first differs at residue ${at + 1}: ${alignedQuery[at]} in the alignment, ${typed[at]} entered`
+          : `${alignedQuery.length} residues in the alignment, ${typed.length} entered`;
+        throw new Error(`The alignment's query is not the sequence entered (${where}) - fold the`
           + " alignment's own sequence by clearing the box, or give an alignment for this one");
       }
       // 🔴 AND THE ALIGNMENT ONLY REPLACES THE ENTITY LIST WHEN THE LIST IS ONE
