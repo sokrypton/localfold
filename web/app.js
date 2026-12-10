@@ -25,6 +25,7 @@ import { AlphaFoldMonomerGpu } from "../webgpu/af2/model/monomer.js";
 import { AlphaFoldUnifiedGpu } from "../webgpu/af2/multimer/model.js";
 import { AlphaFoldWebGl2, releaseAf2WebGl2 } from "./af2-webgl2.js";
 import { foldBioemu2WebGl2 } from "./bioemu2-webgl2.js";
+import { colabFoldChainTexts, colabFoldComplexProblem } from "../shared/af3/featurise/colabfold-a3m.js";
 import { blankChainColumns, foldsAsSingleSequence, parseA3m }
   from "../shared/input/a3m.js";
 import { mergeJobAlignments } from "../shared/input/chains.js";
@@ -1427,6 +1428,23 @@ async function alignmentText(chains, signal, family, wantsMsa = []) {
   // one cannot forget the setting the way these two did.
   const fromText = (text, label) => {
     if (allOff) return null;
+    // 🔴 A COLABFOLD COMPLEX A3M IS ITS PAIRED BLOCK AND EACH CHAIN'S OWN ROWS, NOT ONE UNPAIRED TEXT: read as one, its
+    // paired rows lost their pairing and its gap padding counted in the profile - and a file holding each distinct
+    // chain once was refused for a job with copies (A:A:B:B). Split as cf-af3 splits it (shared/af3/featurise/colabfold-a3m.js,
+    // colabfold-cpp 9b0064e, 5eb2e39) and merged as an archive's per-chain alignments are.
+    const complex = colabFoldChainTexts(text, chains);
+    if (complex !== null) {
+      const queryOnly = (sequence) => `>101\n${sequence}\n`;
+      const merged = mergeSearchedChains({
+        sequences: chains,
+        chainA3ms: complex.chainA3ms.map((a3m, index) => (chainOff[index] ? queryOnly(chains[index]) : a3m)),
+        pairedA3ms: complex.pairedA3ms === null ? undefined : new Map(chains.map((chain, index) =>
+          [chain, chainOff[index] ? queryOnly(chain) : complex.pairedA3ms[index]])),
+        model: family,
+      });
+      status(`${label} · ColabFold's complex alignment, ${complex.pairedA3ms === null ? "no" : "its"} paired block`);
+      return singleSequenceIfOnlyQuery(merged.a3m, chains, label) ?? { text: merged.a3m, blocks: merged.blocks };
+    }
     // 🔴 AND THE SPANS ARE ONLY KNOWABLE WHEN THE QUERY IS THE ONE IN THE
     // BOX. A pasted alignment's own first record WINS over the sequence box -
     // deliberately, so a reader can paste an alignment and fold what it
@@ -5282,6 +5300,10 @@ async function fold(event) {
       if (proteinChains.length > 1 && alignedQuery !== proteinSequence) {
         throw new Error("The complex A3M query does not match the colon-separated chain sequences");
       }
+      // 🔴 A COMPLEX'S FILE OVER ONE ROW IS NOT ONE CHAIN: its `#<lengths>\t<copies>` line is the only thing that says
+      // so, and with the query winning a heterodimer folded as one fused chain (colabfold-cpp 84a2fcb)
+      const complexProblem = proteinChains.length <= 1 ? colabFoldComplexProblem(alignment) : null;
+      if (complexProblem !== null) throw new Error(complexProblem);
       // 🔴 AND THE ALIGNMENT ONLY REPLACES THE ENTITY LIST WHEN THE LIST IS ONE
       // PROTEIN. An A3M says nothing about a DNA chain or a ligand, so letting
       // its query become "the chains" on a mixed job would silently delete

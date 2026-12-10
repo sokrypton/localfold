@@ -93,6 +93,32 @@ def synthetic_a3m(name, query, rows, seed):
     return path
 
 
+def colabfold_complex_a3m(name, chains, copies, paired_rows, unpaired_rows, seed, pair=True):
+    """ColabFold's complex A3M (colabfold 1.6.3 input.py): `#<lengths>\t<copies>`, the paired block from `>101\t102`
+    (each row the distinct chains side by side), then from `>101` each chain's own rows padded with gaps - written to
+    WORK from synthetic rows"""
+    def rows_of(path):
+        text = open(path).read().split("\n>")
+        return [r.split("\n", 1)[1].replace("\n", "") for r in text[1:]]
+    ids = "\t".join(str(101 + k) for k in range(len(chains)))
+    out = ["#" + ",".join(str(len(c)) for c in chains) + "\t" + ",".join(str(n) for n in copies)]
+    if pair:
+        per = [rows_of(synthetic_a3m(f"{name}-p{k}", c, paired_rows, seed + k)) for k, c in enumerate(chains)]
+        out.append(f">{ids}\n" + "".join(chains))
+        for r in range(paired_rows):
+            # (a row a chain found no partner for is gaps there, as ColabFold pads it)
+            parts = [p[r] if (r + k) % 5 else "-" * len(chains[k]) for k, p in enumerate(per)]
+            out.append(f">pair{r}\n" + "".join(parts))
+    for k, c in enumerate(chains):
+        own = rows_of(synthetic_a3m(f"{name}-u{k}", c, unpaired_rows, seed + 10 + k))
+        before = "".join("-" * len(x) for x in chains[:k]); after = "".join("-" * len(x) for x in chains[k + 1:])
+        out.append(f">{101 + k}\n{before}{c}{after}")
+        out += [f">u{k}-{r}\n{before}{row}{after}" for r, row in enumerate(own)]
+    path = os.path.join(WORK, f"{name}.a3m")
+    open(path, "w").write("\n".join(out) + "\n")
+    return path
+
+
 def cases():
     """(name, port, job dict or None, extra args, families)"""
     out = [
@@ -253,6 +279,19 @@ def cases():
     query_only = os.path.join(WORK, "6mrr-query-only.a3m")
     with open(query_only, "w") as f:
         f.write(f">query\n{SEQ_6MRR}\n")
+    # ColabFold's complex A3M as one --a3m (af3_export.h splitColabFoldA3m, colabfold-cpp 9b0064e, 5eb2e39): its paired
+    # block kept paired, each chain its own rows - and a job with copies, the file holding each distinct chain once
+    cf_ad = colabfold_complex_a3m("cf-complex-ad", [brs_a, brs_d], [1, 1], 40, 60, 31)
+    cf_aab = colabfold_complex_a3m("cf-complex-aab", [brs_a, brs_d], [2, 1], 40, 60, 41)
+    cf_aa = colabfold_complex_a3m("cf-complex-aa", [SEQ_6MRR], [2], 0, 60, 51, pair=False)
+    # (chai-1 reads chai-lab's own pool, chai_pool.h, which has no JavaScript twin - its MSA cases are native-only)
+    no_chai = [f for f in AF3_FAMILIES if f != "chai1"]
+    out += [
+        ("colabfold-complex", "af3", job("t", [protein("A", brs_a), protein("D", brs_d)]), [f"--a3m={cf_ad}"], no_chai),
+        ("colabfold-complex-copies", "af3", job("t", [protein(["A", "B"], brs_a), protein("D", brs_d)]), [f"--a3m={cf_aab}"],
+         no_chai),
+        ("colabfold-homodimer", "af3", job("t", [protein(["A", "B"], SEQ_6MRR)]), [f"--a3m={cf_aa}"], no_chai),
+    ]
     out += [
         ("self-msa", "af3", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={query_only}"], AF3_FAMILIES),
         ("nonprotein-msa", "af3", job("t", [protein("A", SEQ_6MRR), {"rna": {"id": "B", "sequence": "GGACUUCGGUCC"}},

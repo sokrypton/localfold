@@ -174,8 +174,17 @@ if (sequence !== "") {
   const { mergeRowAlignedChainA3ms } = await import(`${repo}/shared/input/chains.js`);
   const texts = (spec) => (spec === "" ? null : spec.split(",").map((path) => readFileSync(path.trim(), "utf8")));
   const merge = (list) => (list === null ? null : (list.length === 1 ? list[0] : mergeRowAlignedChainA3ms(list)));
-  const unpaired = texts(option("a3m", "")), paired = texts(option("paired-a3m", ""));
+  let unpaired = texts(option("a3m", "")), paired = texts(option("paired-a3m", ""));
   if (jobRequest?.alignment && (unpaired || paired)) throw new Error("the job carries its alignments; --a3m would replace them");
+  // a ColabFold complex A3M: its paired block and each chain's own rows, a copy taking its chain's (af3_export.h,
+  // colabfold-cpp 9b0064e, 5eb2e39; shared/af3/featurise/colabfold-a3m.js)
+  if (paired === null && unpaired?.length === 1) {
+    const { colabFoldComplex } = await import(`${repo}/shared/af3/featurise/colabfold-a3m.js`);
+    const kinds = jobRequest?.chainKinds ?? (option("kinds", "") === "" ? sequence.split(":").map(() => "protein")
+      : option("kinds", "").split(","));
+    const complex = colabFoldComplex(unpaired[0], sequence.split(":").filter((_, i) => kinds[i] === "protein"));
+    if (complex !== null) ({ unpaired, paired } = complex);
+  }
   let alignment = jobRequest?.alignment ?? (unpaired === null && paired === null ? null
     : (paired === null && unpaired.length === 1 ? unpaired[0] : { paired: merge(paired), unpaired: merge(unpaired) }));
   // --search: the protein chains' alignments from the ColabFold MMseqs2 server, through the page's
