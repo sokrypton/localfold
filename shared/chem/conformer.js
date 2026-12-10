@@ -57,7 +57,9 @@ const RING_ANGLE_SLACK = (1.2 * Math.PI) / 180;
  * 0.2 A puckered and at 10 it is under 0.01, with cyclohexane's chair
  * untouched because it is never in the list.
  */
-const PLANARITY_WEIGHT = 0.5;
+// 🔴 AND 0.05 NOW, BECAUSE AN AMIDE AND AN UNMARKED DOUBLE BOND ARE PLANES
+// TOO: stiffer planes stall the descent (colabfold-cpp 22a01d3).
+const PLANARITY_WEIGHT = 0.05;
 /** ...and how hard a linear centre is held straight; see `linearTriples`. */
 const LINEARITY_WEIGHT = 0.5;
 /** How far an across-the-ring distance may stray; a real ring is not regular. */
@@ -120,6 +122,9 @@ export function distanceBounds(graph) {
     }
     return extra >= 2 ? "two" : extra === 1 ? true : false;
   });
+  // an amide's nitrogen is trigonal (colabfold-cpp 22a01d3)
+  const amides = amideGroups(graph, lists);
+  for (const amide of amides) pi[amide[2]] = true;
   //
   // 🔴 AND THE ESTIMATES FOR ONE PAIR ARE COLLECTED BEFORE ANY BOUND IS SET,
   // BECAUSE A PAIR CAN HAVE TWO. Two atoms with two common neighbours are the
@@ -272,9 +277,14 @@ export function distanceBounds(graph) {
   }
 
   // 1-4: free rotation spans cis to trans, unless the middle bond cannot turn.
+  // 🔴 AND A MARKED DOUBLE BOND IS THE ISOMER ITS MARKS SAY: cis or trans
+  // bounds and a torsion term, read off the bonds' sides (colabfold-cpp 28e977a)
+  const torsions = [];
   for (const bond of graph.bonds) {
-    const rotatable = (bond.geometryOrder ?? bond.order) < 1.5
-      && !ringBond(rings, bond.from, bond.to);
+    const inRingBond = ringBond(rings, bond.from, bond.to);
+    const rotatable = (bond.geometryOrder ?? bond.order) < 1.5 && !inRingBond;
+    const stereo = flatDoubleBond(graph, bond)
+      && (!inRingBond || smallestSharedRing(rings, bond.from, bond.to, bond.to) >= 8);
     for (const first of lists[bond.from]) {
       if (first.atom === bond.to) continue;
       for (const second of lists[bond.to]) {
@@ -284,7 +294,13 @@ export function distanceBounds(graph) {
         const trans = distanceAt(graph, lists, bondDistance, sigma, pi, rings,
                                  first.atom, bond.from, bond.to, second.atom, Math.PI);
         if (cis === null || trans === null) continue;
-        if (rotatable) {
+        const same = stereo ? sideAt(graph.bonds[first.bond], bond.from) * sideAt(graph.bonds[second.bond], bond.to) : 0;
+        if (same !== 0) torsions.push([first.atom, bond.from, bond.to, second.atom, same]);
+        if (same > 0) {
+          setBound(lower, upper, n, first.atom, second.atom, cis - ANGLE_SLACK, cis + 4 * ANGLE_SLACK);
+        } else if (same < 0) {
+          setBound(lower, upper, n, first.atom, second.atom, trans - ANGLE_SLACK, trans + 2 * ANGLE_SLACK);
+        } else if (rotatable) {
           setBound(lower, upper, n, first.atom, second.atom,
                    Math.min(cis, trans) - ANGLE_SLACK, Math.max(cis, trans) + ANGLE_SLACK);
         } else if (!ringBond(rings, bond.from, bond.to)) {
@@ -335,8 +351,45 @@ export function distanceBounds(graph) {
       lower[j * n + i] = floor;
     }
   }
+  // a secondary amide outside a ring is trans (colabfold-cpp 22a01d3)
+  for (const [o, c, nitrogen] of amides) {
+    if (lists[nitrogen].length !== 2 || ringBond(rings, c, nitrogen)) continue;
+    const next = lists[nitrogen][lists[nitrogen][0].atom === c ? 1 : 0].atom;
+    const cis = distanceAt(graph, lists, bondDistance, sigma, pi, rings, o, c, nitrogen, next, 0);
+    if (cis !== null) setBound(lower, upper, n, o, next, 0, cis + 2 * ANGLE_SLACK);
+  }
 
-  return { lower, upper, n, rings, sigma, pi };
+  return { lower, upper, n, rings, sigma, pi, torsions };
+}
+
+/** A bond's side at one of its ends: 1 up, -1 down, 0 unmarked (smiles.js `side`). */
+function sideAt(bond, atom) {
+  return bond.side?.[atom !== bond.from ? 1 : 0] ?? 0;
+}
+
+/** C=C, C=N or N=N, not aromatic: a double bond whose substituents are held in its plane. */
+function flatDoubleBond(graph, bond) {
+  const flat = (atom) => graph.atoms[atom].symbol === "C" || graph.atoms[atom].symbol === "N";
+  return bond.order === 2 && bond.aromatic !== true && flat(bond.from) && flat(bond.to);
+}
+
+/**
+ * Each amide, thioamide, urea and carbamate as [O, C, N]: its nitrogen is
+ * trigonal and its C-N bond does not twist (colabfold-cpp 22a01d3).
+ */
+function amideGroups(graph, lists) {
+  const groups = [];
+  graph.atoms.forEach((atom, c) => {
+    if (atom.symbol !== "C" || atom.aromatic) return;
+    for (const o of lists[c]) {
+      if (o.order !== 2 || (graph.atoms[o.atom].symbol !== "O" && graph.atoms[o.atom].symbol !== "S")) continue;
+      for (const s of lists[c]) {
+        if (s.order === 1 && graph.atoms[s.atom].symbol === "N" && lists[s.atom].length > 1
+          && lists[s.atom].length + (graph.atoms[s.atom].hydrogens ?? 0) === 3) groups.push([o.atom, c, s.atom]);
+      }
+    }
+  });
+  return groups;
 }
 
 /** How many bonds apart every pair is, by breadth-first search. */
@@ -634,10 +687,18 @@ export function planarQuadruples(graph, rings) {
       ]);
     }
   }
+  // An amide is flat through its C-N bond, and its nitrogen with its three
+  // neighbours - but a beta-lactam's nitrogen is pyramidal (colabfold-cpp 22a01d3)
+  const lists = adjacency(graph);
+  for (const [o, c, nitrogen] of amideGroups(graph, lists)) {
+    if (smallestSharedRing(rings, c, nitrogen, nitrogen) === 4) continue;
+    const nb = lists[nitrogen];
+    quadruples.push([o, c, nitrogen, nb[nb[0].atom === c ? 1 : 0].atom]);
+    if (nb.length === 3) quadruples.push([nb[0].atom, nb[1].atom, nb[2].atom, nitrogen]);
+  }
   // An sp2 atom and its three neighbours: the carbonyl, the amide, the
   // carboxylate, the aromatic substituent. Without it an amide nitrogen
   // pyramidalises and every angle around it is a few degrees out.
-  const lists = adjacency(graph);
   graph.atoms.forEach((atom, index) => {
     const neighbours = lists[index].map((step) => step.atom);
     const sigma = neighbours.length + (atom.hydrogens ?? 0);
@@ -656,6 +717,12 @@ export function planarQuadruples(graph, rings) {
     if (!hasPi) return;
     quadruples.push([neighbours[0], neighbours[1], neighbours[2], index]);
   });
+  // ...and an unmarked double bond is flat, either way round (colabfold-cpp 22a01d3)
+  for (const b of graph.bonds) {
+    if (!flatDoubleBond(graph, b) || (b.side?.[0] && b.side?.[1]) || lists[b.from].length < 2 || lists[b.to].length < 2) continue;
+    quadruples.push([lists[b.from][lists[b.from][0].atom === b.to ? 1 : 0].atom, b.from, b.to,
+                     lists[b.to][lists[b.to][0].atom === b.from ? 1 : 0].atom]);
+  }
   return quadruples;
 }
 
@@ -941,7 +1008,8 @@ export function refineCoordinates(coordinates, bounds, chiral, options = {}) {
   projectOntoBounds(point, bounds, options.projections ?? 1000);
   const gradient = new Float64Array(3 * n);
   let step = 0.05;
-  let error = boundsError(point, lower, upper, n, chiral, gradient, planar, linear);
+  const torsions = bounds.torsions ?? [];
+  let error = boundsError(point, lower, upper, n, chiral, gradient, planar, linear, torsions);
 
   let taken = 0;
   // 🔴 A STALLED LINE SEARCH IS NOT A FINISHED ONE, AND TREATING IT AS ONE WAS
@@ -962,7 +1030,7 @@ export function refineCoordinates(coordinates, bounds, chiral, options = {}) {
       for (let i = 0; i < 3 * n; i += 1) {
         trial[i] = point[i] - (step / size) * gradient[i];
       }
-      const next = boundsError(trial, lower, upper, n, chiral, null, planar, linear);
+      const next = boundsError(trial, lower, upper, n, chiral, null, planar, linear, torsions);
       if (next < error) {
         point.set(trial);
         error = next;
@@ -978,7 +1046,7 @@ export function refineCoordinates(coordinates, bounds, chiral, options = {}) {
       step = 0.05;
       continue;
     }
-    boundsError(point, lower, upper, n, chiral, gradient, planar, linear);
+    boundsError(point, lower, upper, n, chiral, gradient, planar, linear, torsions);
     if (error < 1e-8) break;
   }
   return { coordinates: point, error, steps: taken };
@@ -995,7 +1063,7 @@ export function refineCoordinates(coordinates, bounds, chiral, options = {}) {
  * changes sign between them, which is the one quantity that can tell them
  * apart.
  */
-function boundsError(point, lower, upper, n, chiral, gradient, planar, linear) {
+function boundsError(point, lower, upper, n, chiral, gradient, planar, linear, torsions) {
   if (gradient !== null) gradient.fill(0);
   let error = 0;
 
@@ -1048,6 +1116,30 @@ function boundsError(point, lower, upper, n, chiral, gradient, planar, linear) {
     }
   }
 
+  // A marked double bond's torsion: (1 - cos(its distance from the written
+  // isomer)) / 2, over the two planes' normals (colabfold-cpp 28e977a)
+  const cross3 = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const dot3 = (s, t) => s[0] * t[0] + s[1] * t[1] + s[2] * t[2];
+  for (const [a, b, c, d, same] of torsions ?? []) {
+    const u = [0, 1, 2].map((k) => point[a * 3 + k] - point[b * 3 + k]);
+    const v = [0, 1, 2].map((k) => point[c * 3 + k] - point[b * 3 + k]);
+    const w = [0, 1, 2].map((k) => point[d * 3 + k] - point[c * 3 + k]);
+    const x = cross3(u, v), y = cross3(w, v);
+    const xx = dot3(x, x) + 1e-6, yy = dot3(y, y) + 1e-6, xy = dot3(x, y);
+    const scale = (-0.5 * same) / Math.sqrt(xx * yy);
+    error += 0.5 + scale * xy;
+    if (gradient === null) continue;
+    const dx = [0, 1, 2].map((k) => scale * (y[k] - (x[k] * xy) / xx));
+    const dy = [0, 1, 2].map((k) => scale * (x[k] - (y[k] * xy) / yy));
+    const du = cross3(v, dx), dvx = cross3(dx, u), dw = cross3(v, dy), dvy = cross3(dy, w);
+    for (let k = 0; k < 3; k += 1) {
+      gradient[a * 3 + k] += du[k];
+      gradient[b * 3 + k] -= du[k] + dvx[k] + dvy[k];
+      gradient[d * 3 + k] += dw[k];
+      gradient[c * 3 + k] += dvx[k] + dvy[k] - dw[k];
+    }
+  }
+
   // Straight means the two bond vectors are anti-parallel, so their cross
   // product vanishes. Same shape as the planarity term, one dimension down.
   for (const triple of linear ?? []) {
@@ -1079,12 +1171,16 @@ function boundsError(point, lower, upper, n, chiral, gradient, planar, linear) {
     // Only a volume of the wrong sign, or one too flat to be sure of, costs
     // anything: the magnitude is set by the bond lengths and is not this
     // term's business.
-    const target = 0.4;
+    // 🔴 AND TETRAHEDRAL, NOT MERELY THE RIGHT SIGN: a tetrahedral centre
+    // spans about 2.5 A^3 with three of its neighbours, and its four
+    // neighbours about 10 (colabfold-cpp 3859207)
+    const target = centre.neighbours.includes(centre.atom) ? 2 : 8;
+    const weight = 1 / (target * target);
     if (volume * wanted >= target) continue;
     const short = target - volume * wanted;
-    error += short * short * 4;
+    error += short * short * weight;
     if (gradient !== null) {
-      const push = -8 * short * wanted;
+      const push = -2 * weight * short * wanted;
       addVolumeGradient(point, a, b, c, d, push, gradient);
     }
   }

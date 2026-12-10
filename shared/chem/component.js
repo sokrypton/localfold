@@ -49,6 +49,15 @@ import { ELEMENT_SYMBOLS } from "../af3/featurise/ccd-component.js";
 export async function smilesComponent(smiles, options = {}) {
   const graph = parseSmiles(smiles);
   const code = options.code ?? "LIG";
+  // 🔴 THE GEOMETRY FOLLOWS THE PERCEIVED AROMATICITY, NOT THE LETTER CASE: a
+  // Kekule SMILES (PubChem's) is the same molecule (colabfold-cpp 287d0b9)
+  const orders = rdkitBondOrders(graph);
+  graph.bonds.forEach((bond, k) => {
+    if (orders[k] !== 4) return;
+    bond.aromatic = true;
+    graph.atoms[bond.from].aromatic = true;
+    graph.atoms[bond.to].aromatic = true;
+  });
 
   const bounds = distanceBounds(graph);
   const contradictions = smoothBounds(bounds);
@@ -128,7 +137,9 @@ export async function smilesComponent(smiles, options = {}) {
     leaving: false,
   }));
   nameAtoms(atoms, graph);
-  const orders = rdkitBondOrders(graph);
+  // a stereocentre, as a CCD entry's pdbx_stereo_config marks one (rf3's chirality features: featurise.js
+  // chiralKeysOf - colabfold-cpp 198ac57)
+  for (const centre of centres) atoms[centre.atom].stereo = true;
 
   return {
     code,

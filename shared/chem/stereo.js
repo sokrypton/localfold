@@ -54,8 +54,26 @@ export function chiralCentres(graph) {
 
   graph.atoms.forEach((atom, index) => {
     if (atom.chirality !== "@" && atom.chirality !== "@@") return;
-    const ordered = neighbourOrder(graph, lists, index);
+    const ordered = writtenNeighbourOrder(graph, lists, index);
     if (ordered === null) return;
+    const hydrogens = atom.hydrogens ?? 0;
+    // 🔴 A SULFOXIDE, SULFONIUM OR PHOSPHINE: THE LONE PAIR IS THE FOURTH
+    // NEIGHBOUR, last in the written order - and swapped with the first two
+    // where the centre opens exactly one ring with no multiple bond, RDKit's
+    // chiralAtomNeedsTagInversion (colabfold-cpp 59a40d0)
+    if (ordered.length === 3 && hydrogens === 0 && ["S", "SE", "P", "AS"].includes(atom.symbol)) {
+      ordered.push("H");
+      let closures = 0, multiple = 0;
+      for (const step of lists[index]) {
+        closures += graph.bonds[step.bond].ring ? 1 : 0;
+        multiple += step.order > 1 ? 1 : 0;
+      }
+      if (closures === 1 && multiple === 0) [ordered[0], ordered[1]] = [ordered[1], ordered[0]];
+    }
+    // A centre needs exactly four things to be tetrahedral (`[C@](C)(N)O` has
+    // three and no `H`, which OpenSMILES leaves undefined), and more than one
+    // hydrogen on a centre makes it not a centre at all.
+    if (ordered.length !== 4 || hydrogens > 1) return;
 
     // 🔴 THE CENTRE STANDS IN FOR THE HYDROGEN, AND THAT IS EXACT RATHER THAN
     // AN APPROXIMATION. This port drops hydrogens before the featuriser sees
@@ -75,24 +93,6 @@ export function chiralCentres(graph) {
     });
   });
   return centres;
-}
-
-/**
- * The centre's neighbours in the order SMILES wrote them, with "H" standing
- * for an implicit hydrogen in its correct place.
- */
-function neighbourOrder(graph, lists, centre) {
-  const atom = graph.atoms[centre];
-  const order = writtenNeighbourOrder(graph, lists, centre);
-  if (order === null) return null;
-  // A centre needs exactly four things to be tetrahedral. Three means one
-  // implicit hydrogen that the bracket did not declare, which for a chiral
-  // centre is a contradiction rather than something to infer: `[C@](C)(N)O`
-  // has three neighbours and no `H`, and OpenSMILES leaves it undefined.
-  if (order.length !== 4) return null;
-  // ...and more than one hydrogen on a centre makes it not a centre at all.
-  if (atom.hydrogens > 1) return null;
-  return order;
 }
 
 /**

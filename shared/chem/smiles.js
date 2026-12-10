@@ -141,7 +141,8 @@ export function parseSmiles(text, options = {}) {
         fail(`atoms ${from} and ${to} are bonded twice`);
       }
     }
-    bonds.push({ from, to, order, direction: direction ?? null, ring: ring === true });
+    // `side`: how the direction marks have it leave its two ends (1 up, -1 down, 0 unmarked), set once parsed
+    bonds.push({ from, to, order, direction: direction ?? null, ring: ring === true, side: [0, 0] });
   };
 
   while (position < smiles.length) {
@@ -268,6 +269,15 @@ export function parseSmiles(text, options = {}) {
   // token per HEAVY atom and `parseCcdComponent` drops hydrogens before
   // anyone sees them. Merged here, before kekulisation, because the count
   // changes what valence every neighbour has left.
+  // The direction marks as SIDES, before a [H] that carries one is merged: an atom's other bonds leave the other
+  // way (colabfold-cpp 28e977a, the cis/trans torsions in conformer.js read them)
+  bonds.forEach((marked, m) => {
+    if (marked.direction === null) return;
+    for (const atom of [marked.from, marked.to]) {
+      const up = (marked.direction === "/") === (atom === marked.from) ? 1 : -1;
+      for (const e of writtenNeighbours[atom]) bonds[e].side[atom !== bonds[e].from ? 1 : 0] = e === m ? up : -up;
+    }
+  });
   mergeExplicitHydrogens(atoms, bonds, writtenNeighbours,
                          options.rdkitHydrogens === true);
 
@@ -509,16 +519,18 @@ function fillImplicitHydrogens(atoms, bonds) {
     degree[bond.to] += 1;
   }
   atoms.forEach((atom, index) => {
-    if (atom.hydrogens !== null) return;          // bracketed: it said so
+    if (atom.bracket) return;                     // bracketed: it said so
+    // (an unbracketed atom is filled up beyond any [H] merged into it: `C([H])` is methane - colabfold-cpp 71a254e)
+    const merged = atom.hydrogens ?? 0;
     const valences = IMPLICIT_VALENCES[atom.symbol];
     if (valences === undefined) { atom.hydrogens = 0; return; }
     // An aromatic atom in a ring of 1.5-order bonds sums to a half-integer.
-    const used = Math.ceil(order[index] - 1e-9);
+    const used = Math.ceil(order[index] - 1e-9) + merged;
     // ...and a charge moves the target: [NH4+] is nitrogen with four bonds.
     const shift = atom.symbol === "B" ? -atom.charge : atom.charge;
     const target = valences.find((valence) => valence + shift >= used);
-    atom.hydrogens = target === undefined
-      ? 0 : Math.max(0, target + shift - used);
+    atom.hydrogens = merged + (target === undefined
+      ? 0 : Math.max(0, target + shift - used));
   });
 }
 
@@ -556,6 +568,15 @@ function mergeExplicitHydrogens(atoms, bonds, writtenNeighbours, rdkitHydrogens)
       const bond = bonds[neighbours[index][0].bond];
       if (bond.direction !== null && neighbours[host].length === 2
         && neighbours[host].some((step) => bonds[step.bond].order === 2)) return;
+    }
+    // its `/` or `\\` passes to the host's other single bond (colabfold-cpp 71a254e)
+    const own = bonds[neighbours[index][0].bond];
+    if (own.direction !== null) {
+      for (const step of neighbours[host]) {
+        const other = bonds[step.bond];
+        if (other.order !== 1 || other.direction !== null) continue;
+        other.direction = (own.direction === "/") === ((own.from === host) !== (other.from === host)) ? "/" : "\\";
+      }
     }
     atoms[host].hydrogens = (atoms[host].hydrogens ?? 0) + 1;
     drop.add(index);
