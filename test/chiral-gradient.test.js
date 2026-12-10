@@ -85,3 +85,16 @@ describe("RoseTTAFold3's chirality signal", () => {
       `a mirrored structure must cost MORE, got ${flipped} against ${upright}`);
   });
 });
+
+// 🔴 ATAN2 JUMPS BY 2 PI AT 180 DEGREES, and differencing the squared error straddled the jump: a centre at 179.9995
+// degrees read a gradient of 37,697 where the closed form, 2 (dih - ideal) d(dih)/dx, is ~7.5 - which now and then tore
+// a residue. The angle's change is taken the short way round (colabfold-cuda 5b0f078; the WGSL and GLSL twins too).
+describe("a centre at 180 degrees", () => {
+  it("has the closed form's gradient, not the jump's", () => {
+    const t = (179.9995 * Math.PI) / 180;
+    const positions = Float64Array.from([1, 0, 0, 0, 0, 0, 0, 1, 0, Math.cos(t), 1, Math.sin(t)]);
+    const gradients = chiralPositionGradients(positions, [0, 1, 2, 3], [0.6], 4);
+    const largest = Math.max(...Array.from(gradients, Math.abs));
+    assert.ok(largest < 10, `largest gradient ${largest}`);
+  });
+});

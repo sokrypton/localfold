@@ -46,6 +46,16 @@ export function improperDihedral(a, b, c, d, eps = 1e-6) {
   return Math.atan2(dot(cross, w) + eps, dot(v, w) + eps);
 }
 
+const TAU = 6.283185307179586;
+
+/** x less the nearest multiple of 2 pi, ties to even (C's remainder, WGSL's round, GLSL's roundEven) */
+function shortWay(x) {
+  const q = x / TAU;
+  let n = Math.round(q);
+  if (Math.abs(q % 1) === 0.5) n = 2 * Math.round(q / 2);
+  return x - TAU * n;
+}
+
 /**
  * The whole feature: `centers` quadruples of flat atom indices, `angles` their
  * ideals, `positions` the flat [atoms * 3] coordinates.
@@ -73,6 +83,7 @@ export function chiralPositionGradients(positions, centers, angles, atoms,
     const idx = [centers[centre * 4], centers[centre * 4 + 1],
                  centers[centre * 4 + 2], centers[centre * 4 + 3]];
     const p = idx.map(point);
+    const mid = improperDihedral(p[0], p[1], p[2], p[3]) - ideal;
     for (let corner = 0; corner < 4; corner += 1) {
       for (let axis = 0; axis < 3; axis += 1) {
         const keep = p[corner][axis];
@@ -81,9 +92,12 @@ export function chiralPositionGradients(positions, centers, angles, atoms,
         p[corner][axis] = keep - step;
         const down = improperDihedral(p[0], p[1], p[2], p[3]) - ideal;
         p[corner][axis] = keep;
-        // d/dx of (dih - ideal)^2 is 2 (dih - ideal) d(dih)/dx, and the square
-        // is differenced directly so the two share the same atan2 branch.
-        const derivative = (up * up - down * down) / (2 * step);
+        // d/dx of (dih - ideal)^2 is 2 (dih - ideal) d(dih)/dx, with the angle's
+        // change taken THE SHORT WAY ROUND: atan2 jumps by 2 pi at 180 degrees, and
+        // differencing the square straddled it - at 179.99 degrees a gradient of
+        // 77,290 where the closed form gives 90, which tore a residue now and then
+        // (colabfold-cuda 5b0f078; the WGSL and GLSL kernels are the twins).
+        const derivative = 2 * mid * shortWay(up - down) / (2 * step);
         const at = idx[corner] * 3 + axis;
         gradients[at] += Number.isFinite(derivative) ? derivative : 0;
       }
