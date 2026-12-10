@@ -13,7 +13,7 @@ from typing import Callable
 from localfold import annotated_runtime as runtime
 
 _NATIVE_AF3 = {"alphafold3", "openbind0", "boltz2", "intellifold2", "rosettafold3",
-               "chai1", "protenix2", "mol1", "opendde", "opendde_v2"}
+               "chai1", "protenix2", "mol1", "opendde", "opendde_v2", "helico"}
 _NATIVE_ESM = {"esmfold2", "esmfold2_fast", "esmfold2_1", "esmfold2_1_fast",
                "esmfold2_lm600m", "esmfold2_lm300m"}
 
@@ -55,7 +55,7 @@ class ModelRunner:
         # Defaults match the native family checkpoints, expressed as AF-style
         # recycle counts (passes - 1), including Chai's own pass convention.
         defaults = {"openbind0": 3, "boltz2": 3, "protenix2": 9, "mol1": 19,
-                    "opendde": 9, "opendde_v2": 9, "rosettafold3": 9, "chai1": 2,
+                    "opendde": 9, "opendde_v2": 9, "helico": 9, "rosettafold3": 9, "chai1": 2,
                     "bioemu2": 3, "af2_ptm": 3, "af2_multimer": 3}
         steps = {"rosettafold3": 49, "esmfold2_1": 68, "esmfold2_1_fast": 68,
                  "esmfold2_lm600m": 15, "esmfold2_lm300m": 15}
