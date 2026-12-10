@@ -4,41 +4,41 @@
     "stock": {
       "AF2": "\"checksum\": -1317407",
       "AF3": "\"meanPlddt\": 86.89409312470865",
-      "OpenDDE": "\"meanPlddt\": 90.66243903396021",
+      "OpenDDE": "\"meanPlddt\": 90.66244956092967",
       "ESMFold2": "\"meanPlddt\": 73.465",
       "boltz2": "\"meanPlddt\": 96.31665988084747",
       "protenix2": "\"meanPlddt\": 84.77942829597288",
       "intellifold2": "\"meanPlddt\": 83.19704427935483",
       "rosettafold3": "\"meanPlddt\": 81.55656234714581",
       "BioEmu2": "\"atomChecksum\": 9577748",
-      "AF3-590": "\"meanPlddt\": 37.28588682169106",
+      "AF3-590": "\"meanPlddt\": 33.66296944920979",
       "EF2-590": "\"meanPlddt\": 45.981"
     },
     "portable": {
       "AF2": "\"checksum\": -1307707",
       "AF3": "\"meanPlddt\": 86.91939011683448",
-      "OpenDDE": "\"meanPlddt\": 90.66963964721467",
-      "ESMFold2": "\"meanPlddt\": 73.342",
+      "OpenDDE": "\"meanPlddt\": 90.66090920744043",
+      "ESMFold2": "\"meanPlddt\": 73.461",
       "boltz2": "\"meanPlddt\": 96.34738205700386",
       "protenix2": "\"meanPlddt\": 84.7901072618438",
-      "intellifold2": "\"meanPlddt\": 83.18895373918623",
-      "rosettafold3": "\"meanPlddt\": 81.55548998448236",
+      "intellifold2": "\"meanPlddt\": 83.19093222892721",
+      "rosettafold3": "\"meanPlddt\": 81.55677571721102",
       "BioEmu2": "\"atomChecksum\": 9577734",
-      "AF3-590": "\"meanPlddt\": 37.28953120523228",
-      "EF2-590": "\"meanPlddt\": 45.845"
+      "AF3-590": "\"meanPlddt\": 33.64861716881531",
+      "EF2-590": "\"meanPlddt\": 45.973"
     },
     "spec-floor": {
       "AF2": "\"checksum\": -1285848",
       "AF3": "\"meanPlddt\": 86.93441723946495",
-      "OpenDDE": "\"meanPlddt\": 90.67018147378849",
-      "ESMFold2": "\"meanPlddt\": 73.342",
+      "OpenDDE": "\"meanPlddt\": 90.66122450479646",
+      "ESMFold2": "\"meanPlddt\": 73.461",
       "boltz2": "\"meanPlddt\": 96.33413005124402",
       "protenix2": "\"meanPlddt\": 84.78124078890173",
-      "intellifold2": "\"meanPlddt\": 83.19317804040293",
-      "rosettafold3": "\"meanPlddt\": 81.5542502411581",
+      "intellifold2": "\"meanPlddt\": 83.1886972690336",
+      "rosettafold3": "\"meanPlddt\": 81.55821462368257",
       "BioEmu2": "\"atomChecksum\": 9577734",
-      "AF3-590": "\"meanPlddt\": 37.33575129349628",
-      "EF2-590": "\"meanPlddt\": 45.845"
+      "AF3-590": "\"meanPlddt\": 33.595567028225716",
+      "EF2-590": "\"meanPlddt\": 45.973"
     }
   },
   "recorded": "2026-12-05"
