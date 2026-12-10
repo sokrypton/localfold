@@ -44,7 +44,7 @@ web/            (= colabfold-web; today's page folder web/ is renamed app/ first
   shared/      input, chemistry, featurisers, bundles and the model REGISTRY, weight loaders, dialects
   cpu/         the references
   webgpu/      kernels, runtime, models
-  webgl/       the WebGL2 path
+  webgl/       the WebGL2 path (WebGL2 only; the name is the API family, as tfjs-backend-webgl's is)
   fold/        the DOM-free drivers moved out of web/: "fold this job with this family", the job JSON reader/writer,
                the archive and results writers, superposition, morph (name to be settled; see decisions)
   tools/       gpu-chrome.mjs and tools/gpu/, tools/oracle/, tools/esmc/, tools/native-ref/ (the JS exporters
@@ -137,8 +137,10 @@ AlphaFold 3's refold.
 
 1. **Mount path: `web/`.** colabfold-web is the submodule `web/`, holding `shared/`, `cpu/`, `webgpu/`, `webgl/` and
    `fold/`. LocalFold's current page folder `web/` is renamed `app/` (proposed; it holds `app.js`, and `site` is
-   taken by the wheel's `python/localfold/site`). Open sub-question: whether `webgl/` becomes `webgl2/` in the same
-   move, to say which API it targets - a rename is cheapest while every import is being rewritten anyway.
+   taken by the wheel's `python/localfold/site`). `webgl/` keeps its name (decided 2026-12-10): it targets WebGL2
+   only (`getContext("webgl2")`, no WebGL1 path), and the folder names the API family the way TensorFlow.js
+   (`tfjs-backend-webgl`), ONNX Runtime Web (`webgl`) and three.js (`WebGLRenderer`) do beside their WebGPU twins.
+   colabfold-web's README and its `webgl/` header say "WebGL2".
 2. **The DOM-free drivers move**, into `web/fold/`.
 3. **rfd4-proteina-webgpu takes colabfold-web as a submodule**, also at `web/`, its page folder renamed likewise.
 4. **No npm package yet**: a git submodule only.
