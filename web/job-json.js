@@ -753,7 +753,7 @@ export function jobFromJson(text) {
     !ligandAsyms.has(bond.from.asym) && !ligandAsyms.has(bond.to.asym)).length;
   if (polymerPolymer > 0) {
     notes.push(`${polymerPolymer} of ${bonds.length} bonded pairs join two polymer residues:`
-      + " Boltz-2 reads them, Protenix and OpenDDE where the residues are not adjacent,"
+      + " Boltz-2 and ESMFold2 read them, Protenix and OpenDDE where the residues are not adjacent,"
       + " and the other models do not (as their own featurisers)");
   }
 

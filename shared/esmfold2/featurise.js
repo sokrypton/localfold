@@ -150,7 +150,12 @@ export function featuriseForEsmfold2(input, options = {}) {
     // has no pair bias - this matrix is its only statement that two atom
     // tokens are bonded. The fold barely moves on it; the feature matching is
     // the point.
-    atomizedBackboneBonds: true,
+    // ...in proteins alone: esm links an atomised amino acid to its neighbours and not an atomised nucleotide
+    // (prepare_input.py:1075; colabfold-cpp 5c5aa08)
+    atomizedBackboneBonds: "protein",
+    // ...and every declared bond, polymer-polymer too: esm's compute_token_bonds adds them all (prepare_input.py:1070;
+    // colabfold-cpp ed79e57)
+    declaredPolymerBonds: "all",
     // a glycan keeps its O1: esm's prepare_input drops nothing from an unbonded glycan (af3-any-model's esm spec)
     keepLigandLeavingAtoms: true,
     // ...and the leaving group at a declared bond goes (esm's prepare_input, af3-any-model's ccd_leaving_atoms: a

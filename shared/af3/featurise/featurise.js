@@ -1177,7 +1177,9 @@ export function featuriseProtein(sequence, options = {}) {
       }
     }
     // ("both": OpenBind-0's - of3's filter_fully_atomized_bonds keeps a link only between two atomised residues)
-    if (options.atomizedBackboneBonds === true || options.atomizedBackboneBonds === "both") {
+    // ("protein": ESMFold2's - as true, in proteins alone)
+    if (options.atomizedBackboneBonds === true || options.atomizedBackboneBonds === "both"
+        || options.atomizedBackboneBonds === "protein") {
       const both = options.atomizedBackboneBonds === "both";
       for (const span of modifiedSpans) {
         // The span's own N and C, by name - the atom ORDER is the component's
@@ -1186,6 +1188,7 @@ export function featuriseProtein(sequence, options = {}) {
         // (a nucleotide's backbone link is the phosphodiester: its P from the previous residue, its
         // O3' to the next - the reference bonds a modified base back into its chain the same way)
         const nucleic = residues[span.residue].kind !== "protein";
+        if (nucleic && options.atomizedBackboneBonds === "protein") continue;
         const nitrogen = slotOf(nucleic ? "P" : "N");
         const carbon = slotOf(nucleic ? "O3'" : "C");
         const sameChain = (residue) => residue >= 0 && residue < residueCount
