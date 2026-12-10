@@ -3,13 +3,13 @@
 //     node cuda/af2/parity/ours_features.mjs <case.json> <out.json> [<merged.a3m>]
 //
 // The optional third path receives the merged alignment itself, which is what the WebGPU arm folds
-// (tools/gpu/fold-af2.js --a3m=, the page's predictA3m on the page's merge).
+// (web/tools/gpu/fold-af2.js --a3m=, the page's predictA3m on the page's merge).
 //
 // The same calls cuda/af2/export_input.mjs makes for --a3m/--paired-a3m (mergeSearchedChains, then the
 // featuriser's own plan, whose context is the deduplicated, encoded alignment every recycle samples from).
 import { readFileSync, writeFileSync } from "node:fs";
-import { mergeSearchedChains, singleSequenceA3m } from "../../../../shared/input/mmseqs2-api.js";
-import { planA3mRecycles } from "../../../../shared/input/a3m-features.js";
+import { mergeSearchedChains, singleSequenceA3m } from "../../../../web/shared/input/mmseqs2-api.js";
+import { planA3mRecycles } from "../../../../web/shared/input/a3m-features.js";
 
 // (the atom37 tables only shape the structure module's maps, which this dump does not read)
 const tables = { atom37ToAtom14: new Float32Array(21 * 37), atom37Mask: new Float32Array(21 * 37) };

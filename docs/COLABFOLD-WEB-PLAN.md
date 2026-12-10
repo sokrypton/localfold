@@ -1,7 +1,11 @@
 # Plan: split the browser code out of LocalFold into colabfold-web
 
-**Status: a plan, not done.** Written 2026-12-10; decisions taken the same day (section "Decisions"). Nothing below is built. Measurements are from
-the tree at 8698c1d8.
+**Status: in progress.** Written 2026-12-10; decisions taken the same day (section "Decisions"). Measurements are from
+the tree at 8698c1d8. Done so far (2026-12-10): colabfold-web is built and public (sokrypton/colabfold-web, 573 commits
+of this repository's history), LocalFold's page folder is `app/`, and on branch `colabfold-web-split` LocalFold takes
+colabfold-web as a submodule at `web/` - the moved files deleted here, every reference rewritten. Still to do: merge
+that branch, move the rfd4p folders in, and switch rfd4-proteina-webgpu (steps 4, 6 and 7 below). The paths below are
+as they were before the split.
 
 ## Why
 
@@ -18,14 +22,14 @@ source, and lets RFD4-Proteina's browser code live beside the other models inste
 | `shared/` | 126 | nothing else here |
 | `cpu/` | 26 | `shared/` |
 | `webgpu/` | 110 | `shared/`, `cpu/` |
-| `webgl/` | 72 | `shared/`, `cpu/`, and one file of `webgpu/` (`webgl/af3/model/fold-batch.js`) |
+| `webgl/` | 72 | `shared/`, `cpu/`, and one file of `webgpu/` (webgl's AF3 `fold-batch.js`) |
 | `web/` | 33 | all four (about 105 imports) |
 | `test/` | 274 | ~129 of the 166 JS/Python tests touch only the four library folders |
 | `tools/` | 578 | `tools/gpu/` 289 (~276 library-only), `tools/oracle/` 47 (all library), `tools/fixtures/` 87 |
 
 The layering is already clean: `shared` <- `cpu` <- `webgpu`/`webgl` <- `web`. Nothing in the four library folders
 imports `web/`, `python/` or a submodule. `package.json` already exports `shared/*`, `cpu/*` and `webgpu/*` with
-`webgpu/index.js` as the entry, so the library has had a public face since before this plan.
+webgpu's `index.js` as the entry, so the library has had a public face since before this plan.
 
 `web/` itself is two kinds of file. Seven own the page (`app.js`, `entity-ui.js`, `native-bridge.js`, `dev-panel.js`,
 `dev.js`, `scores-card.js`, `fold-session.js`: every `document`/`window` reference is in these). The other
@@ -94,7 +98,7 @@ AlphaFold 3's refold.
    `--allow-unrelated-histories`.
 2. **Move the DOM-free web/ files into `fold/`** inside colabfold-web, in their own commit so `git log --follow` sees
    a rename.
-3. **Fix the one upward import** (`webgl/af3/model/fold-batch.js` -> `webgpu/`): either `webgl` may import `webgpu`
+3. **Fix the one upward import** (webgl's AF3 `fold-batch.js` -> `webgpu/`): either `webgl` may import `webgpu`
    (state it as a layer rule) or the shared piece moves down to `shared/`.
 4. **Rename LocalFold's page folder first**, `web/` -> `app/`, in its own commit (`git mv`, then `index.html`'s
    `./web/app.js` and the py2Dmol paths, `build_site.py`, the server's served paths, the tools that drive the page).

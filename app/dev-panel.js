@@ -1,4 +1,4 @@
-import { devHasRows, devReport } from "./dev-log.js";
+import { devHasRows, devReport } from "../web/fold/dev-log.js";
 
 /**
  * The footer's "dev" button and the panel behind it.

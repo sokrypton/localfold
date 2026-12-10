@@ -2,13 +2,13 @@
  * AlphaFold 3's own example jobs, every one of them, read by our reader.
  *
  * 🔴 THIS IS THE ONLY TEST HERE WHOSE INPUT WE DID NOT WRITE. Every other case
- * in test/job-json.test.js is a file shaped the way the documentation says the
+ * in web/test/job-json.test.js is a file shaped the way the documentation says the
  * format is shaped, which checks the reader against our reading of the spec -
  * and both of the archive bugs this week were exactly that mistake made in the
  * other direction. These are the thirteen `examples/*.json` plus the
  * pipeline's own kitchen-sink `alphafold_input.json`, from
  * google-deepmind/alphafold3 and vendored under Apache 2.0 into
- * tools/fixtures/af3-jobs/. They use fields our own fixtures did not think
+ * web/tools/fixtures/af3-jobs/. They use fields our own fixtures did not think
  * to: `dialect: "alphafold3"` with `version: 4`, an `id` LIST on a ligand
  * meaning four calcium ions, `description` keys inside a chain body, and
  * `modificationType`/`basePosition` where a protein says `ptmType`.
@@ -26,10 +26,10 @@
  * pass by not being mentioned, which is the silence this whole file is about.
  */
 import { readFileSync, readdirSync } from "node:fs";
-import { describe, expect, it } from "./harness.js";
-import { jobFromJson } from "../app/job-json.js";
+import { describe, expect, it } from "../web/test/harness.js";
+import { jobFromJson } from "../web/fold/job-json.js";
 
-const DIRECTORY = new URL("../tools/fixtures/af3-jobs/", import.meta.url);
+const DIRECTORY = new URL("../web/tools/fixtures/af3-jobs/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, DIRECTORY), "utf8");
 
 /**
@@ -72,20 +72,20 @@ const EXPECTED = {
   // is one bonded chain, which this page does not build.
   // 🔴 AND IT LOADS NOW: five codes are ONE chain of five residues (ligandChain),
   // its glycosidic bonds and the Asn34 link contacts beside it - exact against
-  // AF3's own batch (tools/check-batch-fields.js --target=glycan).
+  // AF3's own batch (web/tools/check-batch-fields.js --target=glycan).
   "rnaseb_glycosylated.json": { loads: ["protein:124x1", "ligand:NAG,NAG,BMA,MAN,MANx1",
                                         "bond:A34:ND2 - B1:C1x1", "bond:B1:O4 - B2:C1x1",
                                         "bond:B2:O4 - B3:C1x1", "bond:B3:O3 - B4:C1x1",
                                         "bond:B3:O6 - B5:C1x1"] },
   // 🔴 MODIFIED BASES LOAD NOW: the featuriser takes a base's parent from its
   // chain's alphabet and the CCD (AF3's own batch is matched field for field on
-  // both - tools/check-batch-fields.js, dna-5cm and rna-mods).
+  // both - web/tools/check-batch-fields.js, dna-5cm and rna-mods).
   "methylated_dna.json": { loads: ["dna:20x1", "dna:20x1"],
                            modifications: ["5CM@5", "5CM@9", "5CM@13", "5CM@17"] },
   "modified_rna.json": { loads: ["rna:25x1"], modifications: ["PSU@13", "5MC@18", "OMG@4"] },
   // 🔴 AND THIS ONE LOADS NOW, WHERE IT USED TO BE A REFUSAL. Biotin arrives
-  // as a structure rather than a code and shared/chem/ builds it a component; see
-  // docs/SMILES.md. It is kept in the corpus precisely because it is the one
+  // as a structure rather than a code and web/shared/chem/ builds it a component; see
+  // web/docs/SMILES.md. It is kept in the corpus precisely because it is the one
   // example job that exercises the new path.
   "streptavidin_biotin_smiles.json": { loads: ["protein:126x1", "smiles:1x1"] },
   // ...and the pipeline's own kitchen-sink input, which uses nearly every

@@ -1,7 +1,7 @@
 /**
  * What one trajectory frame costs the sampler, per step, on the critical path.
  *
- *     node tools/gpu-chrome.mjs tools/gpu/bench-frame.js --tokens=59
+ *     node web/tools/gpu-chrome.mjs tools/gpu/bench-frame.js --tokens=59
  *
  * 🔴 THE SAMPLER AWAITS onStep, SO EVERYTHING IN IT IS THE FOLD'S OWN TIME.
  * That was invisible when a denoiser call cost 760 ms and a frame cost a few;
@@ -24,9 +24,9 @@
  * paint. "Looks" is doing real work in that sentence: to settle it, instrument
  * onFrame in app/app.js and read the numbers off a real fold.
  */
-import { featuriseProtein } from "../../shared/af3/featurise/featurise.js";
-import { toPdb, normalFrom } from "../../webgpu/af3/fold.js";
-import { yieldToBrowser } from "../../webgpu/runtime/yield.js";
+import { featuriseProtein } from "../../web/shared/af3/featurise/featurise.js";
+import { toPdb, normalFrom } from "../../web/webgpu/af3/fold.js";
+import { yieldToBrowser } from "../../web/webgpu/runtime/yield.js";
 
 const option = (args, name, fallback) => {
   const prefix = `--${name}=`;

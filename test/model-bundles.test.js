@@ -7,8 +7,8 @@
  * ".../resolve/abc123" puts the shard beside `abc123` instead of inside it and
  * the fold dies on a 404 naming a path that looks almost right.
  */
-import { describe, expect, it } from "./harness.js";
-import { MODEL_BUNDLES, bundleBaseUrl } from "../shared/bundles/manifests/index.js";
+import { describe, expect, it } from "../web/test/harness.js";
+import { MODEL_BUNDLES, bundleBaseUrl } from "../web/shared/bundles/manifests/index.js";
 
 const shardUrl = (family, file) =>
   new URL(file, new URL(bundleBaseUrl(family), "https://localfold.org/index.html")).href;

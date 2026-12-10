@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { AF3_FAMILIES, FOLDING_FAMILIES, MODEL_BUNDLES }
-  from "../shared/bundles/manifests/index.js";
+  from "../web/shared/bundles/manifests/index.js";
 
 const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -287,7 +287,7 @@ describe("the trunk cache", () => {
 describe("?model= in the URL", () => {
   it("does not resolve of3 to openbind0", () => {
     // 🔴 THEY ARE DIFFERENT MODELS. OpenFold3's preview-2 and its v0.5.0
-    // release differ in forward conventions - see shared/af3/dialect.js - so
+    // release differ in forward conventions - see web/shared/af3/dialect.js - so
     // quietly accepting one name for the other hands somebody a model they did
     // not ask for, which is the whole class of error this port guards against.
     const aliases = app.match(/const MODEL_ALIASES = \{([^}]*)\}/s);
@@ -369,12 +369,12 @@ describe("the licence dialog", () => {
 
 describe("what ?model= means", () => {
   // 🔴 ONE PARAMETER, TWO READERS. applyModelFromUrl takes `?model=` as the
-  // model row's value; app/model.js took it as a manifest URL whenever the
+  // model row's value; web/fold/model.js took it as a manifest URL whenever the
   // family was monomer. `?model=monomer` is the one spelling that reaches both,
   // and it selected AlphaFold 2 and then fetched `<origin>/monomer` - so the
   // live page said "failed to load model manifest: 404" for a model it folds
   // perfectly well from the dropdown. Found by folding it on the deployed site.
-  const model = readFileSync(new URL("../app/model.js", import.meta.url), "utf8");
+  const model = readFileSync(new URL("../web/fold/model.js", import.meta.url), "utf8");
 
   it("treats a bare family name as a family, not a manifest URL", () => {
     const open = model.slice(model.indexOf("export function openStore"));

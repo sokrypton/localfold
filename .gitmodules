@@ -4,3 +4,6 @@
 [submodule "metal"]
 	path = metal
 	url = https://github.com/sokrypton/colabfold-metal.git
+[submodule "web"]
+	path = web
+	url = https://github.com/sokrypton/colabfold-web.git

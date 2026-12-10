@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "./harness.js";
+import { describe, expect, it } from "../web/test/harness.js";
 
 /**
  * An installed wheel carries ONE featuriser binary (bin/cf-fetch) and localfold/serve.py links it under each tool's

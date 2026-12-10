@@ -1,7 +1,7 @@
 """Run a tools/gpu module's `main(null, args)` in the REAL Safari, through safaridriver, and print what it returns.
 
-    python3 tools/run-in-safari.py tools/gpu/probe-webgl-uniform-budget.js
-    python3 tools/run-in-safari.py tools/gpu/fold-af3-webgl.js --a3m=/tools/fixtures/test.a3m --no-reference
+    python3 tools/run-in-safari.py web/tools/gpu/probe-webgl-uniform-budget.js
+    python3 tools/run-in-safari.py web/tools/gpu/fold-af3-webgl.js --a3m=/tools/fixtures/test.a3m --no-reference
 
 🔴 gpu-chrome.mjs IS CHROME, AND CHROME IS NOT WHAT THE WebGL2 PATH IS FOR. Its readers are on Safari before 26 -
 no WebGPU - and Safari's WebGL is WebKit's own ANGLE over Metal, which differs in ways no Chrome run can show: it

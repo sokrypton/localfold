@@ -1,9 +1,9 @@
-// The per-pass MSA draw (shared/af3/msa-draw.js), and the values its C++ twin (cuda/cpp/featurise/msa_draw.h) must give:
+// The per-pass MSA draw (web/shared/af3/msa-draw.js), and the values its C++ twin (cuda/cpp/featurise/msa_draw.h) must give:
 // cuda/af3 and metal/af3 draw with the twin, the page with this, and a seed has to name the same rows on all three.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { msaDraw, msaDrawRows, gatherRows, packMsa, msaNativeRows, nativeMsaCutoff, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold,
-  mcDropoutKeep, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows } from "../shared/af3/msa-draw.js";
+  mcDropoutKeep, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows } from "../web/shared/af3/msa-draw.js";
 
 test("a draw is `count` distinct rows of the pool, ascending", () => {
   const rows = msaDraw(42, 3, 5630, 1024);

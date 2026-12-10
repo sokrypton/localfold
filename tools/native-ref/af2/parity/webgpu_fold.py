@@ -3,9 +3,9 @@
     python3 cuda/af2/parity/webgpu_fold.py <case.json> <out.pdb> [fold-af2.js flags...]
 
 Merges the case's alignments with LocalFold's own merge (ours_features.mjs, the page's mergeSearchedChains),
-serves the result from oracle-dumps/af2-parity/, and folds it through tools/gpu/fold-af2.js - predictA3m on
-the published bundle - which returns the PDB app/prediction-results.js writes. Needs node on PATH, and on a
-Linux/NVIDIA box Xvfb on DISPLAY=:99 (docs/A100.md: headless Chrome steers the adapter to software).
+serves the result from oracle-dumps/af2-parity/, and folds it through web/tools/gpu/fold-af2.js - predictA3m on
+the published bundle - which returns the PDB web/fold/prediction-results.js writes. Needs node on PATH, and on a
+Linux/NVIDIA box Xvfb on DISPLAY=:99 (web/docs/A100.md: headless Chrome steers the adapter to software).
 """
 import hashlib
 import json
@@ -28,7 +28,7 @@ def main():
                         os.path.join(ROOT, served + ".features.json"), os.path.join(ROOT, served)],
                        check=True, stdout=subprocess.DEVNULL)
     family = "multimer" if "multimer" in case["model_type"] else "monomer"
-    args = ["node", "tools/gpu-chrome.mjs", "tools/gpu/fold-af2.js", f"--family={family}",
+    args = ["node", "web/tools/gpu-chrome.mjs", "web/tools/gpu/fold-af2.js", f"--family={family}",
             f"--sequence={''.join(chains)}", f"--a3m=/{served}", "--pdb"]
     if len(chains) > 1:
         args.append("--chains=" + ",".join(str(len(c)) for c in chains))

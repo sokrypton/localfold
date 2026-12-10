@@ -7,7 +7,7 @@ stdout is one bridge event, `{"kind", "payload", "at"}` - `status`, `progress`, 
 `scores` and `result` - which the broker numbers and the reader's page follows (app/native-bridge.js).
 
 🔴 THE PAGE'S OWN INPUTS, THE PAGE'S OWN WEIGHTS - AND NO JAVASCRIPT. The job is the reader's AlphaFold 3 JSON
-(app/job-json.js writes it) and each port's native featuriser (cuda/cpp/featurise: af3-featurise, af2-featurise,
+(web/fold/job-json.js writes it) and each port's native featuriser (cuda/cpp/featurise: af3-featurise, af2-featurise,
 ef2-featurise) reads it as the page's reader does and builds the page's input byte for byte
 (tools/check-native-featuriser.py holds them to the JavaScript); the template rows are resolved as the page resolves
 them (cuda/cpp/featurise/resolve-templates); the alignment search is the page's MMseqs2 client, natively; the weights are
@@ -50,11 +50,11 @@ BIN_DIR = os.environ.get("LOCALFOLD_BIN_DIR")             # (a wheel's binaries:
 # backend), unless `localfold serve --weights-dir` names another
 WEIGHTS_DIR = os.environ.get("LOCALFOLD_WEIGHTS_DIR") or os.path.expanduser("~/.cache/localfold")
 # ESMFold2's scheduled sampler steps: the checkpoint's own, and the floor for a job with per-atom tokens
-# (app/esmfold2-model.js, ESMFOLD2_COUNTS and ESMFOLD2_ATOMISED_STEPS - the page's numbers, mirrored)
+# (web/fold/esmfold2-model.js, ESMFOLD2_COUNTS and ESMFOLD2_ATOMISED_STEPS - the page's numbers, mirrored)
 ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS = 15, 64
 # ...and the same floor past this many residues, whose backbone 11 steps leave short (ESMFOLD2_LONG_RESIDUES)
 ESMFOLD2_LONG_RESIDUES = 2048
-# BioEmu2's: the vendor's 200 (app/bioemu2-model.js BIOEMU2_DEFAULT_STEPS)
+# BioEmu2's: the vendor's 200 (web/fold/bioemu2-model.js BIOEMU2_DEFAULT_STEPS)
 BIOEMU2_DEFAULT_STEPS = 200
 
 
@@ -137,7 +137,7 @@ JOB_STARTED = [0.0]        # (the job's start, which each step's `at` is counted
 
 
 def dev(phase, ms, sub=False, begin=None):
-    """One row of the page's timing report (app/dev-log.js): a step this worker timed, as it ends - so a fold that
+    """One row of the page's timing report (web/fold/dev-log.js): a step this worker timed, as it ends - so a fold that
     fails or is stopped still has the rows up to there. `sub` rows break the row above them down (the binary's own
     stage times) and are not added to the total."""
     at = {} if begin is None else {"at": round((begin - JOB_STARTED[0]) * 1000)}
@@ -628,7 +628,7 @@ class Worker:
         family = job.get("family") or controls.get("model-family", "af3")
         # 🔴 AF2's FAMILY CARRIES ITS MODEL NUMBER (the page resolves the number box into `monomer-2`,
         # `multimer-5`): models 2-5 are published as deltas on model 1 and read as the page reads them
-        # (common.cuh's loadBundle --delta, bit-exact against shared/bundles/delta-tensor-store.js)
+        # (common.cuh's loadBundle --delta, bit-exact against web/shared/bundles/delta-tensor-store.js)
         base, _, number = family.partition("-")
         af2_model = 1
         if base in ("monomer", "multimer"):
@@ -652,7 +652,7 @@ class Worker:
                           " ESMFold2 and BioEmu2)")
         # one sampler: a job from an older page that still asks for Flow is refused by name, not folded otherwise
         if controls.get("af3-mode", "diffusion") != "diffusion":
-            raise Refused("Flow was removed - every fold samples with diffusion now (docs/AF3.md, \"Flow removed\")")
+            raise Refused("Flow was removed - every fold samples with diffusion now (web/docs/AF3.md, \"Flow removed\")")
         emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · reading the job")
         if port == "af2" and self.sweep and self.sweep["key"] == sweep_key(job) and af2_model in self.sweep["results"]:
             return self.replay(job, family, port, af2_model)
@@ -722,7 +722,7 @@ class Worker:
         if named:
             emit("status", f"{family} on {NATIVE_NAME} · templates {', '.join(t['source'] for t in named)}")
         if port == "af3":
-            # as AlphaFold 3 packs them (app/af3-model.js packTemplateSlots): every chain's k-th template in slot k,
+            # as AlphaFold 3 packs them (web/fold/af3-model.js packTemplateSlots): every chain's k-th template in slot k,
             # joined by "&", which masks the cross-chain block - a slot a ROW (a chain copy) refused six copies of a
             # homomer ("at most four template slots"), and split a complex's templates across slots. "+" stays free
             # for a multi-chain template, one structure placing several chains, whose slot may span them.
@@ -855,7 +855,7 @@ class Worker:
             # the page's step count (scheduled, as the binary's --steps takes it: 15 runs 11), and the page's
             # floor for per-atom tokens - a ligand or a modified residue is torn at 11 steps and whole at 45 - and for
             # a long input, whose backbone 11 steps leave short (ESMFOLD2_LONG_RESIDUES)
-            # (app/esmfold2-model.js, ESMFOLD2_ATOMISED_STEPS) - applied here too, for a job no page sent
+            # (web/fold/esmfold2-model.js, ESMFOLD2_ATOMISED_STEPS) - applied here too, for a job no page sent
             steps = int((job.get("schedule") or {}).get("steps") or 0)
             if atomised_job(job["job"]) or job_residues(job["job"]) > ESMFOLD2_LONG_RESIDUES:
                 steps = max(steps or ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS)
@@ -997,7 +997,7 @@ class Worker:
 
     def bioemu2(self, job, controls, flags, job_path, residues, seed, recycles, log, live):
         """BioEmu2's featuriser (cuda/cpp/featurise/bioemu2-featurise, byte for byte tools/native-ref/bioemu2/export_input.mjs and so
-        the page's shared/bioemu2/featurise.js) and its server, the page's controls passed through: its mode, its sample
+        the page's web/shared/bioemu2/featurise.js) and its server, the page's controls passed through: its mode, its sample
         count, its contacts, its propagation (the starting frame the page sends with the job, `bioemu2Frame`) and its
         sampler (edm, or the steered edm_gd / edm_fk)."""
         family = "bioemu2"
@@ -1018,7 +1018,7 @@ class Worker:
             raise Refused("BioEmu2 propagation runs unsteered here; use the edm sampler to propagate")
         if sampler != "edm":
             export.append("--steering")
-        # the page's Contact rows, as BioEmu2's Contact list (app/bioemu2-model.js bioemu2ContactsFromRows) - the job's
+        # the page's Contact rows, as BioEmu2's Contact list (web/fold/bioemu2-model.js bioemu2ContactsFromRows) - the job's
         # `bioemu2Contacts`; `bioemu2-contacts` is the JSON box a page before the rows sent
         contacts = json.dumps(job["bioemu2Contacts"]) if job.get("bioemu2Contacts") else \
             (controls.get("bioemu2-contacts") or "").strip()
@@ -1113,7 +1113,7 @@ class Worker:
         if port == "bioemu2":
             # 🔴 NO CONFIDENCE HEAD: the B-factors are zero, and the page says so rather than show a pLDDT of 0. Every
             # sample's structure goes back: the page lays them on the play bar and takes BioEmu2's physicality report
-            # of each (shared/bioemu2/physicality.js), as it does for a WebGPU fold
+            # of each (web/shared/bioemu2/physicality.js), as it does for a WebGPU fold
             confidence.update(plddt=None, meanPlddt=None, ptm=None)
             samples = [pdb]
             k = 1
@@ -1142,7 +1142,7 @@ class Worker:
 def chain_scores(summary):
     """The native summary's chain-level scores (AlphaFold 3's chain_ptm, chain_iptm, chain_pair_iptm: lists in chain
     order, cuda/cpp/featurise/ptm.h) as the page's fold result keys them - by chain, 1 the first, and "a|b" (a < b) for a
-    pair - which is what app/fold-archive.js writes the archive's summary from. They were dropped here, so a native
+    pair - which is what web/fold/fold-archive.js writes the archive's summary from. They were dropped here, so a native
     fold's archive had none for any model. A null score (a chain with no anchor: an ion) is absent, as the page's own."""
     out = {}
     for key, name in (("chain_ptm", "chainPtm"), ("chain_iptm", "chainIptm")):

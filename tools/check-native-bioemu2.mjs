@@ -4,7 +4,7 @@
  *     node tools/check-native-bioemu2.mjs [--probe=<bioemu2-probe binary>]
  *
  * Builds cuda/cpp/featurise/bioemu2-probe.cpp (the native featuriser's own flags,
- * -ffp-contract=off) unless handed one, runs it and shared/bioemu2/featurise.js
+ * -ffp-contract=off) unless handed one, runs it and web/shared/bioemu2/featurise.js
  * on every case below, and holds every array to the same INTEGERS and the same
  * float BIT PATTERNS - the same rule npm run test:featurise holds every other
  * native featuriser to. A component the fixtures lack is read from the native
@@ -14,14 +14,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { featuriseBioemu2, bioemu2JobFromAf3Json, parseContacts } from "../shared/bioemu2/featurise.js";
-import { readBioemu2Dump, smilesTemplatesOf } from "./bioemu2-dump.js";
-import { steeringTables, parseStereoTables, STEREO_COMMIT } from "../shared/bioemu2/steering-tables.js";
-import { hostTables } from "../shared/bioemu2/potentials.js";
+import { featuriseBioemu2, bioemu2JobFromAf3Json, parseContacts } from "../web/shared/bioemu2/featurise.js";
+import { readBioemu2Dump, smilesTemplatesOf } from "../web/tools/bioemu2-dump.js";
+import { steeringTables, parseStereoTables, STEREO_COMMIT } from "../web/shared/bioemu2/steering-tables.js";
+import { hostTables } from "../web/shared/bioemu2/potentials.js";
 
 const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const repo = new URL("..", import.meta.url).pathname;
-const fixtures = join(repo, "tools/fixtures/ccd");
+const fixtures = join(repo, "web/tools/fixtures/ccd");
 // the probe's component cache: ccd.h's default (colabfold-cuda reads no LOCALFOLD_CCD_DIR since b351032, and the
 // probe's own --ccd-dir is the fixtures' local directory, read first)
 const cache = join(homedir(), ".cache/localfold/ccd");
@@ -37,15 +37,15 @@ if (!probe) {
                { stdio: "inherit" });
 }
 
-const jobs = join(repo, "tools/fixtures/bioemu2");
+const jobs = join(repo, "web/tools/fixtures/bioemu2");
 const CASES = [
   { name: "6mrr", job: `${jobs}/6mrr.json` },
   { name: "6mrr + SEP + GOL", job: `${jobs}/6mrr-gol-sep.json` },
   { name: "RNA + DNA", job: `${jobs}/rna-dna.json` },
   { name: "6mrr + NAG + retinal", job: `${jobs}/6mrr-nag-ret.json` },
   { name: "SMILES", job: `${jobs}/smiles.json`, smilesDump: join(repo, "oracle-dumps/bioemu2-smiles.json") },
-  { name: "equilibrium + contacts", job: `${jobs}/6mrr.json`, mode: "equilibrium", contacts: join(repo, "tools/fixtures/bioemu2/contacts.json") },
-  { name: "a glycan, branched, bonded", job: join(repo, "tools/fixtures/glycan-standalone.json") },
+  { name: "equilibrium + contacts", job: `${jobs}/6mrr.json`, mode: "equilibrium", contacts: join(repo, "web/tools/fixtures/bioemu2/contacts.json") },
+  { name: "a glycan, branched, bonded", job: join(repo, "web/tools/fixtures/glycan-standalone.json") },
   { name: "a heteromer with paired MSAs", job: `${jobs}/heteromer.json` },
 ];
 

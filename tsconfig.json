@@ -1,7 +1,7 @@
 {
   "//": [
     "OPTIONAL. Nothing in this repository needs a compiler - the browser and node",
-    "both load shared/, cpu/ and webgpu/ as written. This file exists so `npm run typecheck` can",
+    "both load web/shared/, web/cpu/ and web/webgpu/ as written. This file exists so `npm run typecheck` can",
     "still read the JSDoc on the public surface and catch a typo or a wrong arity.",
     "",
     "`strict` is off deliberately. With checkJs and strict together, every one of",
@@ -23,6 +23,6 @@
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["shared/**/*.js", "cpu/**/*.js", "webgpu/**/*.js", "webgl/**/*.js", "app/**/*.js"],
+  "include": ["web/shared/**/*.js", "web/cpu/**/*.js", "web/webgpu/**/*.js", "web/webgl/**/*.js", "app/**/*.js"],
   "exclude": ["app/vendor"]
 }

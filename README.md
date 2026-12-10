@@ -122,7 +122,7 @@ The models beyond AlphaFold 2 reach the browser through
 DeepMind's AlphaFold 3 that runs sixteen prediction models on one JAX/Haiku
 substrate. It is what this port is derived from and checked against: the model
 conventions come from introspecting its `model_config.py`, and the reference
-oracles under `tools/oracle/` are dumped from a checkout of it, so every parity
+oracles under `web/tools/oracle/` are dumped from a checkout of it, so every parity
 number in `docs/` is a comparison against that code. Its own README credits the
 people below under "Running other models through this code", and so do we —
 LocalFold has their work in it at one remove:
@@ -161,10 +161,16 @@ redistributed here.
 
 ## For developers
 
+The browser code - the featurisers, the CPU references and the WebGPU and
+WebGL2 models - is **[colabfold-web](https://github.com/sokrypton/colabfold-web)**,
+a submodule at `web/` (clone with `--recurse-submodules`); this repository is
+the page (`app/`), the server and worker, and the native ports beside it.
+[docs/REPOS.md](docs/REPOS.md) says how the repositories fit together.
+
 [docs/RUNNING.md](docs/RUNNING.md) is how to run it from a checkout, the
-Chrome flags, and the library API. `docs/DEVELOPING.md` has the reference
+Chrome flags, and the library API. `web/docs/DEVELOPING.md` has the reference
 numbers, benchmarks and deployment notes. `AGENTS.md` is the engineering invariants, `CLAUDE.md` is how
-to run things in this checkout, and `docs/AF3.md` is the state of the
+to run things in this checkout, and `web/docs/AF3.md` is the state of the
 AlphaFold 3 port.
 
 ## License

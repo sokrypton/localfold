@@ -27,7 +27,7 @@
  * page genuinely cannot do is survive a reload.
  */
 
-import { gunzip } from "../shared/input/inflate.js";
+import { gunzip } from "../web/shared/input/inflate.js";
 
 const DB_NAME = "localfold-session";
 const DB_VERSION = 1;
@@ -273,7 +273,7 @@ async function unpack(stored) {
   if (!(stored instanceof Uint8Array)) return stored;
   try {
     // ...and a browser without DecompressionStream still reads one written by a
-    // browser that had it, through shared/input/inflate.js. It writes its own
+    // browser that had it, through web/shared/input/inflate.js. It writes its own
     // sessions as plain objects (the pack side above), so without this a reader
     // on an older Safari could restore a session saved anywhere but here.
     if (typeof DecompressionStream === "undefined") {

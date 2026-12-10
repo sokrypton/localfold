@@ -34,82 +34,82 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # 🔴 THE ONE PLACE A MODEL BUNDLE IS DESCRIBED, on the Python side. Its twin is
-# MODEL_BUNDLES in shared/bundles/manifests/index.js, and the two are checked
+# MODEL_BUNDLES in web/shared/bundles/manifests/index.js, and the two are checked
 # against each other by tools/build_site.py - a family added to one and not the
 # other is a build failure rather than a page that half works.
 BUNDLES = {
     "monomer": {
         "export": "model",
-        "module": "shared/bundles/manifests/monomer.js",
+        "module": "web/shared/bundles/manifests/monomer.js",
         "model": "model_1_ptm",
     },
     # model_2_ptm as a delta on model_1_ptm - 43 MiB against 97. The module is
     # the delta's own tensor table; the base's comes from "monomer".
     "monomer-2": {
         "export": "model-mono-2-delta",
-        "module": "shared/bundles/manifests/monomer-2.js",
+        "module": "web/shared/bundles/manifests/monomer-2.js",
         "model": "model_2_ptm",
     },
     # model_3_ptm as a delta on model_1_ptm - 43 MiB against 97. The module is
     # the delta's own tensor table; the base's comes from "monomer".
     "monomer-3": {
         "export": "model-mono-3-delta",
-        "module": "shared/bundles/manifests/monomer-3.js",
+        "module": "web/shared/bundles/manifests/monomer-3.js",
         "model": "model_3_ptm",
     },
     # model_4_ptm as a delta on model_1_ptm - 43 MiB against 97. The module is
     # the delta's own tensor table; the base's comes from "monomer".
     "monomer-4": {
         "export": "model-mono-4-delta",
-        "module": "shared/bundles/manifests/monomer-4.js",
+        "module": "web/shared/bundles/manifests/monomer-4.js",
         "model": "model_4_ptm",
     },
     # model_5_ptm as a delta on model_1_ptm - 43 MiB against 97. The module is
     # the delta's own tensor table; the base's comes from "monomer".
     "monomer-5": {
         "export": "model-mono-5-delta",
-        "module": "shared/bundles/manifests/monomer-5.js",
+        "module": "web/shared/bundles/manifests/monomer-5.js",
         "model": "model_5_ptm",
     },
     "multimer": {
         "export": "model-multimer",
-        "module": "shared/bundles/manifests/multimer.js",
+        "module": "web/shared/bundles/manifests/multimer.js",
         "model": "model_1_multimer_v3",
     },
     # model_2_multimer_v3 as a delta on model_1 - 44 MiB against 74.
     "multimer-2": {
         "export": "model-multi-2-delta",
-        "module": "shared/bundles/manifests/multimer-2.js",
+        "module": "web/shared/bundles/manifests/multimer-2.js",
         "model": "model_2_multimer_v3",
     },
     # model_3_multimer_v3 as a delta on model_1 - 44 MiB against 74.
     "multimer-3": {
         "export": "model-multi-3-delta",
-        "module": "shared/bundles/manifests/multimer-3.js",
+        "module": "web/shared/bundles/manifests/multimer-3.js",
         "model": "model_3_multimer_v3",
     },
     # model_4_multimer_v3 as a delta on model_1 - 44 MiB against 74.
     "multimer-4": {
         "export": "model-multi-4-delta",
-        "module": "shared/bundles/manifests/multimer-4.js",
+        "module": "web/shared/bundles/manifests/multimer-4.js",
         "model": "model_4_multimer_v3",
     },
     # model_5_multimer_v3 as a delta on model_1 - 44 MiB against 74.
     "multimer-5": {
         "export": "model-multi-5-delta",
-        "module": "shared/bundles/manifests/multimer-5.js",
+        "module": "web/shared/bundles/manifests/multimer-5.js",
         "model": "model_5_multimer_v3",
     },
     # The whole AF3 diffuser - trunk, diffusion head and confidence head - at
-    # int5, written by tools/export_af3_model.py and packed by
-    # tools/quantize_af3.py. 265 MiB, and it folds.
+    # int5, written by web/tools/export_af3_model.py and packed by
+    # web/tools/quantize_af3.py. 265 MiB, and it folds.
     #
     # 🔴 THESE ARE DEEPMIND'S PARAMETERS, NOT OPENFOLD3'S. The manifest says so
     # (model.name is "alphafold3") and build_site.py refuses to publish them
     # without LOCALFOLD_ACCEPT_MODEL_TERMS=alphafold3.
     "af3": {
         "export": "model-af3-int5",
-        "module": "shared/bundles/manifests/af3.js",
+        "module": "web/shared/bundles/manifests/af3.js",
         "model": "alphafold3",
     },
     # ...and the Apache-2.0 one, which is the same graph and the same 265 MiB.
@@ -119,7 +119,7 @@ BUNDLES = {
     # this one: its weights carry no prohibited-use policy.
     "openbind0": {
         "export": "model-openbind0-int5",
-        "module": "shared/bundles/manifests/openbind0.js",
+        "module": "web/shared/bundles/manifests/openbind0.js",
         "model": "openbind0",
     },
     # OpenDDE, whole: the trunk, the distogram head, the structural-token
@@ -140,17 +140,17 @@ BUNDLES = {
     # structural tokens between the trunk and the diffusion and runs the
     # diffusion and its own confidence head on that expanded set, so the parts
     # that make COORDINATES are a second token space rather than a branch. The
-    # distogram is what this bundle answers with. See docs/OPENDDE.md.
+    # distogram is what this bundle answers with. See web/docs/OPENDDE.md.
     "opendde": {
         "export": "model-opendde-int5",
-        "module": "shared/bundles/manifests/opendde.js",
+        "module": "web/shared/bundles/manifests/opendde.js",
         "model": "opendde",
     },
     # Boltz-2 (MIT), whole: trunk, diffusion and its own confidence head, at
     # int5 group 32. 364 MiB in eight shards, and the strongest model in the
     # reference's table - it folds 6MRR at RMSD 0.542 A / TM 0.972 against
     # AlphaFold 3's 0.657, with a seed spread of 0.07 A where protenix2's is
-    # 1.03. See docs/AF3.md.
+    # 1.03. See web/docs/AF3.md.
     #
     # 🔴 ITS SHAPE IS NOT AlphaFold 3's, and three constants in this port were
     # typed to AF3's: 64 pairformer blocks against 48, an 8-block confidence
@@ -158,7 +158,7 @@ BUNDLES = {
     # read off the weights now.
     "boltz2": {
         "export": "model-boltz2-int5",
-        "module": "shared/bundles/manifests/boltz2.js",
+        "module": "web/shared/bundles/manifests/boltz2.js",
         "model": "boltz2",
     },
     # Protenix-v2, whole, at int5 group 32. 334 MiB in eight shards.
@@ -166,16 +166,16 @@ BUNDLES = {
     # 🔴 ITS SAMPLER HAS A ONE-ANGSTROM SEED SPREAD ON 6MRR - 0.607 to 1.642 A
     # over three seeds, where boltz2 spans 0.07 - so a single-seed comparison of
     # this model means nothing. That is a property of the model and not of the
-    # port; docs/HOSTING.md has the table and the retraction it cost.
+    # port; web/docs/HOSTING.md has the table and the retraction it cost.
     "protenix2": {
         "export": "model-protenix2-int5",
-        "module": "shared/bundles/manifests/protenix2.js",
+        "module": "web/shared/bundles/manifests/protenix2.js",
         "model": "protenix2",
     },
     # Mol-1, whole, at int5 group 32: 415 MiB.
     "mol1": {
         "export": "model-mol1-int5",
-        "module": "shared/bundles/manifests/mol1.js",
+        "module": "web/shared/bundles/manifests/mol1.js",
         "model": "mol1",
     },
     # IntelliFold-2, whole, at int5 group 32. 612 MiB in twelve shards.
@@ -184,10 +184,10 @@ BUNDLES = {
     # tree is stock AlphaFold 3's - the nine-projection template embedder, AF3's
     # MSA stack and confidence head - and only two conventions differ; what it
     # does not share is its SHAPES, with a 512-channel trunk pair and a
-    # 256-channel template stack against AF3's 128 and 64. See docs/AF3.md.
+    # 256-channel template stack against AF3's 128 and 64. See web/docs/AF3.md.
     "intellifold2": {
         "export": "model-intellifold2-int5",
-        "module": "shared/bundles/manifests/intellifold2.js",
+        "module": "web/shared/bundles/manifests/intellifold2.js",
         "model": "intellifold2",
     },
     # RoseTTAFold3, whole, at int5 group 32. 266 MiB in six shards.
@@ -195,17 +195,17 @@ BUNDLES = {
     # 🔴 ITS TRUNK IS AT THE FAMILY'S BAND AND ITS FOLD IS NOT A CHAIN YET, so
     # this entry exists for the CLI and the gates rather than for the page -
     # MODEL_BUNDLES gates it behind LOCALFOLD_INCLUDE_ROSETTAFOLD3_MODEL and
-    # nothing sets that. See docs/AF3.md for what is left.
+    # nothing sets that. See web/docs/AF3.md for what is left.
     "rosettafold3": {
         "export": "model-rosettafold3-int5",
-        "module": "shared/bundles/manifests/rosettafold3.js",
+        "module": "web/shared/bundles/manifests/rosettafold3.js",
         "model": "rosettafold3",
     },
-    # BioEmu2: its own graph (webgpu/bioemu2), from tools/export_bioemu2_model.py
-    # and tools/quantize_af3.py at int5 group 32. 371 MiB.
+    # BioEmu2: its own graph (web/webgpu/bioemu2), from web/tools/export_bioemu2_model.py
+    # and web/tools/quantize_af3.py at int5 group 32. 371 MiB.
     "bioemu2": {
         "export": "model-bioemu2-int5",
-        "module": "shared/bundles/manifests/bioemu2.js",
+        "module": "web/shared/bundles/manifests/bioemu2.js",
         "model": "bioemu2",
     },
     # ESMFold2-Experimental-Fast's folding half: the trunk, the inputs embedder
@@ -222,28 +222,28 @@ BUNDLES = {
     # not the model's name, and renaming it would move 366 MiB for nothing.
     "ef2-fast-600m": {
         "export": "model-esmfold2-int5",
-        "module": "shared/bundles/manifests/esmfold2.js",
+        "module": "web/shared/bundles/manifests/esmfold2.js",
         "model": "esmfold2-trunk",
     },
     # ESM-C 600M at int3 group 128, plus the shim that turns its 37 hidden
     # states into ESMFold2's pair term. Three bits, because the structural
     # damage was measured against the SAMPLER's own seed spread rather than
-    # against zero - see docs/EF2FAST.md.
+    # against zero - see web/docs/EF2FAST.md.
     "esmc": {
         "export": "model-esmc-600m-int3",
-        "module": "shared/bundles/manifests/esmc.js",
+        "module": "web/shared/bundles/manifests/esmc.js",
         "model": "esmc",
     },
     # The same folding model against ESM-C 300M - a SEPARATE checkpoint, since
     # its shim is trained for 30 layers x 960 against the 600M's 36 x 1152.
     "ef2-fast-300m": {
         "export": "model-ef2-fast-300m-int5",
-        "module": "shared/bundles/manifests/ef2-fast-300m.js",
+        "module": "web/shared/bundles/manifests/ef2-fast-300m.js",
         "model": "esmfold2-trunk",
     },
     "esmc-300m": {
         "export": "model-esmc-300m-int3",
-        "module": "shared/bundles/manifests/esmc-300m.js",
+        "module": "web/shared/bundles/manifests/esmc-300m.js",
         "model": "esmc",
     },
 }

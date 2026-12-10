@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { af3Sources } from "./helpers/af3-source.js";
-import { DIALECTS } from "../shared/af3/dialect.js";
+import { DIALECTS } from "../web/shared/af3/dialect.js";
 
 /**
  * A dialect flag reaches code by three routes, and this pins which.
@@ -15,7 +15,7 @@ import { DIALECTS } from "../shared/af3/dialect.js";
  * ZERO where the reference reads the block it was handed, so a copy that failed
  * for a later block leaves two of the four right and says nothing.
  *
- * docs/ARCHITECTURE.md calls collapsing the routes a design decision. This is
+ * web/docs/ARCHITECTURE.md calls collapsing the routes a design decision. This is
  * the differential that has to come first either way: the grid's weight-order
  * collapse was only safe because its differential landed before it.
  *
@@ -33,7 +33,7 @@ const SOURCE = af3Sources();
  * this gate went red when the list moved into dialect.js. The list moved
  * because it had ALREADY been typed twice: the loader knew
  * `maskAtomActPerBlock` and the hand-built dict in
- * tools/gpu/check-af3-atom-decoder.js did not, so the one differential that
+ * web/tools/gpu/check-af3-atom-decoder.js did not, so the one differential that
  * separates the atom decoder's GPU path from its CPU reference threw on every
  * run and had been dead for as long as that flag existed. Following the list to
  * its new home is the fix; typing it here would be the bug this file names.
@@ -83,7 +83,7 @@ test("how a dialect flag reaches code", async (t) => {
   // route, or an existing flag suddenly read off the dialect where it was read
   // off the block - turns this red. That is the point: it is not that the
   // routing is wrong, it is that a change to it must be deliberate.
-  await t.test("the routes are the ones docs/ARCHITECTURE.md records", () => {
+  await t.test("the routes are the ones web/docs/ARCHITECTURE.md records", () => {
     // 🔴 THREE OF THE FOUR COPIED FLAGS TAKE EXACTLY ONE ROUTE - the block -
     // and are consistent everywhere.
     for (const flag of ["maskAtomActPerBlock", "chainedAtomLayerNorm",

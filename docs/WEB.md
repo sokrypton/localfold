@@ -9,7 +9,7 @@
 row's `⋮`, beside the modified residues, because the two are the same kind of
 thing: set on ONE chain, changing what is folded, and invisible on the row - so
 the badge counts both. It takes one source - `1abc`, `1abc_A` or a UniProt accession, one field because it
-is one question - fetched by `app/template-source.js` from the RCSB or AlphaFold
+is one question - fetched by `web/fold/template-source.js` from the RCSB or AlphaFold
 DB and turned into a slot over the complex's TOKENS. The row shows what it
 covered, because a template covering 17 of 120 residues folds perfectly well and
 says nothing about it. Measured on a 53-residue target with 1QYS_A: ipTM 0.324
@@ -44,8 +44,8 @@ were phased, and dropping it puts a hole in the middle of a chain.
 `chosenFamily`'s guard read "Templates need AF3 or OpenBind-0", and for the
 monomer that was right for the wrong reason: its term exists, is
 oracle-checked against AF2's own module, and was reachable from nothing,
-because `webgpu/af2/model/monomer.js` built its template call from a literal that
-named neither `template` nor `useTemplateUnitVector`. See docs/AF2.md. With
+because `web/webgpu/af2/model/monomer.js` built its template call from a literal that
+named neither `template` nor `useTemplateUnitVector`. See web/docs/AF2.md. With
 the driver forwarding, the page can offer it. Measured, 5CAJ chain A with its
 own crystal uploaded, one recycle, single sequence:
 
@@ -57,7 +57,7 @@ own crystal uploaded, one recycle, single sequence:
 🔴 **AND `buildTemplate` GAINED A `layout` AND NOTHING ELSE.** Everything the
 AF3 path needs it already did - it sniffs PDB against mmCIF, ALIGNS a homolog
 to the query, drops low-confidence residues - and a page template is a homolog
-or an upload, never the query's own sequence, so `tools/gpu/fold-af2.js`'s
+or an upload, never the query's own sequence, so `web/tools/gpu/fold-af2.js`'s
 identity map is exactly what does NOT work here. AF2 differs only in ending on
 `templateSlotAtom37` rather than the dense-24 builder. **The two are the same
 rank and neither throws on the other**, so that one argument is the whole
@@ -130,7 +130,7 @@ characters - four is the RCSB, anything else AlphaFold DB. It reads well and it
 is right most of the time, and both of its failures are silent: a
 four-character accession goes to the wrong server, and a typo'd PDB id becomes
 an AlphaFold DB lookup whose 404 names a database nobody chose. The dropdown -
-`TEMPLATE_KINDS` in `app/entities.js` - carries **PDB entry**, **AlphaFold
+`TEMPLATE_KINDS` in `web/fold/entities.js` - carries **PDB entry**, **AlphaFold
 DB**, **From the MSA search** (which was a checkbox that silently overrode the
 box beside it) and **Upload a structure** (which had no way to be named at
 all). `fetchStructure(text, {kind})` takes the kind; `parseSource`'s
@@ -182,7 +182,7 @@ Measured with `tools/fold-in-page.py --timeline`, which reads resource timing:
 
 🔴 **AND A `--timeline` THAT FILTERS BY NAME ALONE MEASURES PAGE LOAD.** The
 first version reported a 1.2-second overlap - and the UNCHANGED tree reproduced
-it exactly, because `/mmseqs/` matches `shared/input/mmseqs2-api.js` and the
+it exactly, because `/mmseqs/` matches `web/shared/input/mmseqs2-api.js` and the
 weights directory is probed before the button is pressed. Both spans started at
 66 ms, which is not a span of anything a click caused. It stamps
 `window.__foldClickedAt` at the click and ignores everything earlier.
@@ -230,7 +230,7 @@ label, on a 450 ms local load:
 🔴 **AND IT IS WORSE THE FASTER THE LOAD**, which is why nothing caught it: a
 slow link lags 0.2 s in 30, which is 0.7% and invisible, while a returning
 visitor with the shards cached sees almost none of the arc at all. The DATA was
-right the whole time - `tools/gpu/probe-load-dial.js` reports the store's
+right the whole time - `web/tools/gpu/probe-load-dial.js` reports the store's
 fraction ending at exactly 1, and the manifest's 264.6 MiB matches the shards on
 disk and the shards Hugging Face serves - so every check that read the numbers
 passed. **Sample what is DRAWN, not what was computed.**
@@ -247,8 +247,8 @@ ever laid out.
 ## The archive, and the round trip back in
 
 🔴 **"DOWNLOAD ALL" WRITES THE AF3 SERVER'S ARCHIVE, AND THE UPLOAD BOX READS
-IT BACK.** `app/zip.js` is a writer and a reader in one file; `app/fold-archive.js`
-assembles the members. Checked against `tools/fixtures/fold_2026_09_01_10_17.zip` in the repo
+IT BACK.** `web/fold/zip.js` is a writer and a reader in one file; `web/fold/fold-archive.js`
+assembles the members. Checked against `web/tools/fixtures/fold_2026_09_01_10_17.zip` in the repo
 root: `full_data_0.json` and `job_request.json` match key for key, and
 `summary_confidences_0.json` carries nine of its ten. The tenth, `has_clash`, is
 omitted because it is a claim about geometry nothing here computes. The
@@ -262,7 +262,7 @@ since an object of zeros would be read as the model's opinion. The archive
 recovered its TOKEN COUNT from `confidence.predictedAlignedError.length`, so the
 button reported *"Cannot read properties of undefined (reading 'length')"*,
 which names neither the model nor the field. `tools/fold-in-page.py --download`
-presses it, reads the zip BACK through `app/zip.js` and prints its members and
+presses it, reads the zip BACK through `web/fold/zip.js` and prints its members and
 `full_data`'s keys - because "a zip was written" is not "the fold's numbers are
 in it".
 
@@ -306,11 +306,11 @@ the TOKEN chain ids now, which is what the rest of that file already writes:
 `chain_ptm: [0.44, 0.87]`, `chain_pair_max_contact: [[0.73, 0.17], [0.17,
 null]]`. The B diagonal stays null by design - a ligand's atoms share a residue
 number, so the within-six-residues rule drops its self-block. Gated by
-`test/fold-archive.test.js`, verified to fail first.
+`web/test/fold-archive.test.js`, verified to fail first.
 
 🔴 **AND THE CHAIN-PAIR DIAGONAL WAS null WHERE THE SERVER WRITES A NUMBER.**
 `chain_pair_iptm[i][i]` is the chain against itself, which is that chain's own
-pTM - `tools/fixtures/fold_2026_09_01_10_17.zip` has
+pTM - `web/tools/fixtures/fold_2026_09_01_10_17.zip` has
 `[[0.9, 0.91], [0.91, 0.86]]` beside `chain_ptm` `[0.9, 0.86]` - and this wrote
 null there, on the reasoning that an unscored interface must be null rather than
 zero. Sound reasoning, applied to the one cell that is not an interface. The
@@ -323,7 +323,7 @@ key that is present, which is what this was for however long it stood. The
 fixture is in the repository and was never read back for values. Fixed; the
 diagonal carries the chain's own pTM, and stays null only where the fold has no
 per-chain pTM at all - absent, not invented, which is the rule everywhere else
-in that file. Gated by `test/fold-archive.test.js` against the fixture's own
+in that file. Gated by `web/test/fold-archive.test.js` against the fixture's own
 numbers, verified to fail first.
 
 🔴 **AND AN AF3-GRAPH PDB SAID NOTHING ABOUT ITSELF.** `toPdb` opened with
@@ -335,7 +335,7 @@ Seven families share that writer, so all seven wrote an anonymous file with a
 pLDDT-shaped column nothing labelled. 🔴 **THE HEADER IS A CALLER'S, AND IN TWO
 PARTS FOR A REASON**: the page supplies the model - `modelName`, never a
 literal, since an OpenBind-0 fold claiming to be AlphaFold 3 is worse than an
-anonymous one - and `app/af3-model.js` adds the B-factor line only where
+anonymous one - and `web/fold/af3-model.js` adds the B-factor line only where
 `result.scores.plddt` exists, because a family on this graph with no confidence
 head writes zeros there and the word would be the mislabelling EF2-fast's own
 REMARK exists to prevent. `toPdb` emits nothing unless asked, which is what
@@ -429,7 +429,7 @@ position 3, written out by `toPdb`, loaded into the viewer:
 
 So nine rows of that matrix addressed nothing and every residue after the
 modification read somebody else's. `viewerTokens` / `matrixForViewer` in
-`app/prediction-results.js` are the map and the gather, and `onBatch` (added to
+`web/fold/prediction-results.js` are the map and the gather, and `onBatch` (added to
 `foldAf3`) is how the LIVE contact map gets the same treatment - it arrives per
 recycle, long before the batch is returned.
 
@@ -575,7 +575,7 @@ atoms to about that, and the backbone superposition above refutes it outright.
 **Match the labels before believing a shape.**
 
 🔴 **ANSWERED OUTRIGHT: IT IS THIS PORT, NOT THE MODEL.** The native checkpoint
-places the phosphoserine perfectly. `tools/esmc/probe-esmfold2-modified.py`
+places the phosphoserine perfectly. `web/tools/esmc/probe-esmfold2-modified.py`
 folds the same 58-mer with the same `SEP@3` through `esm` 3.4.1's own
 `ESMFold2InputBuilder` and `EsmFold2ExperimentalModel`, on the same weights this
 port reads:
@@ -597,7 +597,7 @@ docstring says so: *"Modified residues (from modifications) are atom-tokenized
 (1 token per atom)"*. So the layout agrees, the conformer agrees, the bonds
 agree, and the answer is downstream of all of it.
 
-🔴 **AND "THE BOX WOULD NOT FIT IT" WAS STALE.** docs/EF2FAST.md says the EF2
+🔴 **AND "THE BOX WOULD NOT FIT IT" WAS STALE.** web/docs/EF2FAST.md says the EF2
 oracle needs torch, which "does not fit on this box" - from when the disk was
 down to 2.2 GB. There is **280 GB free**, `~/venv_ef2` has torch 2.7.1+cu126
 with CUDA, and both checkpoints are already on disk (`esmfold2-fast-600m` 654
@@ -1009,7 +1009,7 @@ to be retyped out of the request file by hand. A format written in one place
 and read in none drifts, which is how the templates and then the modifications
 came to reach the fold and not the file, twice in a week.
 
-`app/job-json.js` now holds both halves - `jobRequestJson` moved there out of
+`web/fold/job-json.js` now holds both halves - `jobRequestJson` moved there out of
 `fold-archive.js`, which re-exports it - and `jobFromJson` reads a job back.
 
 🔴 **"THE AlphaFold 3 FORMAT" IS TWO FORMATS.** They differ in every field that
@@ -1025,7 +1025,7 @@ matters, and reading one as the other is silent rather than loud:
 | an alignment | not expressible | `unpairedMsa` / `pairedMsa`, inline or by path |
 
 Both are read. **Only the server one is written**, because the archive's whole
-justification is matching `tools/fixtures/fold_2026_09_01_10_17.zip` file for
+justification is matching `web/tools/fixtures/fold_2026_09_01_10_17.zip` file for
 file - trading that for a marginal gain is a bad trade.
 
 ### What it refuses, and why refusing is the point
@@ -1048,7 +1048,7 @@ none and says so in the status line.
 ### AlphaFold 3's own examples are the corpus
 
 🔴 **AND THE REFERENCE ARCHIVE ITSELF IS FED BACK NOW.**
-`tools/fixtures/fold_2026_09_01_10_17.zip` is the real AlphaFold Server export
+`web/tools/fixtures/fold_2026_09_01_10_17.zip` is the real AlphaFold Server export
 this whole format was read off, and until this gate nothing ever handed it to
 the page - so the reader was only ever checked against the archive we write,
 which shares its source. Dropped on the upload box it comes back as
@@ -1056,11 +1056,11 @@ which shares its source. Dropped on the upload box it comes back as
 `protein:146x1` and `protein:74x1`. That is a file DeepMind wrote, restoring
 both the job and four alignment blocks.
 
-`tools/fixtures/af3-jobs/` holds all thirteen `examples/*.json` from
+`web/tools/fixtures/af3-jobs/` holds all thirteen `examples/*.json` from
 google-deepmind/alphafold3 plus its kitchen-sink `alphafold_input.json`,
 vendored under Apache 2.0, and `test/af3-example-jobs.test.js` runs the reader
 over every one. **These are the only inputs here we did not write** - the rest
-of `test/job-json.test.js` checks the reader against our own reading of the
+of `web/test/job-json.test.js` checks the reader against our own reading of the
 spec, which is the same mistake the archive made from the writing side. They
 carry things our fixtures did not think to: `version: 4`, an `id` LIST standing
 for four calcium ions, `description` keys inside a chain body, and
@@ -1103,14 +1103,14 @@ a template is FETCHED and were never part of the job.
 
 🔴 **AND THE SERVER DIALECT LOSES WHICH TEMPLATE.** `1QYS_A` goes in and
 "search for a template" comes back, because `useStructureTemplate` is a boolean.
-That is a real loss, asserted in `test/job-json.test.js` rather than left to be
+That is a real loss, asserted in `web/test/job-json.test.js` rather than left to be
 discovered by somebody whose re-fold used a different structure than the one
 they picked. The open-source dialect could carry it; writing that one would
 cost the archive's file-for-file claim.
 
 ### Checked against AlphaFold 3's parser, not against its documentation
 
-The writer was diffed against `tools/fixtures/fold_2026_09_01_10_17.zip` and
+The writer was diffed against `web/tools/fixtures/fold_2026_09_01_10_17.zip` and
 against `src/alphafold3/common/folding_input.py` - **the code that actually
 reads these files**. The writer came out clean:
 
@@ -1126,7 +1126,7 @@ reads these files**. The writer came out clean:
 🔴 **WITH ONE EXCEPTION, AND IT IS UPSTREAM'S OWN SPLIT RATHER THAN OURS.**
 `folding_input.py` sets `ALPHAFOLDSERVER_JSON_VERSION = 1` and RAISES on
 anything else - while the real AlphaFold Server stamps `"version": 3` on the
-archive it hands you, as `tools/fixtures/fold_2026_09_01_10_17.zip` does. **So
+archive it hands you, as `web/tools/fixtures/fold_2026_09_01_10_17.zip` does. **So
 the reference parser refuses the reference archive**, and it refuses ours for
 the same reason and the same value. The writer stays at 3: this archive's whole
 justification is being the server's file for file, and a job request nobody
@@ -1142,7 +1142,7 @@ and its **absent-means-the-server's** default, which is not the obvious one:
 defaulting the other way put such a file under the wrong version table.
 
 🔴 **AND THAT RULE CAUGHT A FLAW IN OUR OWN TESTS.** The `open()` helper in
-`test/job-json.test.js` wrote `version` with no `dialect` beside it and leaned
+`web/test/job-json.test.js` wrote `version` with no `dialect` beside it and leaned
 on our default - so every open-dialect case below it had been written against a
 file AlphaFold 3 itself would refuse. All fourteen of its example files carry
 both fields; the helper does now too.
@@ -1315,7 +1315,7 @@ compilation - `busyMs` in probe-compiles.js, against a 2.5 s fold - is a
 FIRST-VISIT cost, not a standing tax. It is worth reducing for a first
 impression and it is not what a returning user waits for. The weight download
 does not get cheaper in the same proportion, which leaves it the dominant term
-in both cases and puts bundle SIZE where docs/HOSTING.md already says it is.
+in both cases and puts bundle SIZE where web/docs/HOSTING.md already says it is.
 
 ### And where the load itself goes, which is one phase
 
@@ -1342,7 +1342,7 @@ network.
 THE BYTE COUNT.** 472 MiB costs 650 ms even from local disk. Nothing in the
 decode path is worth attacking - 95 ms - and the download is already cached.
 The only thing that moves this number is a smaller bundle, which is where
-docs/HOSTING.md already points and which needs the float32 exports and a
+web/docs/HOSTING.md already points and which needs the float32 exports and a
 re-publish.
 
 ### Creating the GPU device early: measured, already overlapped, not taken
@@ -1398,10 +1398,10 @@ falling, and the arc still snapped back ONCE: the delta's store reports
 "0 / 43 MiB" the moment it opens, before the base has a manifest, and the next
 update says "0 / 116" - the same bytes, a third of the arc. A manifest is
 compiled in rather than fetched, so the base's total is seeded before the first
-report. Only when it is actually going to be fetched: app/esmfold2-model.js's
+report. Only when it is actually going to be fetched: web/fold/esmfold2-model.js's
 rule for its language model, from the other direction.
 
-app/esmfold2-model.js has had the one-stream rule since its own 347 MiB
+web/fold/esmfold2-model.js has had the one-stream rule since its own 347 MiB
 download, and this is the second place to need it. They are not shared yet -
 that one must also STOP reporting when the load ends, its tower going on
 streaming through the fold, which nothing here does.
@@ -1432,7 +1432,7 @@ is what anyone running all five expects.
 
 🔴 **AND A SINGLE-MODEL FOLD IS BYTE FOR BYTE THE ARCHIVE IT ALWAYS WAS.**
 `perModel` is undefined unless a sweep ran, so nothing that reads these files
-has to learn a second layout for the common case. `test/fold-archive.test.js`
+has to learn a second layout for the common case. `web/test/fold-archive.test.js`
 gates both directions and was watched failing with the loop removed.
 
 ### ...and re-running a sweep refetched four deltas, until it kept the right half
@@ -1546,7 +1546,7 @@ out of it and only the third needed code.
 **Is one written correctly?** Yes, gated from both ends. `jobRequestJson`
 writes the server dialect and switches to the open one for the job that dialect
 cannot express - a SMILES ligand, which has no field there at all.
-`test/job-json.test.js` round-trips it, and
+`web/test/job-json.test.js` round-trips it, and
 `tools/fold-in-page.py --job-round-trip` folds, **wipes the entity rows**, drops
 the archive back and compares: `same: true`, `seedSame: true`.
 
@@ -1775,7 +1775,7 @@ to ours, with `alphafold_input.json` the extra kitchen-sink from
 lack, and nothing here was edited.
 
 `tools/fold-in-page.py --job=<path>` folds one the way a reader would: it drops
-the file on the page, lets `app/job-json.js` fill the entity rows, and presses
+the file on the page, lets `web/fold/job-json.js` fill the entity rows, and presses
 Fold. Nothing in the tool sets a sequence, a ligand or a modification - all of
 that comes out of the file, or the run would be testing this script's reading
 of the format instead of the page's.
@@ -1811,13 +1811,13 @@ Building LIG from its structure    → 126 residues + OC(=O)CCCC[C@@H]1SC[C...
 Four calciums from an `id` LIST, both phosphorylated residues by CCD code, a
 biotin built from SMILES rather than looked up, and a protein/DNA complex at 476
 tokens. And none of the nine appended **"NOT A CHAIN"**, which is the geometry
-rule `shared/af3/chain-geometry.js` applies to every fold the page draws.
+rule `web/shared/af3/chain-geometry.js` applies to every fold the page draws.
 
 **The five that refuse are two gaps, both real.** Three carry `bondedAtomPairs`
 (`kras_g12c_sotorasib`, `rnaseb_glycosylated`, and the kitchen-sink
 `alphafold_input`) - covalent chemistry this port does not build. Two are
 modified BASES: `methylated_dna` (8 x 5CM across two strands) and `modified_rna`
-(PSU, 5MC, OMG). That second refusal is not conservatism - `app/entities.js`
+(PSU, 5MC, OMG). That second refusal is not conservatism - `web/fold/entities.js`
 states the mechanism, and it is worth quoting because it is the shape of the fix:
 the modified-residue path *resolves the parent through the amino-acid table*, so
 a modified base would be featurised as a modified amino acid and fold to
@@ -1829,12 +1829,12 @@ from nine to eleven, and it needs `test:batch` rather than a fold to prove.
 "All nine fold" is not "all nine save correctly". The archive is the file a
 reader hands back to reproduce a fold, and the only thing that had ever checked
 it was `fold-in-page.py --job-round-trip` - which reads the archive back through
-`app/job-json.js`, **the module that wrote it**. A writer and a reader that
+`web/fold/job-json.js`, **the module that wrote it**. A writer and a reader that
 share a mistake agree perfectly; that is exactly the shape of the SMILES bug in
-docs/SMILES.md, a benzene written as a CCD code and read back as one,
+web/docs/SMILES.md, a benzene written as a CCD code and read back as one,
 round-tripping in silence into cyclohexane.
 
-So `tools/check-job-archive.py` is a separate process that never imports the
+So `web/tools/check-job-archive.py` is a separate process that never imports the
 page's reader. It normalises the archive's `_job_request.json` and the
 **original input file** in Python and compares them as meaning rather than text
 - which it has to, because the comparison is cross-dialect: AlphaFold 3's
@@ -2660,14 +2660,14 @@ includes a 29 MB node download; `npm i webgpu` alone is under 3 s.
 TAKEN.** The headless Chrome on the runtime is *running the application* -
 `index.html?role=runtime`, the entity list, `#predict`, `window.__foldState`,
 the MSA fetch, and the frames `tapOut` pushes to the reader. Under node there
-is no page: `tools/gpu/fold.js main()` is a CLI fold, so the whole driver half
+is no page: `web/tools/gpu/fold.js main()` is a CLI fold, so the whole driver half
 would have to be written again, and the runtime would then exercise a
 different fold path from the one every visitor runs. Nine seconds does not
 buy that.
 
 **Where Dawn IS the answer is where only the card was ever wanted** - the
 benches in `tools/gpu/`, CI on a Linux box - and that door already exists as
-`createNodeDevice` in `webgpu/node.js`. It is now proven end to end rather than
+`createNodeDevice` in `web/webgpu/node.js`. It is now proven end to end rather than
 at the feature list: a real AF3 fold on a T4, **7.5 s**, mean pLDDT 70.1,
 backbone N-CA 1.45 / CA-C 1.54 / CA-CA 3.86 A, radius of gyration 10.9 A.
 
@@ -2733,7 +2733,7 @@ on a T4, 64 dispatches of a ~10.5 us compute pass:
 | `disable-dawn-features=timestamp_quantization` | 32 ns | 21 of 64 | 10240 - 13600 ns |
 
 So every kernel in `tools/gpu/` faster than ~65 us has been swept against
-noise. `tools/gpu-chrome.mjs` and `createNodeDevice` pass the flag now, beside
+noise. `web/tools/gpu-chrome.mjs` and `createNodeDevice` pass the flag now, beside
 the `--enable-precise-memory-info` that exists because `performance.memory`
 rounds to 100 KiB - the same fault, one instrument along. It is deliberately
 **not** gated on `LOCALFOLD_STOCK_FLAGS`: it changes no capability, only the
@@ -2759,10 +2759,10 @@ exposed by `allow_unsafe_apis`, which is already passed.
 ## `keepTrunkWeights` on a T4: measured, and it changes nothing - the fallback already keeps them
 
 🔴 **AND THE "GAP" WAS A MISREADING OF THE DEFAULT, WHICH IS THE WHOLE
-FINDING.** `webgpu/runtime/device-profile.js` sets `keepTrunkWeights: true` in
+FINDING.** `web/webgpu/runtime/device-profile.js` sets `keepTrunkWeights: true` in
 ONE device block - `ampere` - and the `turing` prior does not, so it looked
 like every Colab T4 released and re-uploaded the trunk on each fold. It does
-not. The site that decides is `webgpu/af3/fold.js`:
+not. The site that decides is `web/webgpu/af3/fold.js`:
 
     if ((deviceTuning(device).keepTrunkWeights
       ?? (deviceDerivationsAllowed(device) && keepResidentAffordable(device)))
@@ -2783,7 +2783,7 @@ The prose that misled me is the default's own comment, which describes what
 `null` means for a device that CANNOT afford residency - a warm fold there
 re-uploads **561 MiB in 1341 writeBuffer calls**, and the host waits for
 those transfers inside the pairformer's `onSubmittedWorkDone` - invisible to
-`tools/gpu/profile.js`, which times compute passes and reported 144 ms of a
+`web/tools/gpu/profile.js`, which times compute passes and reported 144 ms of a
 1300 ms fold. On the A100 the setting is worth **1.95x at one step**, and the
 note there says most of it is re-PACKING rather than bus, so it should not
 vanish on a slower card. The cost is ~567 MiB resident against a T4's 15 GB.
@@ -3120,7 +3120,7 @@ Crosslink        sulfo-SDA: A49 - B35
 ```
 
 One row per pair. `expandEntities` turns each into a ligand - the crosslinker's reacted bridge, a built-in component
-(`shared/chem/crosslinkers.js`, generated from af3-any-model, so nothing is fetched and no `userCCD` is involved) -
+(`web/shared/chem/crosslinkers.js`, generated from af3-any-model, so nothing is fetched and no `userCCD` is involved) -
 appended after every other ligand, and two `bond`s: an NHS-ester end to LYS NZ, SER OG, THR OG1, TYR OH or residue
 1's N, a diazirine end (the SDA family's second residue) to the residue's last side-chain atom. A residue carries
 one crosslink: two rows on one residue are refused, and a job file's later pair is dropped with a note, as af3x does.
@@ -3282,13 +3282,13 @@ allocation timeouts); the previous pass's TPU run folded end to end.
 
 The multimer was refused a template everywhere, on the grounds that its
 embedder is a different dialect and nothing built a slot for it. The embedder
-was always there - webgpu/af2/multimer/template.js takes an atom37 slot over the
+was always there - web/webgpu/af2/multimer/template.js takes an atom37 slot over the
 WHOLE complex plus `asymId`, and model.js forwarded it every recycle - so what
 was missing was the slot:
 
 - **the page** builds one atom37 slot over the complex: each templated chain
   through `buildTemplate` at its own residue offset, the rest gap, merged by
-  `mergeAtom37Templates` (app/template-source.js). That is AlphaFold's own
+  `mergeAtom37Templates` (web/fold/template-source.js). That is AlphaFold's own
   multimer layout - one template per chain along the residue axis - and
   `asymId` keeps two files from claiming a relative placement. One template a
   chain; a second on the same chain is refused.
@@ -3323,7 +3323,7 @@ MODEL.** `generateMmseqs2ComplexMsa` ran one search per chain, each returning
 its pdb70 hits, and its return dropped them all - so with the MSA set to
 Search the page said "Automatic templates need an MSA search". Single chains
 were never affected, which is why nothing saw it. It returns `templateHits` by
-chain now (`test/mmseqs2-api.test.js`, watched failing without the fix). 1BRS
+chain now (`web/test/mmseqs2-api.test.js`, watched failing without the fix). 1BRS
 through the page, both chains `auto`: the multimer takes 6pqk_A and 1brs_D,
 pLDDT 97.4 / ipTM **0.929**; AlphaFold 3 the same two, pLDDT 96.2.
 
@@ -3491,7 +3491,7 @@ And chemistry, which neither number above sees:
   the bonds (0.15 A rms) instead of the residue name.
 - **SEP@3**, mean bond ratio: af3 1.023, openbind0 0.958, boltz2 **0.994**,
   protenix2 0.991, intellifold2 0.995, rosettafold3 0.998, opendde 0.997,
-  esmfold2 1.013. The 0.994 closes docs/BOLTZ2_PTM.md: af3-any-model's boltz2
+  esmfold2 1.013. The 0.994 closes web/docs/BOLTZ2_PTM.md: af3-any-model's boltz2
   inflated a phosphoserine 2.7x when that brief was written, and no longer does.
 
 ### The ninth pass: every control reaches the JAX fold - and one did not
@@ -3739,7 +3739,7 @@ floats, 35 MB at 261) and ran the distogram head over it in JavaScript
 the fold's own steps, so it delayed them rather than overlapping. With it
 switched off the page's AF2 fold at 255 residues was **2.6 s against 6.0**, the
 fold tool's own 2.5 at those settings. It is on the device now
-(`webgpu/heads/distogram.js`, monomer.js's `contacts` option): `L * L`
+(`web/webgpu/heads/distogram.js`, monomer.js's `contacts` option): `L * L`
 probabilities come back, `probe-af2-contacts.js` holds them to the host function
 every pass (5-7e-7 at 58 residues, 1.0e-6 at 255; a kernel reading the forward
 pair twice fails at 0.14), and `fold-in-page.py --model monomer` still puts a
@@ -3884,11 +3884,11 @@ is the price of the limit above.
 
 ### Larger proteins on a T4: where the memory went, and the new limits
 
-**The driver held up to twice what the fold held.** `tools/gpu/probe-live-buffers.js`
+**The driver held up to twice what the fold held.** `web/tools/gpu/probe-live-buffers.js`
 wraps a fold and counts every `createBuffer`/`destroy`: IntelliFold-2 at 512
 residues had exactly the 3988 MiB live that the budget counts, while nvidia-smi
 read 7.6 GB, and at 768 residues 19.2 GB - more than a T4. Nothing was
-untracked. `tools/gpu/probe-driver-memory.js` found why: **a destroyed buffer's
+untracked. `web/tools/gpu/probe-driver-memory.js` found why: **a destroyed buffer's
 memory is not returned, or reused, until the device ticks**, and one empty
 submit and its wait returns all of it (3 GB held across an idle queue; 104 MiB
 after one tick). The trunk's stages each freed gigabytes and the next stage
@@ -3926,7 +3926,7 @@ storage-binding limit - sqrt(limit / (pairChannels x 4)) tokens: 2047 for AF3,
 and a fold past it is now refused in seconds with the numbers, where OpenDDE at
 768 residues used to run ten minutes into "uncaptured: Binding size (3465222144)
 ...". Going past THAT needs the pair bound in windows or stored in f16 across
-the ~28 kernels that bind it whole (docs/AF2.md's binding-ceiling notes).
+the ~28 kernels that bind it whole (web/docs/AF2.md's binding-ceiling notes).
 
 ### Past the T4's memory to the binding ceiling: a lean pair layout, a retry that double-ran blocks, and a host copy that cannot exist
 
@@ -4065,12 +4065,12 @@ model: 6MRR 0.725 Å at 16 steps), a template on ESMFold2 or on AF2's template-f
 refusal comes back as its sentence, not its stack.
 
 🔴 **AF2's MODELS 2-5 ARE READ AS THE PAGE READS THEM**: published as int3
-deltas on model 1 (`tools/pack_delta_model.py`), each tensor `addTo` (model 1's
+deltas on model 1 (`web/tools/pack_delta_model.py`), each tensor `addTo` (model 1's
 value ROUNDED TO FLOAT16 - what the delta was taken against - plus the delta),
 `whole` or `absent` by the delta's header. The native loader does the same on
 the device (`loadBundle(..., delta)`: a base record flagged to round, then the
 delta's accumulated in float32), and a dumped weight matches
-shared/bundles/delta-tensor-store.js's reconstruction in every element (12,582,912
+web/shared/bundles/delta-tensor-store.js's reconstruction in every element (12,582,912
 of 12,582,912 for a transition stack, 512 of 512 for a bias). Against DeepMind's
 own float32 weights: model_3 on 5CAJ 1.883 Å / pLDDT 96.43 against 1.936 / 96.38,
 the multimer's model_2 on templated 1BRS 0.344 against 0.340, ipTM identical. A
@@ -4355,7 +4355,7 @@ Three things had to be exact for that, and each is worth knowing before touching
   order, a plain number array as float32, and an EMPTY array of anything as a float32 entry of length zero (so
   `batch.ligandSpans` is in the index of a fold with no ligand); `cuda/cpp/featurise/entries.h` reproduces that walk.
 
-AF2's nearest-centre search went to the card on a two-CPU runtime (`--nearest`, docs/AF2.md); the native search is
+AF2's nearest-centre search went to the card on a two-CPU runtime (`--nearest`, web/docs/AF2.md); the native search is
 eight residues a 64-bit word on a thread a recycle - an 8000-row, 255-residue alignment featurises in 0.50 s against
 Node's 0.77, byte-identical - so that round trip, `cuda/export_server.mjs` and the exporter's two-phase
 `--search-out`/`--assignments` path are removed. `npm run test:native` passes unchanged through the native path, the
@@ -4372,7 +4372,7 @@ job JSON through its `fold` script: boltz2 the four AF3 jobs (KRAS 13.1 s with i
 🔴 **AND NO WEIGHT MAP EITHER (2026-10-08).** `cuda/af3/maps/*.map` and `cuda/af2/maps/*.map` cached, per model, which
 slice of which bundle tensor each native weight is - written offline by a VALUE search over a float32 export
 (`cuda/make_map.mjs`, `cuda/af2/make_map.py`), so a re-exported bundle meant regenerating them by hand. The ports now
-WALK the bundle at load (cuda/cpp/featurise/af3_weights.h ports shared/af3/weights/; af2_weights.h derives AF2's from the
+WALK the bundle at load (cuda/cpp/featurise/af3_weights.h ports web/shared/af3/weights/; af2_weights.h derives AF2's from the
 manifest's parameter paths), handed its tensor names and shapes by `common.cuh`'s `loadBundle`; `--family=` names the
 dialect where `--map=` named a file. AF2's walk is byte-identical to all ten maps. AF3's is line-for-line the eight
 maps but where the value search had matched a coincidence (a zero or duplicate tensor under another name - values
@@ -4387,7 +4387,7 @@ boltz2, intellifold2 and rosettafold3 too, so every family's walk is exercised t
 `cuda/cf-af2` and `cuda/cf-ef2`: any first argument that is a flag selects it (cuda/cpp/featurise/standalone.h),
 while a featurised directory first, and `--serve`, are the resident server the worker drives, unchanged. It fetches
 the model's published weights natively the first time (cuda/cpp/featurise/fetch.h - the registry's pinned remotes,
-generated into `bundles.inc` from shared/bundles/manifests/index.js, and af3-any-model's blobs, AlphaFold 3's only once
+generated into `bundles.inc` from web/shared/bundles/manifests/index.js, and af3-any-model's blobs, AlphaFold 3's only once
 its terms are accepted), featurises on a thread while CUDA starts and the weights go up, and folds. The KRAS job
 through boltz2 is 1.6 s command to PDB on the A100 with the weights on disk.
 
@@ -4465,20 +4465,20 @@ do without:
 
 | door | what it reads | was |
 |---|---|---|
-| `shared/input/mmseqs2-api.js` | the ColabFold result, a `.tar.gz` | threw the reader's sentence |
-| `app/zip.js` | a dropped fold archive's DEFLATE members | threw "this browser cannot read a compressed archive" |
+| `web/shared/input/mmseqs2-api.js` | the ColabFold result, a `.tar.gz` | threw the reader's sentence |
+| `web/fold/zip.js` | a dropped fold archive's DEFLATE members | threw "this browser cannot read a compressed archive" |
 | `app/fold-session.js` | a saved session, gzip | returned `undefined`, so the offer row simply never appeared |
 
 🔴 **AND THE DECODER WAS ALREADY IN THE TREE.** The design page reads `.cif.gz`
 inputs through a hand-written DEFLATE, and there it is not a fallback at all -
 that structure path is synchronous end to end, which rules out
 `DecompressionStream` whether the browser has it or not. It was sitting in the
-design model's own pipeline directory under `shared/`, where nothing on the fold
+design model's own pipeline directory under `web/shared/`, where nothing on the fold
 path could sensibly import it - and that tree is one of the ones the live site's
 build leaves out, so importing it from there would have fixed this nowhere. (It
 is named no more exactly than that here on purpose: `test/imports-resolve.test.js`
 holds every directory a document names to one that EXISTS, and this document is
-carried to the live-site tree whole, where that one does not.) It is `shared/input/inflate.js` now, with an `inflateRaw` for a ZIP
+carried to the live-site tree whole, where that one does not.) It is `web/shared/input/inflate.js` now, with an `inflateRaw` for a ZIP
 member beside the `gunzip` that was already there: one decoder, four consumers.
 (`cuda/rfd4p/README.md` still calls it `pipeline/inflate.js`, one directory
 along; left alone because another agent owns that tree.)
@@ -4498,7 +4498,7 @@ sentence** - `the fold failed: This browser cannot decompress the MMseqs2
 result`.
 
 🔴 **AND THE BAR IS THE PLATFORM'S OWN ANSWER, NOT A PLAUSIBLE ONE.**
-`test/inflate-fallback.test.js` deletes `DecompressionStream`, asserts the delete
+`web/test/inflate-fallback.test.js` deletes `DecompressionStream`, asserts the delete
 took (or every arm compares the native path with itself), and holds our decoder
 to the byte: gzip at four levels, raw DEFLATE including an empty and a
 single-byte member, a whole search through `generateMmseqs2Msa` with no

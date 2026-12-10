@@ -20,7 +20,7 @@
  *   else falling through to carbon, which breaks that fallback a second way:
  *   the distance rule is per ELEMENT PAIR.
  *
- * The GPU half is checked in tools/gpu/check-af3-embedder.js, which now carries
+ * The GPU half is checked in web/tools/gpu/check-af3-embedder.js, which now carries
  * a bond matrix - without one it compared zero against zero on both sides,
  * which is why it passed throughout.
  */
@@ -29,10 +29,10 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { af3Source } from "./helpers/af3-source.js";
-import { featuriseProtein } from "../shared/af3/featurise/featurise.js";
-import { paeMatrix } from "../app/prediction-results.js";
-import { toPdb } from "../webgpu/af3/fold.js";
-import { ELEMENT_SYMBOLS, ligandChain } from "../shared/af3/featurise/ccd-component.js";
+import { featuriseProtein } from "../web/shared/af3/featurise/featurise.js";
+import { paeMatrix } from "../web/fold/prediction-results.js";
+import { toPdb } from "../web/webgpu/af3/fold.js";
+import { ELEMENT_SYMBOLS, ligandChain } from "../web/shared/af3/featurise/ccd-component.js";
 
 // the first ligand token: one past the polymers
 const polymerStart = (batch) => batch.ligandSpans[0].from;
@@ -402,9 +402,9 @@ describe("a bond a job declares", () => {
   });
 
   it("is forwarded by the batch builder, which lists its fields by hand", () => {
-    // The literal in shared/af3/featurise/batch.js is exactly the kind that loses
+    // The literal in web/shared/af3/featurise/batch.js is exactly the kind that loses
     // a key - it is how `modifications` went missing on the ESMFold2 path.
-    assert.ok(readSource("shared/af3/featurise/batch.js").includes("bonds: options.bonds"));
+    assert.ok(readSource("web/shared/af3/featurise/batch.js").includes("bonds: options.bonds"));
   });
 });
 

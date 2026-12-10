@@ -6,7 +6,7 @@
 
 🔴 IT EXISTS BECAUSE EVERY OTHER CHECK HERE MISSES THE PATH THAT MATTERS.
 tools/heatmap-panel.py loads a structure and attaches maps by hand, so it
-proves the PANEL works with our format; tools/gpu/probe-af2-contacts.js runs
+proves the PANEL works with our format; web/tools/gpu/probe-af2-contacts.js runs
 the head against a fold, so it proves the ARITHMETIC. Neither runs app/app.js's
 own wiring, and a contact map failed to appear three times in a row with both
 of those passing - once because the panel is not told by render(), once
@@ -40,7 +40,7 @@ REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 DEFAULT = "GWSTELEKHREELKEFLKKEGITLGFTNAEKQEQAQKLGLGKKVSPELLIKAFAILKK"
 
 
-MANIFESTS = "/shared/bundles/manifests/index.js"
+MANIFESTS = "/web/shared/bundles/manifests/index.js"
 REMOTE_LINE = re.compile(rb'^\s*remote:\s*"[^"]*",\s*$', re.MULTILINE)
 
 
@@ -70,7 +70,7 @@ def serve(local_weights=True):
                 source = open(os.path.join(REPO, MANIFESTS.lstrip("/")), "rb").read()
                 body = REMOTE_LINE.sub(b"", source)
                 # 🔴 AND IT RAISES RATHER THAN SERVING THE MODULE UNCHANGED. The
-                # src/ reorganisation moved this file to shared/bundles/ and left
+                # src/ reorganisation moved this file to web/shared/bundles/ and left
                 # MANIFESTS naming the old path, so this branch simply stopped
                 # matching: no error, no missing page, just 150 MB off Hugging
                 # Face on every run of a check that exists to avoid it. The
@@ -321,7 +321,7 @@ def main():
                         help="save the session, reload, restore it, read the panels back")
     parser.add_argument("--job-archive", default="",
                         help="press Download all and SAVE the zip to this path,"
-                             " so tools/check-job-archive.py can hold it against"
+                             " so web/tools/check-job-archive.py can hold it against"
                              " the input file that produced it. \U0001f534 THE"
                              " VERIFIER IS A SEPARATE PROCESS ON PURPOSE:"
                              " --job-round-trip reads the archive back through"
@@ -368,7 +368,7 @@ def main():
                         help="a ligand given as a SMILES string rather than a"
                              " CCD code, e.g. 'OCC(O)CO' for glycerol. Its"
                              " conformer is BUILT rather than fetched - see"
-                             " shared/chem/ and docs/SMILES.md - so unlike"
+                             " web/shared/chem/ and web/docs/SMILES.md - so unlike"
                              " --ligand it needs no network.")
     parser.add_argument("--ligand", default="",
                         help="a CCD code folded alongside the sequence, e.g. GOL."
@@ -473,7 +473,7 @@ def main():
                          "  return kind === 'webgl2' ? null : was.call(this, kind, ...rest); };")
             ws.call("Page.addScriptToEvaluateOnNewDocument", source=hide)
         # 🔴 THE DEV SERVER IS 371 MB/s AND HUGGING FACE IS 8, SO EVERY WEIGHT
-        # NUMBER TAKEN HERE IS 5-12x OPTIMISTIC - which docs/PERF.md records and
+        # NUMBER TAKEN HERE IS 5-12x OPTIMISTIC - which web/docs/PERF.md records and
         # nothing could act on, because there was no way to ask this harness for
         # a user's link. `--throttle=<MB/s>` shapes the whole page's network
         # through CDP, which is the only place a first visit can be measured at
@@ -507,7 +507,7 @@ def main():
         # sequence, a ligand or a modification through the entity list's own
         # API; a job run must not, or it would be testing this script's idea of
         # the file rather than the page's. The drop is the page's own gesture
-        # and app/job-json.js is the only thing that reads it.
+        # and web/fold/job-json.js is the only thing that reads it.
         chains = [c for c in args.sequence.split(":") if c.strip()]
         if args.job:
             print("job:", cdp.evaluate(ws, """(async () => {
@@ -583,12 +583,12 @@ def main():
 
         # 🔴 THE TEMPLATE GOES ON THE ENTITY, NOT ON A CONTROL. It lives behind
         # the row's ⋮ beside the modified residues, in the entity model that
-        # app/entities.js expands - so it is set through the list's own API,
+        # web/fold/entities.js expands - so it is set through the list's own API,
         # the way a paste would set it, rather than by poking at the popup.
         # 🔴 A SMILES LIGAND IS ITS OWN ROW TYPE, NOT `--ligand` WITH A LONGER
         # VALUE. The entity list upper-cases a CCD code and case is meaning in
         # a SMILES, so the two cannot share a row: `c1ccccc1` is benzene and
-        # `C1CCCCC1` is cyclohexane. See app/entities.js.
+        # `C1CCCCC1` is cyclohexane. See web/fold/entities.js.
         # 🔴 THE DROP, WHICH IS A DIFFERENT PATH FROM THE UPLOAD BOX AND WAS
         # THE ONE A READER ACTUALLY TRIES. `--job-round-trip` sets
         # `input.files` and fires a `change`, so it exercises job-json.js and
@@ -755,7 +755,7 @@ def main():
                 nothingHanded: handed === 0,
               });
             })()""" % json.dumps(open(os.path.join(
-                REPO, "tools/fixtures/af3-jobs/tetr_homodimer.json"),
+                REPO, "web/tools/fixtures/af3-jobs/tetr_homodimer.json"),
                 encoding="utf-8").read()), await_promise=True))
             return
 
@@ -1170,7 +1170,7 @@ def main():
               // The first version of this filtered the whole resource list by
               // name and reported a 1.2s "overlap" - which the unchanged tree
               // reproduced exactly, because both patterns were matching MODULE
-              // fetches from page load: `shared/input/mmseqs2-api.js` is a match
+              // fetches from page load: `web/shared/input/mmseqs2-api.js` is a match
               // for /mmseqs/, and the local weights directory is probed before
               // the button is ever pressed. A span that starts at 66ms is not
               // a span of anything a click caused.
@@ -1405,8 +1405,8 @@ def main():
         # page with no shard on the wire. See af3LoadMilliseconds.
         print("weightPhases:", cdp.evaluate(ws, """(async () => {
           try {
-            const m = await import('/app/af3-model.js');
-            const s = await import('/shared/bundles/http-tensor-store.js');
+            const m = await import('/web/fold/af3-model.js');
+            const s = await import('/web/shared/bundles/http-tensor-store.js');
             const d = s.tensorDecodeStats || {};
             return JSON.stringify({ ...(m.af3LoadMilliseconds || {}),
               hostDecodeMs: Math.round(d.ms || 0), hostDecodeCalls: d.calls || 0 });
@@ -1507,7 +1507,7 @@ def main():
         if args.download:
             archive = json.loads(cdp.evaluate(ws, """(async () => {
               // ...the blob is kept and read BACK, because "a zip was written"
-              // is not "the fold's numbers are in it". app/zip.js is a reader
+              // is not "the fold's numbers are in it". web/fold/zip.js is a reader
               // as well as a writer, which is why it is one file.
               const blobs = [];
               const made = URL.createObjectURL;
@@ -1520,7 +1520,7 @@ def main():
               const out = { size: blobs[0]?.size ?? null,
                             changed: before !== after ? after : null };
               if (blobs[0] !== undefined) {
-                const { readZip } = await import('/app/zip.js');
+                const { readZip } = await import('/web/fold/zip.js');
                 const files = await readZip(new Uint8Array(await blobs[0].arrayBuffer()));
                 out.members = [...files.keys()];
                 const full = [...files.keys()].find((k) => k.endsWith('full_data_0.json'));
@@ -1696,7 +1696,7 @@ def main():
               // \U0001f534 BOTH `dialect` AND `version`, which is upstream's own rule
               // and which this fixture broke - it carried a version with no
               // dialect beside it, so it was a file AlphaFold 3 itself would
-              // refuse. The same flaw was in test/job-json.test.js's helper.
+              // refuse. The same flaw was in web/test/job-json.test.js's helper.
               const job = { name: 'pipeline', modelSeeds: [1234],
                 dialect: 'alphafold3', version: 2,
                 sequences: [
@@ -1722,18 +1722,18 @@ def main():
               // the handler, or the rows being repainted. This is the same
               // file arriving the way a person would send it.
               const real = await (await fetch(
-                '/tools/fixtures/af3-jobs/tetr_dimer_tetracycline.json')).text();
+                '/web/tools/fixtures/af3-jobs/tetr_dimer_tetracycline.json')).text();
               out.exampleStatus = await drop(real, 'tetr_dimer_tetracycline.json');
               out.exampleRows =
                 list.read().map((e) => e.type + ':' + e.value.length + 'x' + e.copies);
               // 🔴 AND A REAL AlphaFold SERVER ARCHIVE, WHICH DEEPMIND WROTE.
-              // tools/fixtures/fold_2026_09_01_10_17.zip is the file this whole
+              // web/tools/fixtures/fold_2026_09_01_10_17.zip is the file this whole
               // format was reverse engineered from, and until now nothing ever
               // fed it BACK to the page - so the reader was checked against the
               // archive we write, which is the same source as the reader. It
               // carries two chains, a job request, and four a3m blocks.
               const zip = await (await fetch(
-                '/tools/fixtures/fold_2026_09_01_10_17.zip')).arrayBuffer();
+                '/web/tools/fixtures/fold_2026_09_01_10_17.zip')).arrayBuffer();
               const box = document.getElementById('msa-file');
               const held = new DataTransfer();
               held.items.add(new File([new Uint8Array(zip)], 'server.zip',

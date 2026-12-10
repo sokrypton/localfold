@@ -1,4 +1,4 @@
-// One BioEmu2 input for the native CUDA port: shared/bioemu2/featurise.js's features (the transcription of
+// One BioEmu2 input for the native CUDA port: web/shared/bioemu2/featurise.js's features (the transcription of
 // af3-any-model's pipeline/bioemu2_features.py), in cuda/af3's model.idx/model.bin format.
 //
 //   node cuda/bioemu2/export_input.mjs <out dir> --job=<AF3 job.json> | --sequence=<SEQ>[:<SEQ>...]
@@ -6,8 +6,8 @@
 //        [--propagate-from=<pdb|cif>] [--lag-ns=1] [--propagation-steps=1]
 //        [--a3m=<merged.a3m> | --a3m=<a.a3m>,<b.a3m>,...] [--paired-a3m=...]
 //
-// An alignment as the page hands one to its featuriser (app/bioemu2-model.js bioemu2Features): ONE path is the merged
-// A3M over the job's protein chains, split back a chain (shared/bioemu2/inputs.js splitA3mByChains) and given to every
+// An alignment as the page hands one to its featuriser (web/fold/bioemu2-model.js bioemu2Features): ONE path is the merged
+// A3M over the job's protein chains, split back a chain (web/shared/bioemu2/inputs.js splitA3mByChains) and given to every
 // chain of that sequence; several paths are one a protein chain, in job order. A SMILES ligand's template is the
 // page's too (inputs.js smilesTemplates). cuda/featurise's bioemu2-featurise is this file in C++, byte for byte.
 //
@@ -20,7 +20,7 @@
 //               i token_idx_at_atom ref_space_uid atom_pad_mask atom_mask
 //   propagation t x0 [N, 3] (the starting frame, uncentred)
 //   steering    (--steering[=<stereo_chemistry.yaml>], for the edm_gd / edm_fk samplers) every table
-//               shared/bioemu2/steering-tables.js builds, before potentials.js's hostTables (which depends on the
+//               web/shared/bioemu2/steering-tables.js builds, before potentials.js's hostTables (which depends on the
 //               potentials, so the sampler applies it): i steer/<table> (a (k, n) table row-major), t steer/<table>,
 //               and the bond and angle references as i steer/bond_ref.bits / steer/angle_ref.bits (each double's
 //               low and high words: the angle bounds are taken from the DOUBLE in degrees).
@@ -33,13 +33,13 @@
 import { readFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync, renameSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
-import { featuriseBioemu2, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD, a3mRows } from "../../../shared/bioemu2/featurise.js";
-import { ccdUrl, ELEMENT_SYMBOLS } from "../../../shared/af3/featurise/ccd-component.js";
-import { STANDARD_COMPONENTS } from "../../../shared/af3/featurise/standard-components.js";
-import { CROSSLINKER_COMPONENTS } from "../../../shared/chem/crosslinkers.js";
-import { pdbLinkRecords } from "../../../shared/af3/structure/pdb.js";
-import { smilesTemplates as pageSmilesTemplates, splitA3mByChains } from "../../../shared/bioemu2/inputs.js";
-import { steeringTables, parseStereoTables, STEREO_URL, STEREO_COMMIT } from "../../../shared/bioemu2/steering-tables.js";
+import { featuriseBioemu2, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD, a3mRows } from "../../../web/shared/bioemu2/featurise.js";
+import { ccdUrl, ELEMENT_SYMBOLS } from "../../../web/shared/af3/featurise/ccd-component.js";
+import { STANDARD_COMPONENTS } from "../../../web/shared/af3/featurise/standard-components.js";
+import { CROSSLINKER_COMPONENTS } from "../../../web/shared/chem/crosslinkers.js";
+import { pdbLinkRecords } from "../../../web/shared/af3/structure/pdb.js";
+import { smilesTemplates as pageSmilesTemplates, splitA3mByChains } from "../../../web/shared/bioemu2/inputs.js";
+import { steeringTables, parseStereoTables, STEREO_URL, STEREO_COMMIT } from "../../../web/shared/bioemu2/steering-tables.js";
 
 const args = process.argv.slice(2);
 const out = args[0];
@@ -84,7 +84,7 @@ for (const code of needed) {
   if (STANDARD_COMPONENTS[code]) continue;
   if (CROSSLINKER_COMPONENTS[code]) continue;   // a crosslinker's bridge: built in, read by the featuriser itself
   if (userComponents.has(code)) { texts.set(code, userComponents.get(code)); continue; }
-  const fixture = join(here, "..", "..", "tools", "fixtures", "ccd", `${code}.cif`);
+  const fixture = join(here, "..", "..", "web", "tools", "fixtures", "ccd", `${code}.cif`);
   const cached = join(cacheDir, `${code}.cif`);
   if (existsSync(fixture)) { texts.set(code, readFileSync(fixture, "utf8")); continue; }
   if (existsSync(cached)) { texts.set(code, readFileSync(cached, "utf8")); continue; }
@@ -97,12 +97,12 @@ for (const code of needed) {
 }
 const ccd = (code) => texts.get(code.toUpperCase()) ?? userComponents.get(code.toUpperCase());
 
-// ---- a SMILES ligand's template: shared/chem's conformer (see the note in shared/bioemu2/featurise.js)
+// ---- a SMILES ligand's template: web/shared/chem's conformer (see the note in web/shared/bioemu2/featurise.js)
 const smilesTemplates = {};
-// (--smiles-from=<dump>: a tools/oracle/dump_bioemu2.py dump's own templates - af3-any-model's seeded RDKit draw - so
+// (--smiles-from=<dump>: a web/tools/oracle/dump_bioemu2.py dump's own templates - af3-any-model's seeded RDKit draw - so
 // the oracle compares one conformer on both sides)
 if (option("smiles-from", "") !== "") {
-  const { readBioemu2Dump, smilesTemplatesOf } = await import("../../bioemu2-dump.js");
+  const { readBioemu2Dump, smilesTemplatesOf } = await import("../../../web/tools/bioemu2-dump.js");
   Object.assign(smilesTemplates, smilesTemplatesOf(readBioemu2Dump(option("smiles-from", "")).stages));
 }
 if (Object.keys(smilesTemplates).length === 0) Object.assign(smilesTemplates, await pageSmilesTemplates(job));

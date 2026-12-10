@@ -18,7 +18,7 @@ allocator peak leaves out its context and cache. Each fold is scored by CA RMSD 
 dies on `KeyError: 'plddt'`, so it is driven through prepare_input + forward and a CA trace is written for scoring.
 🔴 AND upstream's defaults are not the port's: fold() samples 16 (fast) or 32 (full) structures and adds 0.3 LM
 dropout, and the full checkpoint's config runs 20 loops where the port's bundle says 3 - pass --loops to match.
-See docs/EF2FAST.md, "Against upstream ESMFold2".
+See web/docs/EF2FAST.md, "Against upstream ESMFold2".
 """
 import argparse
 import inspect
@@ -32,7 +32,7 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FIX = os.path.join(ROOT, "tools", "fixtures")
+FIX = os.path.join(ROOT, "web", "tools", "fixtures")
 THREE = dict(ALA="A", ARG="R", ASN="N", ASP="D", CYS="C", GLN="Q", GLU="E", GLY="G", HIS="H", ILE="I", LEU="L", LYS="K",
              MET="M", PHE="F", PRO="P", SER="S", THR="T", TRP="W", TYR="Y", VAL="V", MSE="M")
 TARGETS = [("6mrr", ["A"]), ("1brs", ["A", "D"]), ("5caj", ["A"]), ("1tim", ["A", "B"])]

@@ -8,13 +8,21 @@ measured - live in
 changing that stage**; this file's own recurring lesson is that a whole-fold
 gate cannot see an error inside one of them.
 
-**The tree is split by backend**: `shared/` (input, chem, bundles, featurisers,
-weight loaders, dialects - what every backend reads), `cpu/` (the references and
-design), `webgpu/` (kernels, runtime, models - the page's), `cuda/` (the native
-ports, `af3`, `af2`, `ef2` (binaries `localfold-<port>`), their native featurisers in `cuda/cpp/featurise`, and `python/localfold/worker.py`), `metal/` (the Apple-native port: cuda/'s three ports written natively for Metal on `metal/core` - see metal/dev/METAL.md) and `app/` (the page). A directory names the backend, so files carry no
-`-webgpu`/`-reference` suffix: a stage's reference and its kernel share a name,
-`cpu/af3/trunk/embedder.js` beside `webgpu/af3/trunk/embedder.js`. Layering is
-shared <- cpu <- webgpu; the CUDA exporters import `shared/` and `cpu/` only.
+🔴 **THE BROWSER CODE IS A SUBMODULE NOW: `web/` IS sokrypton/colabfold-web (2026-12-10).** It holds
+`web/shared/` (input, chem, bundles, featurisers, weight loaders, dialects - what every backend reads),
+`web/cpu/` (the references), `web/webgpu/` and `web/webgl/` (kernels, runtime, models) and `web/fold/` (the
+drivers the page calls: `af3-model.js`, `job-json.js`, `fold-archive.js`, ...), with their tests, the GPU
+harness, the GPU tools and the model docs (`web/docs/`) - carried over with their history, and with its own
+CLAUDE.md for working inside it. A change to any of that is made THERE and this repository bumps the pin
+(docs/REPOS.md). What stays here: the page (`index.html`, `dev.html`, `app/` - the DOM code, the CSS, py2Dmol in
+`app/vendor/`), `python/` (server, worker, wheel), `cuda/` and `metal/` (the native ports, binaries
+`cf-<port>`, their featurisers in `cuda/cpp/featurise`), the native featurisers' JavaScript twins
+(`tools/native-ref/`), the site build and deploy, and the gates that cross repositories. A directory names the
+backend, so files carry no `-webgpu`/`-reference` suffix: `web/cpu/af3/trunk/embedder.js` beside
+`web/webgpu/af3/trunk/embedder.js`. Layering is shared <- cpu <- webgpu and webgl <- fold <- app; the native
+exporters import `web/shared/` and `web/cpu/` only. Most of the tool table below names colabfold-web's tools
+(`web/tools/...`): run a GPU one from inside `web/` with the bundles linked there
+(`cd web && ln -s ../model-* . && node tools/gpu-chrome.mjs tools/gpu/<tool>.js`).
 On Colab every fold is a CUDA fold: `python/localfold/server.py --cuda` serves the page and keeps one
 `python/localfold/worker.py`, with no browser and no backend to choose (docs/WEB.md, 2026-10-08); `npm run test:native` is its gate.
 
@@ -40,14 +48,14 @@ were broken for every visitor on an NVIDIA GPU, and no gate could see it because
 every harness here passes the flag that hides it. Fixed; all four fold both
 ways. `ComputePipelineCache` now throws with the shader KEY when a source
 enables f16 on a device without it, because Dawn's own error names nothing. See
-docs/A100.md.
+web/docs/A100.md.
 
 🔴 **AND A KNOB'S WORTH IS A PROPERTY OF THE CONFIGURATION.** Swept under
 `LOCALFOLD_STOCK_FLAGS=1`, `linearTallTile` is **1.31x** (379.58 ms against
-497.03 on a block) where docs/A100.md's `--no-prior` split prices it at ZERO,
+497.03 on a block) where web/docs/A100.md's `--no-prior` split prices it at ZERO,
 and `attentionGroup` moves 5.4% where it moved 0.13% - both because the matrix
 kernels replace the vector ones the knobs belong to. Every prior number in these
-docs was taken with the flags on. See docs/AF2.md.
+docs was taken with the flags on. See web/docs/AF2.md.
 
 🔴 **AND EVERY NUMBER THIS HARNESS PRODUCES IS BEHIND TWO DEVELOPER FLAGS WORTH
 1.95x.** `gpu-chrome.mjs` and `tools/cdp.py` both pass
@@ -56,11 +64,11 @@ on this A100 with Chrome 152 the first is the only reason `shader-f16` exists
 and the second the only reason `chromium-experimental-subgroup-matrix` does. A
 stock Chrome has **neither**, and the same 825-residue fold is **10767 ms with
 them and 21000 without**. `LOCALFOLD_STOCK_FLAGS=1` drops both and is how to ask
-what an NVIDIA visitor actually gets. See docs/A100.md.
+what an NVIDIA visitor actually gets. See web/docs/A100.md.
 
 
 ```
-node tools/gpu-chrome.mjs tools/gpu/<module>.js [--flags]
+node web/tools/gpu-chrome.mjs tools/gpu/<module>.js [--flags]
 ```
 
 It serves the repo over HTTP, drives headless Chrome, and calls the module's
@@ -70,7 +78,7 @@ as JSON. Anything under `tools/gpu/` is written to that shape.
 🔴 **`npm run test:gpu` NEEDS A DAWN BUILT FOR THIS GLIBC, AND THE SHIPPED ONE
 IS NOT.** `webgpu@0.6.0`'s `linux-x64` binary wants `GLIBC_2.38`; this box has
 2.35, so `import("webgpu")` throws and every `test/*.gpu.test.js` was
-unrunnable. That is the whole reason `tools/gpu-chrome.mjs` exists - and it is
+unrunnable. That is the whole reason `web/tools/gpu-chrome.mjs` exists - and it is
 NOT the reason the note here used to give, which was a macOS message from the
 other machine.
 
@@ -107,7 +115,7 @@ this file's old claim that neither machine has the feature came from - it was
 measured through Dawn. Chrome on this same card reports `shader-f16` on both the
 adapter and the device, and the fold uses it: the f16 paths run here and always
 have. Two suites skip their f16 arms under Dawn and must be run through
-`tools/gpu-chrome.mjs` instead.
+`web/tools/gpu-chrome.mjs` instead.
 
 `npm test` (the CPU suite) does run, and must pass.
 
@@ -149,37 +157,37 @@ fixtures passed, because the fixture is **cZ 7 and every shipped width is even**
 
 ## The tools, by what they answer
 
-**`docs/TOOLS-GUIDE.md` is the curated table** - some 350 questions, each with the tool that answers it and the arms
+**`web/docs/TOOLS-GUIDE.md` is the curated table** - some 350 questions, each with the tool that answers it and the arms
 that are traps (moved out of this file on 2026-12-04, unchanged). `docs/TOOLS.md` is the exhaustive census, generated
-by `tools/index-tools.py` and gated by `npm run test:tools`. Read the guide's row before running a checker you have
+by `web/tools/index-tools.py` and gated by `npm run test:tools`. Read the guide's row before running a checker you have
 not run before: most rows record a way that tool has lied. The ones reached for most:
 
 | Question | Tool |
 |---|---|
-| Does every model fold on a visitor's (stock) browser? | `npm run test:stock` (`LOCALFOLD_STOCK_FLAGS=1`); signatures in `tools/gate-baseline.json` |
+| Does every model fold on a visitor's (stock) browser? | `npm run test:stock` (`LOCALFOLD_STOCK_FLAGS=1`); signatures in `web/tools/gate-baseline.json` |
 | Would a weaker device, or WebGPU's guaranteed minimum, refuse a kernel? | `npm run test:portable`, `npm run test:spec-floor` |
 | Does a native port fold, cold and served? | colabfold-cuda's `python3 <port>/gate.py` (af3, af2, ef2, bioemu2, rfd4p; colabfold-metal's twins on a Mac), each with its `served` arm |
-| Does our batch match the reference's, field by field? | `npm run test:batch` (`tools/check-batch-fields.js`), `node tools/check-atom-windows.js` |
-| Does a stage match af3-any-model? | `tools/gpu/fold.js --trunk-oracle=`, `check-af3-confidence-oracle.js`, `check-af3-denoise.js` (on the f32 bundle) |
+| Does our batch match the reference's, field by field? | `npm run test:batch` (`web/tools/check-batch-fields.js`), `node web/tools/check-atom-windows.js` |
+| Does a stage match af3-any-model? | `web/tools/gpu/fold.js --trunk-oracle=`, `check-af3-confidence-oracle.js`, `check-af3-denoise.js` (on the f32 bundle) |
 | Ligands, modified residues, SMILES, templates? | `npm run test:ligand`, `test:modified`, `test:smiles*`, `test:template` |
-| Is a fold still the same fold? | `python3 tools/diff-fold-coords.py` (never pLDDT alone), `tools/gpu/bench-af2-warm.js` |
-| Where does the time go? | `tools/gpu/profile.js` (AF3 side), `profile-af2-block.js`, `probe-submits.js`, `probe-compiles.js` |
+| Is a fold still the same fold? | `python3 web/tools/diff-fold-coords.py` (never pLDDT alone), `web/tools/gpu/bench-af2-warm.js` |
+| Where does the time go? | `web/tools/gpu/profile.js` (AF3 side), `profile-af2-block.js`, `probe-submits.js`, `probe-compiles.js` |
 | Does the site still build? | `npm run test:site` |
 
 ## On an M2, an M5 or a phone
 
 The cross-machine rounds (the race, the binding ceiling, which flags a visitor has, what Metal clamps where Vulkan
-discards) are recorded in `docs/M2-ROUNDS.md`; the current hand-offs are `docs/M2-HANDOFF.md`, `docs/M5-HANDOFF.md`,
-`docs/M5-TO-M2.md` and `docs/M2-TO-M5.md`. Two rules that travel: a checksum does not travel between machines (compare
+discards) are recorded in `web/docs/M2-ROUNDS.md`; the current hand-offs are `web/docs/M2-HANDOFF.md`, `web/docs/M5-HANDOFF.md`,
+`web/docs/M5-TO-M2.md` and `web/docs/M2-TO-M5.md`. Two rules that travel: a checksum does not travel between machines (compare
 an arm against the same box's other arm), and a backend that discards an out-of-range write (Vulkan) proves nothing
-about one that clamps it (Metal) - `tools/gpu/probe-grid-overdispatch.js` is the only instrument that can tell.
+about one that clamps it (Metal) - `web/tools/gpu/probe-grid-overdispatch.js` is the only instrument that can tell.
 
 ## The traps that repeat
 
-One line each; `docs/TRAPS.md` has the measurements behind every one. Read the full entry before arguing with a rule.
+One line each; `web/docs/TRAPS.md` has the measurements behind every one. Read the full entry before arguing with a rule.
 
 - **Firefox is another compiler** (wgpu/naga): never let one lane store what the workgroup reads after a barrier;
-  run `LOCALFOLD_GPU_FIREFOX=1 node tools/gpu-chrome.mjs ...`. A Linux browser's WebGL2 is the desktop OpenGL compiler.
+  run `LOCALFOLD_GPU_FIREFOX=1 node web/tools/gpu-chrome.mjs ...`. A Linux browser's WebGL2 is the desktop OpenGL compiler.
 - **A resident server is not a fresh process**: never key a cross-job cache on an address; every `cuda/*/gate.py` has
   a `served` arm - add a case to it with any new resident state. A kernel attribute is the process's, not the launcher's.
 - **Inline PTX is an architecture claim** (this box compiles sm_80 only: build colabfold-cuda with `bash build.sh --archs="75 80"` before a T4 round); **a hand kernel's
@@ -195,7 +203,7 @@ One line each; `docs/TRAPS.md` has the measurements behind every one. Read the f
   `--user-data-dir=` flag.
 - **The page and the CLI must build the batch through one function** (`af3BatchFromA3m`); **a constant right for one
   model is wrong for the next** (boltz2 ran 48 of 64 trunk blocks); **a bundle the CLI likes can be one the page cannot
-  load** - check it against `shared/bundles/manifests/<family>.js`.
+  load** - check it against `web/shared/bundles/manifests/<family>.js`.
 - **A checksum does not travel between machines**, and AF2's bundles are int5 since 2026-09-18: older checksums are
   not bars.
 - **`meanPlddt` is not a bit-exactness gate** however many digits it prints: compare coordinates.
@@ -216,10 +224,10 @@ noise for resolution. It has produced wrong answers here twice - once reporting
 a *removed* pass as costing negative time, once naming the wrong kernel by 4x.
 Two profilers exist and both work:
 
-- `tools/gpu/profile.js` wraps `createCommandEncoder` and times every labelled
+- `web/tools/gpu/profile.js` wraps `createCommandEncoder` and times every labelled
   compute pass. AF3 labels all of its passes, so this covers the AF3 side.
 - AF2 has its own, older and better: `execution.beginTimestampProfile()` with
-  `stack.js`'s `profileBlock` input, driven by `tools/gpu/profile-af2-block.js`.
+  `stack.js`'s `profileBlock` input, driven by `web/tools/gpu/profile-af2-block.js`.
   It is per *dispatch*, not per pass. `profile.js` cannot see into AF2, which
   batches a block's dispatches into one pass called `localfold.compute`.
 
@@ -254,7 +262,7 @@ and will not be deployed either.
 ## Oracle dumps
 
 ```
-python3 tools/oracle/dump_af3_trunk.py --blocks 48 --recycles 0 --diffusion 20 \
+python3 web/tools/oracle/dump_af3_trunk.py --blocks 48 --recycles 0 --diffusion 20 \
   --float32 --sequence <SEQ> \
   --capture 'diffusion_head/__call__$|evoformer/__call__$' \
   --capture-args 'diffusion_head/__call__$' --out <path>.json
@@ -270,7 +278,7 @@ reader cannot tell the project from somebody's afternoon. The directory is
 ignored whole; the dump scripts default their `--out` into it and the checkers
 fetch `/oracle-dumps/<name>.json`.
 
-🔴 **AND THE FIXTURES ARE IN `tools/fixtures/`** - `1qys-crystal.pdb`,
+🔴 **AND THE FIXTURES ARE IN `web/tools/fixtures/`** - `1qys-crystal.pdb`,
 `6mrr-crystal.pdb`, `test.a3m` and the reference AF3 server archive. They are
 inputs to the tooling, not repository content, and they were nine PDB files and
 two zips deep in the root before.
@@ -294,36 +302,36 @@ because the numbers are the point - a claim here without one is a guess.
 
 | doc | what is in it |
 |---|---|
-| `docs/TOOLS-GUIDE.md` | 🔴 **WHICH TOOL ANSWERS WHICH QUESTION** - the curated table that was this file's "The tools, by what they answer" (moved 2026-12-04, unchanged): ~350 questions, the tool for each, and the arms that are traps |
-| `docs/TRAPS.md` | the traps that repeat, in full - this file keeps one line each (moved 2026-12-04, unchanged) |
-| `docs/M2-ROUNDS.md` | the A100/M2 rounds one to five and the 160-residue race, as they happened (this file's old M2 section, moved 2026-12-04, unchanged) |
-| `docs/AF3.md` | the AF3 port's state, costs and dead ends, and the **openbind0 dialect** - the three branches a second set of weights needs, and the caches that mistake one model for the other |
-| `docs/EF2FAST.md` | the ESMFold2 600M port end to end: the trunk, the diffusion module, ligands and nucleic chains, the certainty estimate that replaces an absent confidence head, the pAE that was measured and withheld, and the compression study that preceded all of it |
-| `docs/AF2.md` | the multimer and monomer template terms and the three dialects they are, the end-to-end fold gate, the four differential gates, and the alignment prep |
-| `docs/PERF.md` | this device's ceilings, where the memory goes in each model, what f16 is worth **where**, the pair-scratch and aliasing work, and upstream's optimisations tried here |
-| `docs/A100.md` | the same kernels on an **A100**: how to get a real WebGPU adapter on Linux/NVIDIA at all, what this repository's M2-measured conclusions do here, and the four that invert |
-| `docs/FIREFOX.md` | 🔴 **FIREFOX (wgpu, naga): how to run any GPU tool in it, and the two defects that made every model wrong or refused there** - one lane's store to workgroup memory not seen by the rest after a barrier (silent: folds that are not chains), and naga refusing the f16 width bitcasts (loud) - with the probes, the form the kernels were fixed in, every family Firefox against Chrome, and what is open - and **Linux**: the reader had no WebGPU and folded in WebGL2, where NVIDIA's OpenGL compiler reassociated the attention mask (the last section) |
-| `docs/DAWN.md` | folding in a PROCESS over Dawn instead of a headless Chrome: tried on the `dawn` branch, measured, and **not taken** - what it ports is one protein chain, and a DNA chain came back as a peptide. Also the three findings worth keeping from it: `webgpu@0.6.0`'s f16 aborting the sampler, the 65536 ns `timestamp_quantization` grid that flattened every small kernel's measurement, and a 300 ms poll starving a weight download on two CPUs |
+| `web/docs/TOOLS-GUIDE.md` | 🔴 **WHICH TOOL ANSWERS WHICH QUESTION** - the curated table that was this file's "The tools, by what they answer" (moved 2026-12-04, unchanged): ~350 questions, the tool for each, and the arms that are traps |
+| `web/docs/TRAPS.md` | the traps that repeat, in full - this file keeps one line each (moved 2026-12-04, unchanged) |
+| `web/docs/M2-ROUNDS.md` | the A100/M2 rounds one to five and the 160-residue race, as they happened (this file's old M2 section, moved 2026-12-04, unchanged) |
+| `web/docs/AF3.md` | the AF3 port's state, costs and dead ends, and the **openbind0 dialect** - the three branches a second set of weights needs, and the caches that mistake one model for the other |
+| `web/docs/EF2FAST.md` | the ESMFold2 600M port end to end: the trunk, the diffusion module, ligands and nucleic chains, the certainty estimate that replaces an absent confidence head, the pAE that was measured and withheld, and the compression study that preceded all of it |
+| `web/docs/AF2.md` | the multimer and monomer template terms and the three dialects they are, the end-to-end fold gate, the four differential gates, and the alignment prep |
+| `web/docs/PERF.md` | this device's ceilings, where the memory goes in each model, what f16 is worth **where**, the pair-scratch and aliasing work, and upstream's optimisations tried here |
+| `web/docs/A100.md` | the same kernels on an **A100**: how to get a real WebGPU adapter on Linux/NVIDIA at all, what this repository's M2-measured conclusions do here, and the four that invert |
+| `web/docs/FIREFOX.md` | 🔴 **FIREFOX (wgpu, naga): how to run any GPU tool in it, and the two defects that made every model wrong or refused there** - one lane's store to workgroup memory not seen by the rest after a barrier (silent: folds that are not chains), and naga refusing the f16 width bitcasts (loud) - with the probes, the form the kernels were fixed in, every family Firefox against Chrome, and what is open - and **Linux**: the reader had no WebGPU and folded in WebGL2, where NVIDIA's OpenGL compiler reassociated the attention mask (the last section) |
+| `web/docs/DAWN.md` | folding in a PROCESS over Dawn instead of a headless Chrome: tried on the `dawn` branch, measured, and **not taken** - what it ports is one protein chain, and a DNA chain came back as a peptide. Also the three findings worth keeping from it: `webgpu@0.6.0`'s f16 aborting the sampler, the 65536 ns `timestamp_quantization` grid that flattened every small kernel's measurement, and a 300 ms poll starving a weight download on two CPUs |
 | `docs/WEB.md` | the page: mobile layout, the template source menu, the download dial, the archive round trip, and the viewer |
-| `docs/OPENDDE.md` | the OpenDDE port, and the place to START on it: two token spaces, its own confidence head, the gates it must hold, and what is open |
-| `docs/HOSTING.md` | the weights are on Hugging Face, not Pages: how a bundle names its remote, and why a bundle wants more shards than connections |
-| `docs/TOOLS.md` | **every tool in the repository, with the first line of its own header** - generated by `tools/index-tools.py`, gated by `npm run test:tools`. The table above is the curated view; this is the census |
-| `docs/DEVELOPING.md` | the older orientation notes |
+| `web/docs/OPENDDE.md` | the OpenDDE port, and the place to START on it: two token spaces, its own confidence head, the gates it must hold, and what is open |
+| `web/docs/HOSTING.md` | the weights are on Hugging Face, not Pages: how a bundle names its remote, and why a bundle wants more shards than connections |
+| `docs/TOOLS.md` | **every tool in the repository, with the first line of its own header** - generated by `web/tools/index-tools.py`, gated by `npm run test:tools`. The table above is the curated view; this is the census |
+| `web/docs/DEVELOPING.md` | the older orientation notes |
 | `docs/RUNNING.md` | the USER-facing half: running the site from a checkout, the Linux/NVIDIA flags, and using the kernels as a library. README.md points at it; it was the one document this index did not list |
 | `metal/dev/METAL.md` | 🔴 **THE APPLE-NATIVE PORT: `cuda/`'s three ports WRITTEN FOR METAL, no translation** - `metal/core` (device, memory by GPU address, the simdgroup-matrix GEMM and flash attention, bundles and af3-any-model blobs decoded on the device through cuda/cpp/featurise's weight walks) and each port flat in `metal/<port>/`; their gates (`metal/<port>/gate.py`: AF3's seven models and every special case, AF2, ESMFold2 - all at the translated port's baselines, which it replaced on 2026-10-09), the macOS wheel (`python/build_wheel_macos.sh`: `pip install localfold` on Apple silicon), the speed arms that won and lost, and the traps - simdgroup arrays that spill unless unrolled, no integer divider, a blob's unaligned floats, 32 KB of threadgroup memory |
-| `docs/PARITY.md` | 🔴 **NINETEEN OF TWENTY-ONE AF3 CHECKERS DO NOT RUN ON THIS BOX** - they 404 on a bundle or a dump rather than compare anything, so a suite run reads as twenty-one things that did not object. Also the reference's level matrix (L0-L6), the two ideas worth copying from it, and the eighteen models it runs against this port's four |
-| `docs/ESMFOLD2_PTM.md` | 🔴 **TWO BUGS, NOT ONE, AND THE VENDOR HAS NEITHER.** Same job on one checkpoint: the `esm` package places a phosphoserine at **1.002** and a glycerol at **0.986**; af3-any-model's `esmfold2_lm600m` reads **1.446 and 1.346**; this port **2.349 and 0.958**. All against the same 171-bond control at ~1.00. 🔴 **BOTH FIXED NOW, AND NOT BY THE SAME FIX** - sokrypton's side took three (`7df8d97`: a ref-pos table that rewrote the six atoms a SER has and left the phosphate on its CCD frame; an unsymmetrised bond matrix that half-bonded the glycerol; the restype) and reads **0.991 / 0.991**; this port had only the restype - conformer already exact, already symmetrised, glycerol always correct - and reads **0.994**. 🔴 **THE CAUSE HERE: AN ATOMISED RESIDUE IS UNKNOWN, NOT ITS PARENT.** AF3 gives its atom tokens the PARENT restype, so a phosphoserine's ten all said SER; the vendor's atomised branch is `res_type=PROTEIN_UNK_RES_TYPE, input_id=DNA_RNA_LIGAND_INPUT_ID` - **22 and 24**. 🔴 AND 24 IS NOT WHAT THE RESTYPE TABLE GIVES: `AATYPE_TO_ESM_ID` maps unknown to `<unk>` (3) deliberately, because an `X` in a SEQUENCE is a residue nobody identified, where an atomised residue is a row of ATOMS and the tower sees a ligand's token. Two unknowns, two ids, so it is not one lookup. Gated in `test/esmfold2-lm-mask.test.js`, watched failing. 🔴 **AND NOT THE STEP COUNT, SWEPT RATHER THAN ARGUED**: the checkpoint's default is `inference_num_steps: 15`, and below that the vendor breaks EVERYTHING (at 11 its CONTROL is 2.155) while from 15 up it is flat - 1.003 / 1.002 / 1.000 at 15 / 64 / 138. Matched at **138** both sides are converged and the controls agree to 0.002 (1.001 against 0.999) while the SEP differs **2.35x**; on this port more steps make it WORSE (1.399 → 1.883 → 2.279) where the vendor's is flat. 🔴 AND OUR 11 STEPS IS NOT THE VENDOR'S 11 - at 11 its control is 2.155 and ours 0.994, so `actualSteps` is not a like-for-like count. Not the quantisation (int8 1.548 / fp32 1.542), not one sample (five at 1.47-1.83). Carries what is excluded here - conformer exact, one `refSpaceUid`, bonds present and consumed, `molType` PROTEIN and CORRECT against the vendor's own 67-token layout - and the two traps it cost: a near-miss 1.101 from atom names that kept a leaving atom, and a sorted-distance match that is not a shape match |
-| `docs/BOLTZ2_PTM.md` | 🔴 **A BRIEF FOR THE af3-any-model SIDE, NOT A FINDING OF OURS** - its `boltz2` inflates a modified residue 2.7x where GENUINE Boltz-2 2.2.1 is 0.986-1.011 and its own AlphaFold 3 is 0.988. The reproduction for all three references, what is already excluded, where to look (`tokenBondsTypeEmbed`, the second bond-order plane only boltz2 reads), the discriminator that halves the search (does a plain LIGAND break too, or only an atomised residue inside a chain?), and the atom-pairing trap that nearly produced the opposite answer. A copy lives at `~/BOLTZ2_PTM.md` on the A10 |
-| `docs/SMILES.md` | 🔴 **FOLDING A LIGAND NOBODY HAS A CODE FOR** - the SMILES parser, the distance-geometry conformer and the device kernel, held to real RDKit; the nine defects that each produced a plausible molecule; why `@rdkit/rdkit` was measured and declined (2D only, and 70x the size); and the batch crossover at which the GPU starts paying |
-| `docs/M5-HANDOFF.md` | 🔴 **FOR THE AGENT ON AN APPLE M5**: the Metal port was tuned on one M2; what to re-check (the gates, the GEMM/attention/LayerNorm arms, the WebGPU Apple prior), the M2's numbers to compare against, and the main work - the GEMMs and attention on the M5's matrix units through Metal 4's tensor operations, chosen at run time so the macOS 13 floor stays. Its rules: never push, never accept AlphaFold 3's terms |
-| `docs/M2-HANDOFF.md` | 🔴 **ROUND SIX FOR THE M2**: what branch `opus-55-opt` changed, which of it is a default on every device, the knob that is each change's control arm, and the questions only an Apple part can answer (the f16 arms, unified-memory thresholds, occupancy choices on ~10 cores, the cold run on Apple's compiler) |
-| `docs/M5-TO-M2.md` | 🔴 **THE M5'S PASS, FOR THE M2 TO CHECK** (`976a298d..bed4fb7d`, 2026-10-21..23): where an M2 can disagree with the M5 (static registers, no tensor units, one `metal-3` WebGPU prior for both), the gates to run, the A/B suspects with their commands, and what the later fixes changed - the gated residual in float, AF2's merged OPM projection only to 128 rows, no row-grouped epilogue at 128 rows. Section 6 (round two, 2026-10-24): the M5's answer to docs/M2-TO-M5.md and the M2's next asks - record `metal/bench/gate.py` (the GEMM speed gate a chip) and AF2's `6mrr-x12-monomer` |
-| `docs/M2-TO-M5.md` | 🔴 **THE M2'S PASS, FOR THE M5 TO CHECK** (2026-10-24): two `lf_gemm` regressions the M5 could not see - `5646656b`'s store loop 15x on every M2 GEMM, and the extended epilogues losing on every port (off on Apple8 via `gemmExtendedEpilogues()`) - the msa.project tile over WebGPU's 16 KiB floor, the `metal-3` values both chips now agree on, and what only the M5 can answer (its `TENSOR=0` control arm, the M3/M4 boundary, a per-chip speed gate) |
+| `web/docs/PARITY.md` | 🔴 **NINETEEN OF TWENTY-ONE AF3 CHECKERS DO NOT RUN ON THIS BOX** - they 404 on a bundle or a dump rather than compare anything, so a suite run reads as twenty-one things that did not object. Also the reference's level matrix (L0-L6), the two ideas worth copying from it, and the eighteen models it runs against this port's four |
+| `web/docs/ESMFOLD2_PTM.md` | 🔴 **TWO BUGS, NOT ONE, AND THE VENDOR HAS NEITHER.** Same job on one checkpoint: the `esm` package places a phosphoserine at **1.002** and a glycerol at **0.986**; af3-any-model's `esmfold2_lm600m` reads **1.446 and 1.346**; this port **2.349 and 0.958**. All against the same 171-bond control at ~1.00. 🔴 **BOTH FIXED NOW, AND NOT BY THE SAME FIX** - sokrypton's side took three (`7df8d97`: a ref-pos table that rewrote the six atoms a SER has and left the phosphate on its CCD frame; an unsymmetrised bond matrix that half-bonded the glycerol; the restype) and reads **0.991 / 0.991**; this port had only the restype - conformer already exact, already symmetrised, glycerol always correct - and reads **0.994**. 🔴 **THE CAUSE HERE: AN ATOMISED RESIDUE IS UNKNOWN, NOT ITS PARENT.** AF3 gives its atom tokens the PARENT restype, so a phosphoserine's ten all said SER; the vendor's atomised branch is `res_type=PROTEIN_UNK_RES_TYPE, input_id=DNA_RNA_LIGAND_INPUT_ID` - **22 and 24**. 🔴 AND 24 IS NOT WHAT THE RESTYPE TABLE GIVES: `AATYPE_TO_ESM_ID` maps unknown to `<unk>` (3) deliberately, because an `X` in a SEQUENCE is a residue nobody identified, where an atomised residue is a row of ATOMS and the tower sees a ligand's token. Two unknowns, two ids, so it is not one lookup. Gated in `web/test/esmfold2-lm-mask.test.js`, watched failing. 🔴 **AND NOT THE STEP COUNT, SWEPT RATHER THAN ARGUED**: the checkpoint's default is `inference_num_steps: 15`, and below that the vendor breaks EVERYTHING (at 11 its CONTROL is 2.155) while from 15 up it is flat - 1.003 / 1.002 / 1.000 at 15 / 64 / 138. Matched at **138** both sides are converged and the controls agree to 0.002 (1.001 against 0.999) while the SEP differs **2.35x**; on this port more steps make it WORSE (1.399 → 1.883 → 2.279) where the vendor's is flat. 🔴 AND OUR 11 STEPS IS NOT THE VENDOR'S 11 - at 11 its control is 2.155 and ours 0.994, so `actualSteps` is not a like-for-like count. Not the quantisation (int8 1.548 / fp32 1.542), not one sample (five at 1.47-1.83). Carries what is excluded here - conformer exact, one `refSpaceUid`, bonds present and consumed, `molType` PROTEIN and CORRECT against the vendor's own 67-token layout - and the two traps it cost: a near-miss 1.101 from atom names that kept a leaving atom, and a sorted-distance match that is not a shape match |
+| `web/docs/BOLTZ2_PTM.md` | 🔴 **A BRIEF FOR THE af3-any-model SIDE, NOT A FINDING OF OURS** - its `boltz2` inflates a modified residue 2.7x where GENUINE Boltz-2 2.2.1 is 0.986-1.011 and its own AlphaFold 3 is 0.988. The reproduction for all three references, what is already excluded, where to look (`tokenBondsTypeEmbed`, the second bond-order plane only boltz2 reads), the discriminator that halves the search (does a plain LIGAND break too, or only an atomised residue inside a chain?), and the atom-pairing trap that nearly produced the opposite answer. A copy lives at `~/BOLTZ2_PTM.md` on the A10 |
+| `web/docs/SMILES.md` | 🔴 **FOLDING A LIGAND NOBODY HAS A CODE FOR** - the SMILES parser, the distance-geometry conformer and the device kernel, held to real RDKit; the nine defects that each produced a plausible molecule; why `@rdkit/rdkit` was measured and declined (2D only, and 70x the size); and the batch crossover at which the GPU starts paying |
+| `web/docs/M5-HANDOFF.md` | 🔴 **FOR THE AGENT ON AN APPLE M5**: the Metal port was tuned on one M2; what to re-check (the gates, the GEMM/attention/LayerNorm arms, the WebGPU Apple prior), the M2's numbers to compare against, and the main work - the GEMMs and attention on the M5's matrix units through Metal 4's tensor operations, chosen at run time so the macOS 13 floor stays. Its rules: never push, never accept AlphaFold 3's terms |
+| `web/docs/M2-HANDOFF.md` | 🔴 **ROUND SIX FOR THE M2**: what branch `opus-55-opt` changed, which of it is a default on every device, the knob that is each change's control arm, and the questions only an Apple part can answer (the f16 arms, unified-memory thresholds, occupancy choices on ~10 cores, the cold run on Apple's compiler) |
+| `web/docs/M5-TO-M2.md` | 🔴 **THE M5'S PASS, FOR THE M2 TO CHECK** (`976a298d..bed4fb7d`, 2026-10-21..23): where an M2 can disagree with the M5 (static registers, no tensor units, one `metal-3` WebGPU prior for both), the gates to run, the A/B suspects with their commands, and what the later fixes changed - the gated residual in float, AF2's merged OPM projection only to 128 rows, no row-grouped epilogue at 128 rows. Section 6 (round two, 2026-10-24): the M5's answer to web/docs/M2-TO-M5.md and the M2's next asks - record `metal/bench/gate.py` (the GEMM speed gate a chip) and AF2's `6mrr-x12-monomer` |
+| `web/docs/M2-TO-M5.md` | 🔴 **THE M2'S PASS, FOR THE M5 TO CHECK** (2026-10-24): two `lf_gemm` regressions the M5 could not see - `5646656b`'s store loop 15x on every M2 GEMM, and the extended epilogues losing on every port (off on Apple8 via `gemmExtendedEpilogues()`) - the msa.project tile over WebGPU's 16 KiB floor, the `metal-3` values both chips now agree on, and what only the M5 can answer (its `TENSOR=0` control arm, the M3/M4 boundary, a per-chip speed gate) |
 | colabfold-cuda's `dev/pallas-handoff.md` (moved 2026-11-16) | the brief for making ColabFold's Pallas/JAX AF2 kernels (Milot Mirdita's `--use-fast-kernels`) catch up with LocalFold's native CUDA AF2 - where the remaining time goes, worked inside that stack, and the PRs that came of it |
 | colabfold-cuda's `dev/cuda-to-metal.md` (moved 2026-11-16) | what the CUDA ports learned that `metal/` may want - shared scratch and the scribble that proves it, the template stage parked and ended in f16, why a blocked triangle cannot rebuild `b` from the pair it writes, the near-limit block reserve, the fit check measured past the line - and the `metal` branch's trunk ideas measured on the A100 and found already in CUDA or under 1% |
 | (branch `design`) | BindCraft2 on Metal - an AF2 backward on Metal (the Evoformer and the structure module in reverse mode, 535 differential cases) and its write-up, both on branch `design` and not in this tree, until that project is picked up again |
-| `docs/BIOEMU2.md` | 🔴 **BIOEMU2 (Microsoft, MIT): ITS OWN TRUNK AND DENOISER, NOT AN AF3 BRANCH** - a PairMixer trunk and a 415M-parameter dual-stream denoiser, held stage by stage to af3-any-model's colab port on CUDA (`cuda/bioemu2`, 1.6e-6..3.6e-6) and WebGPU (`webgpu/bioemu2`, the page), and on Metal (`metal/bioemu2`, `--job` and the worker, edm / edm_gd / edm_fk; edm_fkc refused) to WebGPU on the SAME int5 bundle (trunk ~1e-7, denoiser ~4e-5: the quantisation cancels, and WebGPU's own two arms are 1e-3 apart, so that is the band a bug is not); its featuriser, graph, physicality report, steering tables, potentials and steered samplers in `shared/bioemu2/` (and the first three natively, byte for byte); what is still open (steering on a backend, the worker path, edm_fkc's denoiser backward); and the traps - TF32 einsums in the JAX oracle, steered samplers that are chaotic in the reference itself, a contact that must name a token's centre atom |
-| `docs/HANDOFF.md` | the pLDDT-from-distogram attempt whose code was deleted, kept so the next attempt does not repeat it |
-| `docs/REPOS.md` | 🔴 **THE SIX REPOSITORIES AND HOW THEY CONNECT** - LocalFold, colabfold-cuda (`cuda/`), colabfold-metal (`metal/`), colabfold-cpp (`cpp/` inside each port, one pin for both), colabfold-jax (a reference, never imported) and rfd4-proteina-webgpu (the design page, which vendors a pinned LocalFold commit and hosts the RFD4-Proteina weights the native ports fetch); also ColabFold, its AlphaFold fork, the three mirditalab kernel packages, py2Dmol (the vendored viewer) and AlphaFold2 WebGPU, which LocalFold forked from: what each is, the submodule and generated-table wiring, the byte-for-byte featuriser rule, where the weights live, the checks that cross a boundary, and the order a cross-repository change lands in. Read it before changing anything in `cuda/`, `metal/` or a featuriser |
-| `docs/COLABFOLD-WEB-PLAN.md` | 🔴 **A PLAN, NOT DONE (2026-12-10)**: splitting shared/, cpu/, webgpu/, webgl/ and the DOM-free drivers in app/ into a new repository, colabfold-web, mounted here as a submodule like cuda/ and metal/, mounted at `app/` (the page folder renamed `app/`), with RFD4-Proteina's browser code moved in from rfd4-proteina-webgpu, which also takes it as a submodule. What moves, what LocalFold keeps (the page, the server and wheel, the integration gates), how history is kept, the pin discipline, the costs, the decisions taken and the order of work |
-| `docs/ARCHITECTURE.md` | 🔴 **WHAT A NEW MODEL COSTS, AND WHY `src/` WANTS REORGANISING** - the user's standing ask, with the evidence from one port of two models: a convention is up to ELEVEN edit sites, weight ORDER is written three times, the pack/offset loop five, and three of this port's six defects were the same shape of bug in two of those places. Read it before proposing a shape, and read its last section - the five things a tidy-up would naturally break, each of which was paid for |
+| `web/docs/BIOEMU2.md` | 🔴 **BIOEMU2 (Microsoft, MIT): ITS OWN TRUNK AND DENOISER, NOT AN AF3 BRANCH** - a PairMixer trunk and a 415M-parameter dual-stream denoiser, held stage by stage to af3-any-model's colab port on CUDA (`cuda/bioemu2`, 1.6e-6..3.6e-6) and WebGPU (`web/webgpu/bioemu2`, the page), and on Metal (`metal/bioemu2`, `--job` and the worker, edm / edm_gd / edm_fk; edm_fkc refused) to WebGPU on the SAME int5 bundle (trunk ~1e-7, denoiser ~4e-5: the quantisation cancels, and WebGPU's own two arms are 1e-3 apart, so that is the band a bug is not); its featuriser, graph, physicality report, steering tables, potentials and steered samplers in `web/shared/bioemu2/` (and the first three natively, byte for byte); what is still open (steering on a backend, the worker path, edm_fkc's denoiser backward); and the traps - TF32 einsums in the JAX oracle, steered samplers that are chaotic in the reference itself, a contact that must name a token's centre atom |
+| `web/docs/HANDOFF.md` | the pLDDT-from-distogram attempt whose code was deleted, kept so the next attempt does not repeat it |
+| `docs/REPOS.md` | 🔴 **THE SEVEN REPOSITORIES AND HOW THEY CONNECT** - LocalFold, colabfold-web (`web/`, the browser code), colabfold-cuda (`cuda/`), colabfold-metal (`metal/`), colabfold-cpp (`cpp/` inside each port, one pin for both), colabfold-jax (a reference, never imported) and rfd4-proteina-webgpu (the design page, which vendors a pinned pre-split LocalFold commit and hosts the RFD4-Proteina weights the native ports fetch); also ColabFold, its AlphaFold fork, the three mirditalab kernel packages, py2Dmol (the vendored viewer) and AlphaFold2 WebGPU, which LocalFold forked from: what each is, the submodule and generated-table wiring, the checks that cross a boundary, and the order of operations for a change that crosses repositories |
+| `docs/COLABFOLD-WEB-PLAN.md` | 🔴 **THE SPLIT, IN PROGRESS (2026-12-10)**: the browser code moved into colabfold-web, mounted here at `web/` like cuda/ and metal/, the page folder renamed `app/`; still to come, RFD4-Proteina's browser code moved in from rfd4-proteina-webgpu, which then takes the same submodule. What moved, what LocalFold keeps, how history was kept, the pin discipline, the costs, the decisions and the order of work |
+| `web/docs/ARCHITECTURE.md` | 🔴 **WHAT A NEW MODEL COSTS, AND WHY `src/` WANTS REORGANISING** - the user's standing ask, with the evidence from one port of two models: a convention is up to ELEVEN edit sites, weight ORDER is written three times, the pack/offset loop five, and three of this port's six defects were the same shape of bug in two of those places. Read it before proposing a shape, and read its last section - the five things a tidy-up would naturally break, each of which was paid for |
