@@ -171,19 +171,22 @@ export function parseCcdComponent(text) {
     (row) => !["H", "D"].includes((at(row, "type_symbol") ?? "").toUpperCase()));
   const ideal = heavy.every((row) => ["x", "y", "z"].every(
     (axis) => Number.isFinite(Number.parseFloat(at(row, `pdbx_model_Cartn_${axis}_ideal`)))));
-  const modelCentre = { x: 0, y: 0, z: 0 };
-  if (!ideal && !monatomic) {
+  // 🔴 AND THE IDEAL COORDINATES ARE CENTRED TOO: about 250 entries (B12, everolimus, rifaximin's by 147 A) lie far
+  // from the origin, and Boltz-2 and Chai-1, which embed the absolute position, distorted them (colabfold-cpp
+  // 8d873e0; chai_lab all_atom_residue_tokenizer.py:558)
+  const centre = { x: 0, y: 0, z: 0 };
+  if (!monatomic) {
     for (const axis of ["x", "y", "z"]) {
       let sum = 0;
-      for (const row of heavy) sum += Number.parseFloat(at(row, `model_Cartn_${axis}`));
-      modelCentre[axis] = sum / heavy.length;
+      for (const row of heavy) sum += Number.parseFloat(at(row, ideal ? `pdbx_model_Cartn_${axis}_ideal` : `model_Cartn_${axis}`));
+      centre[axis] = sum / heavy.length;
     }
   }
   const coordinate = (row, axis) => {
     const column = ideal ? `pdbx_model_Cartn_${axis}_ideal` : `model_Cartn_${axis}`;
     const parsed = Number.parseFloat(at(row, column));
-    if (Number.isFinite(parsed)) return ideal ? parsed : Math.round((parsed - modelCentre[axis]) * 1000) / 1000;
     if (monatomic) return 0;
+    if (Number.isFinite(parsed)) return Math.round((parsed - centre[axis]) * 1000) / 1000;
     throw new Error(`${code} has no usable ${axis} coordinate`);
   };
 
