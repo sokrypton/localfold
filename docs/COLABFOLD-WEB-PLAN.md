@@ -1,6 +1,6 @@
 # Plan: split the browser code out of LocalFold into colabfold-web
 
-**Status: a plan, not done.** Written 2026-12-10. Nothing below is built. Measurements are from
+**Status: a plan, not done.** Written 2026-12-10; decisions taken the same day (section "Decisions"). Nothing below is built. Measurements are from
 the tree at 8698c1d8.
 
 ## Why
@@ -37,10 +37,10 @@ outputs (`fold-archive.js`, `prediction-results.js`, `zip.js`), and helpers (`al
 
 ## The proposed split
 
-### colabfold-web (new: sokrypton/colabfold-web)
+### colabfold-web (new: sokrypton/colabfold-web), mounted in LocalFold as `web/`
 
 ```
-colabfold-web/
+web/            (= colabfold-web; today's page folder web/ is renamed app/ first, see below)
   shared/      input, chemistry, featurisers, bundles and the model REGISTRY, weight loaders, dialects
   cpu/         the references
   webgpu/      kernels, runtime, models
@@ -63,8 +63,8 @@ moves the copy's source.
 ### LocalFold keeps
 
 The page and everything that is about serving it or connecting it to native backends:
-`index.html`, `dev.html`, `web/` (the seven DOM files, the CSS, `vendor/` with py2Dmol), `python/` (server, worker,
-wheel), `notebooks/`, `cuda/` and `metal/` submodules, `colabfold-web` as a third submodule, the site build
+`index.html`, `dev.html`, **`app/`** (today's `web/` renamed: the seven DOM files, the CSS, `vendor/` with py2Dmol), `python/` (server, worker,
+wheel), `notebooks/`, `cuda/` and `metal/` submodules, colabfold-web as a third submodule at `web/`, the site build
 (`build_site.py`, `deploy.py`), and the **integration gates** - every check that needs two repositories or the page:
 `test:featurise`, `test:standalone`, `test:native`, `test:bridge`, `test:t4-build`, `test:site`, `test:pending`,
 `test:switch`, `fold-in-page.py` and its arms, `check-job-archive.py`, the native-featuriser-tables test,
@@ -74,7 +74,8 @@ wheel), `notebooks/`, `cuda/` and `metal/` submodules, `colabfold-web` as a thir
 
 Two options, in order of preference:
 
-1. **Submodule colabfold-web** as LocalFold will, and delete `vendor/` and the sync tool. One mechanism for every
+1. **Submodule colabfold-web** as LocalFold will (chosen), and delete `vendor/` and the sync tool. Its own page
+   folder is also called `web/` today, so it takes the same rename to `app/` and mounts the library at `web/`. One mechanism for every
    consumer. Cost: Pages publishes the whole library (~10 MB of JS); a browser fetches only what it imports, so the
    cost is the deploy's size, not a visitor's download. The cache-busting the commit-named vendor path gives is lost
    and must come from the server's headers or a query string.
@@ -95,13 +96,18 @@ AlphaFold 3's refold.
    a rename.
 3. **Fix the one upward import** (`webgl/af3/model/fold-batch.js` -> `webgpu/`): either `webgl` may import `webgpu`
    (state it as a layer rule) or the shared piece moves down to `shared/`.
-4. **Rewrite LocalFold's imports** mechanically: `../webgpu/` -> `../colabfold-web/webgpu/` and the same for the
-   other four, in `web/`, `tools/`, `test/`, `python/` (served paths) and `build_site.py`'s `DIRECTORIES`. A codemod,
+4. **Rename LocalFold's page folder first**, `web/` -> `app/`, in its own commit (`git mv`, then `index.html`'s
+   `./web/app.js` and the py2Dmol paths, `build_site.py`, the server's served paths, the tools that drive the page).
+   Deployable on its own, and it frees the name.
+5. **Rewrite LocalFold's imports** mechanically: from the page, `../webgpu/` -> `../web/webgpu/` and the same for
+   `shared`, `cpu`, `webgl` and the moved drivers (`../web/fold/`); from `tools/`, `test/` and `python/` likewise;
+   `build_site.py`'s `DIRECTORIES` becomes `app` and `web`. The library's own imports do not change: its folders stay
+   siblings of each other inside `web/`. A codemod,
    checked by `test/imports-resolve.test.js` and `test:site`, which already catch a path that does not resolve,
    constructed paths included.
-5. **Delete the moved files from LocalFold** in the same commit that adds the submodule, so there is never a moment
+6. **Delete the moved files from LocalFold** in the same commit that adds the submodule, so there is never a moment
    with two copies.
-6. **Generated tables:** `gen-native-featuriser-tables.mjs` reads the registry and the crosslinkers from
+7. **Generated tables:** `gen-native-featuriser-tables.mjs` reads the registry and the crosslinkers from
    colabfold-web and writes colabfold-cpp's `bundles.inc`/`crosslinkers.inc`; it moves to colabfold-web with a
    `--cpp=<checkout>` argument, and LocalFold's staleness test keeps checking the three pins agree.
 
@@ -122,27 +128,28 @@ AlphaFold 3's refold.
   touch both (a new model on the page, a new job field) become two.
 - **CLAUDE.md splits.** Its tool table mixes both halves row by row; each row goes to the repository whose code it
   checks. This is the largest piece of editing in the plan.
-- **URLs on localfold.org change** (`/webgpu/...` becomes `/colabfold-web/webgpu/...`), so a returning visitor's
+- **URLs on localfold.org change** (`/webgpu/...` becomes `/web/webgpu/...`, the page's own modules move from
+  `/web/` to `/app/`), so a returning visitor's
   cached modules miss once. Weights are fetched from Hugging Face and do not move.
 - **Gates that need both now cross a submodule**, as `test:featurise` already crosses into `cuda/cpp/`.
 
-## Decisions for the user
+## Decisions (taken 2026-12-10)
 
-1. **The mount path in LocalFold.** `colabfold-web/` (named after the repository, like `cpp/` names colabfold-cpp
-   by what it is) is the plain choice; the alternative of mounting the four folders at today's paths needs symlinks,
-   which Windows checkouts and the Pages copy handle badly.
-2. **Whether the DOM-free drivers move** (`fold/` above). Recommended: yes - they are what another page needs to fold
-   anything, and the design page already vendors `af3-model.js` and `validate-design.js`.
-3. **rfd4-proteina-webgpu: submodule or sync** (above). Recommended: submodule, once the library's URL layout is
-   settled.
-4. **The npm package name** (`colabfold-web`), and whether to publish it.
+1. **Mount path: `web/`.** colabfold-web is the submodule `web/`, holding `shared/`, `cpu/`, `webgpu/`, `webgl/` and
+   `fold/`. LocalFold's current page folder `web/` is renamed `app/` (proposed; it holds `app.js`, and `site` is
+   taken by the wheel's `python/localfold/site`). Open sub-question: whether `webgl/` becomes `webgl2/` in the same
+   move, to say which API it targets - a rename is cheapest while every import is being rewritten anyway.
+2. **The DOM-free drivers move**, into `web/fold/`.
+3. **rfd4-proteina-webgpu takes colabfold-web as a submodule**, also at `web/`, its page folder renamed likewise.
+4. **No npm package yet**: a git submodule only.
 
 ## Order of work
 
-1. Settle the decisions. Freeze large refactors of the four folders while the split is in flight.
-2. Build colabfold-web from the filtered history; get its own `npm test`, `test:tools` and one GPU gate green.
-3. Move the rfd4p folders in from rfd4-proteina-webgpu; its checkers green there.
-4. LocalFold: the submodule, the codemod, the deletions, in one commit on a branch; `npm test`, `test:site`,
+1. Freeze large refactors of the four folders while the split is in flight.
+2. Rename LocalFold's `web/` to `app/` and deploy it, alone.
+3. Build colabfold-web from the filtered history; get its own `npm test`, `test:tools` and one GPU gate green.
+4. Move the rfd4p folders in from rfd4-proteina-webgpu; its checkers green there.
+5. LocalFold: the submodule at `web/`, the codemod, the deletions, in one commit on a branch; `npm test`, `test:site`,
    `test:native --offline`, `fold-in-page.py` on three models, then merge and deploy.
-5. rfd4-proteina-webgpu: switch to the submodule (or the re-pointed sync).
-6. Update `docs/REPOS.md` (seven repositories) and both CLAUDE.md files; delete this plan.
+6. rfd4-proteina-webgpu: rename its page folder, take the submodule at `web/`, delete `vendor/` and the sync tool.
+7. Update `docs/REPOS.md` (seven repositories) and both CLAUDE.md files; delete this plan.
