@@ -5304,6 +5304,17 @@ async function fold(event) {
       // so, and with the query winning a heterodimer folded as one fused chain (colabfold-cpp 84a2fcb)
       const complexProblem = proteinChains.length <= 1 ? colabFoldComplexProblem(alignment) : null;
       if (complexProblem !== null) throw new Error(complexProblem);
+      // 🔴 AND THE QUERY WINS ONLY WHERE NOTHING WAS TYPED: a mutant in the box with the wild type's alignment folded
+      // the WILD TYPE, silently (colabfold-cpp 14b84b5 / 173a00b refuse an alignment whose query is not the chain's
+      // sequence). An empty box still takes the alignment's query.
+      const typed = proteinChains.length === 1 && proteinChains[0] !== ""
+        ? parseA3m(`>query\n${proteinChains[0]}\n`).query : "";   // (the alignment's own letter normalisation)
+      const abbreviate = (s) => (s.length <= 24 ? s : `${s.slice(0, 10)}...${s.slice(-10)}`);
+      if (typed !== "" && alignedQuery !== typed) {
+        throw new Error(`The alignment's query (${alignedQuery.length} residues, ${abbreviate(alignedQuery)}) is not`
+          + ` the sequence entered (${proteinChains[0].length} residues, ${abbreviate(proteinChains[0])}) - fold the`
+          + " alignment's own sequence by clearing the box, or give an alignment for this one");
+      }
       // 🔴 AND THE ALIGNMENT ONLY REPLACES THE ENTITY LIST WHEN THE LIST IS ONE
       // PROTEIN. An A3M says nothing about a DNA chain or a ligand, so letting
       // its query become "the chains" on a mixed job would silently delete
