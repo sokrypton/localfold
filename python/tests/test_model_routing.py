@@ -73,3 +73,57 @@ def test_fold_template_cutoff_and_explicit_overrides(tmp_path, cutoff):
     assert command[1] == 'prepare-input'
     assert f'--max-template-date={(cutoff or date(2021, 9, 30)).isoformat()}' in command
     assert '--seed=17' in command and '--name=chosen' in command
+
+
+@pytest.mark.parametrize('port', ['af3', 'af2', 'ef2', 'bioemu2'])
+def test_path_export_retains_all_atoms_before_gpu_start(tmp_path, port):
+    runner = bridge.ModelRunner.__new__(bridge.ModelRunner)
+    runner.model = runner.family = 'boltz2' if port == 'af3' else port
+    runner.port, runner.esm, runner.num_recycles = port, port == 'ef2', 3
+    runner.bin_dir = runner.featurise_dir = runner.weights = tmp_path
+    runner.ccd = tmp_path / 'components.cif'
+    runner._lock = threading.Lock()
+    runner._start = lambda: pytest.fail('GPU worker started')
+    calls = []
+    class Exported(Exception): pass
+    def native(command, _log):
+        calls.append(command)
+        if command[1] == 'prepare-input':
+            data = Path(next(x.split('=', 1)[1] for x in command if x.startswith('--out=')))
+            (data / 'job.json').write_text(json.dumps({'name': 'wide', 'modelSeeds': [7]}))
+        else:
+            raise Exported
+    runner._run_native = native
+    with pytest.raises(Exported):
+        runner.fold(tmp_path / 'input.cif', tmp_path / 'out')
+    assert ('--wide-tokens' in calls[-1]) == (port == 'af3')
+    assert '--seed=7' in calls[-1]
+
+
+@pytest.mark.parametrize('backend', ['cuda', 'metal'])
+@pytest.mark.parametrize('family', ['boltz2', 'af3'])
+def test_page_worker_export_retains_all_atoms(tmp_path, monkeypatch, backend, family):
+    from localfold import worker
+    monkeypatch.setattr(worker, 'NATIVE', backend)
+    monkeypatch.setattr(worker, 'WORK', str(tmp_path / 'work'))
+    monkeypatch.setattr(worker, 'emit', lambda *_a, **_k: None)
+    monkeypatch.setattr(worker, 'dev', lambda *_a, **_k: None)
+    monkeypatch.setattr(worker, 'model_weights', lambda *_: ['weights'])
+    monkeypatch.setattr(worker, 'featuriser', lambda name: name)
+    monkeypatch.setattr(worker, 'binary', lambda name: name)
+    monkeypatch.setattr(worker, 'local_ccd', lambda: [])
+    calls = []
+    class Exported(Exception): pass
+    def export(command, *_):
+        calls.append(command)
+        raise Exported
+    monkeypatch.setattr(worker, 'featurise', export)
+    runner = worker.Worker.__new__(worker.Worker)
+    runner.device = 'test'
+    runner.server_for = lambda *_: object()
+    with pytest.raises(Exported):
+        runner.fold({'family': family, 'job': json.dumps({'sequences': [
+            {'protein': {'id': 'A', 'sequence': 'AG'}}]})})
+    command, = calls
+    assert command[0] == 'af3-featurise'
+    assert '--wide-tokens' in command and f'--family={family}' in command
