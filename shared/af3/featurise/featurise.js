@@ -340,14 +340,26 @@ export function featuriseProtein(sequence, options = {}) {
   // covalent_modifications, af3-any-model's atomize_ligand_bonded): a glycosylated Asn, a cysteine under a covalent
   // inhibitor, one token per heavy atom from its CCD entry (standard-components.js) - and it keeps its OWN restype,
   // in aatype and in the alignment, where an atomised modified residue reads unknown.
+  // ...and so does openbind0 (atomizedBackboneBonds "both"), in the residue's own chain: OpenFold3's token bonds join
+  // atomised tokens alone (tokenization.py:90-136,182-209). Not at a bond to a metal, which it drops before tokenising,
+  // nor at one that names none of the residue's atoms (colabfold-cpp e4ce115)
   const ligandBonded = [];
-  if (options.atomizeLigandBonded === true) {
+  const NON_METAL = new Set([5, 6, 7, 8, 9, 14, 15, 16, 17, 33, 34, 35, 53]);
+  const nonMetal = (end) => {
+    const ligand = ligands[end.asym - chains.length];
+    const atom = ligand?.atoms.find((one) => one.name === end.atom);
+    return atom !== undefined && NON_METAL.has(atom.element);
+  };
+  if (options.atomizeLigandBonded === true || options.atomizedBackboneBonds === "both") {
     for (const bond of options.bonds ?? []) {
       const [poly, ligand] = bond.from.asym < chains.length ? [bond.from, bond.to] : [bond.to, bond.from];
       if (!(poly.asym < chains.length) || !(ligand.asym >= chains.length)) continue;
-      ligandBonded.push({ chain: poly.asym, position: poly.residue, ligand: ligand.asym });
+      if (options.atomizeLigandBonded === true) {
+        ligandBonded.push({ chain: poly.asym, position: poly.residue, ligand: ligand.asym });
+      } else if (typeof poly.atom !== "string" || poly.atom === "" || !nonMetal(ligand)) continue;
       const key = `${poly.asym}:${poly.residue}`;
       if (modificationOf.has(key)) continue;
+      if (poly.residue < 1 || poly.residue > chains[poly.asym].length) continue;
       const code = standardCode(chainKinds[poly.asym], chains[poly.asym][poly.residue - 1]);
       if (code === null) continue;
       modificationOf.set(key, { chain: poly.asym, position: poly.residue,
