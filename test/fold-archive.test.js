@@ -266,6 +266,18 @@ describe("the fold archive", () => {
     expect(summary.chain_pair_pae_min).toEqual([[0.5, 1.25], [3.75, 0.5]]);
   });
 
+  // ...and a token with no frame (an ion) has no row, so its chain's row is null, as AlphaFold 3 writes it
+  // (colabfold-cpp's cf-af3 c94b68a): the protein's row still sees the ion's column.
+  it("leaves a token with no frame out of the chain-pair PAE minimum", () => {
+    const tokens = 3;
+    const pae = new Float32Array(tokens * tokens).fill(2);
+    const summary = JSON.parse(summaryConfidencesJson({
+      confidence: { predictedAlignedError: pae, tokenFrame: Uint8Array.of(1, 1, 0) },
+      chainLengths: [2, 1], tokenChainIds: ["A", "A", "B"],
+    }));
+    expect(summary.chain_pair_pae_min).toEqual([[2, 2], [null, null]]);
+  });
+
   // 🔴 THE CASE THE TESTS ABOVE MISSED, AND A REAL FOLD DID NOT. AlphaFold 3
   // numbers its chains from ONE, AlphaFold 2 from zero. Written against 0-based
   // keys alone, every test here passed while a real two-chain AF3 fold produced

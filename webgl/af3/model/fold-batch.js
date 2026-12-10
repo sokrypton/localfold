@@ -288,6 +288,7 @@ export async function foldBatchWebGl2(batch, weights, options) {
   let chainPtm;
   let chainIptm;
   let meanPlddt;
+  let tokenFrame;
   if (fold.paeLogits !== undefined) {
     // As WebGPU's head computes it: one d0 over every token, the expectation over the PAE bins.
     // ...and AF3's interface term for the chain-level scores (d0 from the pair's own chains), anchored, as pTM is,
@@ -308,6 +309,7 @@ export async function foldBatchWebGl2(batch, weights, options) {
     ({ ptm, iptm, chainPairIptm, chainPtm, chainIptm } = af3TmScores({
       tmAdjusted, tmInterface, tokens, asymId, seqMask, frame,
     }));
+    tokenFrame = frame;
     let total = 0;
     let atoms = 0;
     for (let index = 0; index < tokens * dense; index += 1) {
@@ -318,7 +320,7 @@ export async function foldBatchWebGl2(batch, weights, options) {
     meanPlddt = total / atoms;
   }
   return {
-    positions, scores, ptm, iptm, chainPairIptm, chainPtm, chainIptm, meanPlddt,
+    positions, scores, ptm, iptm, chainPairIptm, chainPtm, chainIptm, meanPlddt, tokenFrame,
     trunk: { contactProbs: fold.contactProbs },
     reusable: undefined,
     geometry: backboneGeometry(batch, positions),

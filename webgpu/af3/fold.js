@@ -1554,6 +1554,7 @@ async function foldHolding(device, batch, weights, options, held) {
   let chainPtm;
   let chainIptm;
   let pseudoBeta;
+  let tokenFrame;
   if (scores !== undefined) {
     let total = 0;
     for (let index = 0; index < tokens * dense; index += 1) {
@@ -1578,6 +1579,7 @@ async function foldHolding(device, batch, weights, options, held) {
     // an ion's row aligns nothing (tokenFrameMask).
     const frame = tokenFrameMask({ tokens, dense, isLigand: batch.isLigand, asymId,
       residueIndex: batch.residueIndex, refPos: batch.refPos, refMask: batch.refMask });
+    tokenFrame = frame;
     if (scores.tmAdjusted !== undefined) {
       // 🔴 ON AF3's INTERFACE TERM FOR THE CHAIN SCORES - d0 from the pair's own
       // chains, not every token's - as its chain_pair_iptm is; on the global one a
@@ -1611,6 +1613,8 @@ async function foldHolding(device, batch, weights, options, held) {
 
   return {
     positions, trunk, targetFeat, scores, ptm, iptm, chainPairIptm,
+    // ...and which tokens have a frame: the archive's chain_pair_pae_min takes its rows from these alone
+    tokenFrame,
     // Per pass, how far the single and pair moved from the pass before. The
     // only convergence signal a trunk-only recycle has - see
     // shared/af3/feature-convergence.js.

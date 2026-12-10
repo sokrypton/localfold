@@ -924,6 +924,8 @@ export async function foldAf3(options) {
       // against the rest. Written into the archive's summary_confidences.
       chainPtm: result.chainPtm,
       chainIptm: result.chainIptm,
+      // (the tokens with a frame: chain_pair_pae_min's rows, web/fold-archive.js)
+      tokenFrame: result.tokenFrame,
       predictedAlignedError: result.scores.pae,
     },
   };
