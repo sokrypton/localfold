@@ -97,7 +97,12 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     // (boltz2, intellifold2: a SMILES ligand's atoms named element + RDKit canonical rank - canon-rank.js)
     ...(options.ligands === undefined ? {} : { ligands: options.canonicalSmilesNames === true
       ? options.ligands.map(canonicallyNamedLigand) : options.ligands }),
-    ...(options.modifications === undefined ? {} : { modifications: options.modifications }),
+    // (UNK on an X, as a job made from an mmCIF may list it, modifies nothing: the labs' code reads it as the plain X -
+    // unless a bond names its CB or CG, which an X may lack; colabfold-cpp af02576)
+    ...(options.modifications === undefined ? {} : { modifications: options.modifications.filter((mod) => !(
+      mod.code === "UNK" && sequence.split(":").filter((chain) => chain !== "")[mod.chain]?.[mod.position - 1] === "X"
+      && !(options.bonds ?? []).some((bond) => [bond.from, bond.to].some((end) =>
+        end.asym === mod.chain && end.residue === mod.position && (end.atom === "CB" || end.atom === "CG"))))) }),
     // 🔴 THE BONDS A JOB DECLARED. `bondedAtomPairs` in AlphaFold 3's format;
     // a key absent from this literal is a key thrown away, which is the note
     // three lines up and the bug that lost `modifications` on the ESMFold2

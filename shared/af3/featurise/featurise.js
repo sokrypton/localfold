@@ -50,7 +50,7 @@ import { INTELLIFOLD2_CONFORMERS } from "./intellifold2-conformers.js";
 import { ESMFOLD2_CONFORMERS } from "./esmfold2-conformers.js";
 import { BOLTZ2_CONFORMER_SETS } from "./boltz2-conformer-sets.js";
 import { uniformFrom } from "../random.js";
-import { declaredBondLeaving, declaredLigandLeavingAtoms, glycanO1Leaving } from "./declared-leaving.js";
+import { declaredBondLeaving, declaredLigandLeavingAtoms, glycanO1Leaving, leavingGroups } from "./declared-leaving.js";
 import { polymerResidue, parentLetter, parseCcdComponent, ELEMENT_SYMBOLS } from "./ccd-component.js";
 import { STANDARD_COMPONENTS } from "./standard-components.js";
 import { nucleicAatypeFor, nucleicConformerFor }
@@ -427,6 +427,29 @@ export function featuriseProtein(sequence, options = {}) {
       let source = asked === null || !atEnds || asked.atoms.some((atom) => atom.leaving) ? asked
         : { ...asked, atoms: asked.atoms.map((atom) => ({ ...atom,
           leaving: protein ? atom.name === "OXT" : atom.name === "OP3" || atom.name === "O3P" })) };
+      // (only boltz2, openbind0 and esmfold2 drop every flagged atom. The rest drop the link's own - OCS keeps its OD2,
+      // 8OG its OP2 - and all but protenix's lineage drop it unflagged too; where the CCD flags another link atom, as
+      // for IAS, its flags stand. alphafold3-colabfold 3.1.20 atom_layout.py:661, opendde 1.1.1 json_parser.py:172;
+      // colabfold-cpp f54106c)
+      if (asked !== null && options.modifiedAsOneToken !== true && !atEnds && options.modifiedTerminalLast !== true) {
+        const flagged = asked.atoms.some((atom) => atom.leaving);
+        const link = protein ? "OXT" : "OP3";
+        let drops = false;
+        for (const atom of source.atoms) {
+          if (atom.name === link) drops = atom.leaving === true || (!flagged && options.protenixConformers !== true);
+        }
+        const gone = new Set();   // (...and the group at a declared bond, as for a ligand)
+        for (const bond of options.bonds ?? []) {
+          for (const end of [bond.from, bond.to]) {
+            if (options.declaredBondLeavingAtoms === true && end.asym === chainIndex && end.residue === at + 1) {
+              for (const k of leavingGroups(source, 0, source.atoms.length, end.atom, 1)) gone.add(k);
+            }
+          }
+        }
+        if (drops) {
+          source = { ...source, atoms: source.atoms.map((atom, k) => ({ ...atom, leaving: atom.name === link || gone.has(k) })) };
+        }
+      }
       // (IntelliFold-2 and chai-1, `modifiedNucleotideKeepsOp3`: a modified nucleotide keeps its OP3 mid-chain -
       // IntelliFold's parse_ccd_residue keeps every CCD heavy atom but OXT, chai-lab keeps a non-standard base's OP3)
       if (source !== null && !protein && options.modifiedNucleotideKeepsOp3 === true) {
@@ -869,6 +892,14 @@ export function featuriseProtein(sequence, options = {}) {
       const part = parts.findIndex((p) => atom >= p.from && atom < p.from + p.count);
       const uid = uidOfPart[part];
       aatype[token] = UNK_AATYPE;
+      // (openbind0, "aatype": OpenFold3 types every token by its residue name, a free GLU's or a free nucleotide's too -
+      // colabfold-cpp b04f861)
+      if (options.atomizedUnknownRestype === "aatype" && typeof ligand.smiles !== "string") {
+        for (const kind of ["protein", "rna", "dna"]) {
+          const letter = parentLetter(parts[part].code, kind);
+          if (letter) aatype[token] = parentAatype(kind, letter);
+        }
+      }
       // Every atom of a component is the same residue, so they share its
       // number - AF3 writes 1 for a single-residue ligand, k for a chain's k-th.
       residueIndex[token] = part + 1;
@@ -983,7 +1014,8 @@ export function featuriseProtein(sequence, options = {}) {
     }
     let global = residue - 1;
     for (let before = 0; before < asym; before += 1) global += chainLengths[before];
-    if (residue < 1 || global < 0 || global >= residueCount) {
+    // (its own chain's end, not the batch's: a bond past it is refused, not moved into the next chain - colabfold-cpp 773edd1)
+    if (residue < 1 || residue > chainLengths[asym]) {
       throw new Error(`${where}: residue ${residue} is past the end of chain ${asym}`);
     }
     const span = modifiedSpans.find((one) => one.residue === global);
