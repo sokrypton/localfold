@@ -26,7 +26,7 @@ archive keeps `marinfold_contacts.json`.
 |---|---|---|
 | dialect, featuriser, contact map, refusals | `shared/af3/`, commits 2e80bf79 | byte for byte with colabfold-cpp's featuriser by entry (check-native-featuriser.py helico cases) |
 | Helico bundle, loaders | `tools/export_af3_model.py`, `shared/af3/weights/`, afb0076f | the weights these loaders read fold in cf-af3 to the native walk's pLDDT/pTM to the digit; int5 bundle (265 MB) within seed noise of f32 |
-| Helico WebGPU kernels | `webgpu/af3/`, 14bd0137 | **not run.** With Helico off every generated WGSL text is byte-identical to before (32 token-transformer configs, atom stacks, embedder); the wide triangle's shaders/scratch/packing generated on real weights |
+| Helico WebGPU kernels | `webgpu/af3/`, 14bd0137 | **RUN on wgpu-native over lavapipe** (not Dawn), against cf-af3 on the same f32 bundle: trunk single 1.1e-4, pair 2.1e-3 to 2.7e-3 relRMS (6MRR, 5CAJ with and without contacts); 5CAJ-A **91.1 / pTM 0.936 with contacts, 25.5 without** (native 91.11 / 25.22) - the contact table reaches z_init and the wide triangle computes; 6MRR int5 84.3 / 0.760. protenix2's fold through it BYTE-IDENTICAL to the merge base's |
 | Helico WebGL2 kernels | `webgl/af3/`, 14bd0137 | **not run.** node --check, the WebGL tests |
 | MarinFold prompt + RNG | `shared/marinfold/prompt.js` | mt19937_64 identical to C++ through the refill; prompts are cf-mfold's at the same seed |
 | MarinFold CPU reference | `cpu/marinfold/model.js` | **cf-mfold --exact: lp1 8.9e-6, lp2 1.4e-5, score 6e-7 abs** (L 12, ensembles 1 and 2) |
@@ -53,9 +53,8 @@ fold reading ~27 with contacts means the contact table is not reaching z_init. 8
 
 ## Most likely failures
 
-1. **Helico's wide template triangle** (H 128 on a 64-channel pair): new on both backends, never run. If the template
-   stack misbehaves this is the first suspect (WebGPU forces the plain vector path for it; WebGL2 every width between
-   the projections at H).
+1. **Helico's wide template triangle on WebGL2** (H 128 on a 64-channel pair): never run there. On WebGPU it ran under
+   naga/lavapipe and matches native; Dawn/Tint is still unrun.
 2. **MarinFold memory on WebGPU**: the int4 bundle is DECODED to f16 resident weights, ~2.9 GB in 98 buffers, not in the
    repo's budget accounting and never freed under pressure. Fine on a desktop GPU, risky on a laptop/phone. The real
    fix is decoding int4 inside the GEMM (as WebGL2 does) - not done.
@@ -67,6 +66,14 @@ fold reading ~27 with contacts means the contact table is not reaching z_init. 8
    in attention/prepare/gather, and `select()` picking an array index.
 5. **Host memory**: HttpTensorStore keeps every downloaded MarinFold shard (~1 GB) in the JS heap for the store's life;
    the page releases the GPU side before Helico loads, not this.
+
+## Found on the way, not Helico's
+
+- At WebGPU's spec-floor 128 MiB binding limit with NO `shader-f16`, the AF3-lineage diffusion head's f32
+  `difftx.block.resident` weights (170 MB) cannot bind - so `--f16=off` on lavapipe fails there for any 768-wide token
+  transformer. A real device without f16 and with the floor limit would refuse those models.
+- protenix2 through the same lavapipe route sits further from its native fold than helico does (pair 3.4e-2 against
+  2e-3; the fold agrees, pLDDT 84.8 / 84.67): worth a look on a real GPU.
 
 ## Not done
 

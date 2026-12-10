@@ -82,6 +82,8 @@ export async function main(device, args) {
   // nucleic one.
   const ligandCodes = option(args, "ligands", "").split(",").filter((c) => c !== "");
   const chainKinds = option(args, "kinds", "");
+  // Helico's contact map (shared/af3/featurise/helico-contacts.js): a path fetched like --a3m, `--contacts-top=N`
+  const contactsPath = option(args, "contacts", "");
 
   // 🔴 AF3's DIFFUSION SAMPLER NEEDS ITS WHOLE SCHEDULE, AND STOPPING EARLY
   // LOOKS EXACTLY LIKE A BROKEN MODEL. `--steps` sets the discretisation, not a
@@ -190,12 +192,14 @@ export async function main(device, args) {
   // written at this line would be `undefined` forever, which is a convention
   // silently OFF rather than an error. The manifest names the model; that is
   // all `dialectFor` needs.
+  let batchModelName;
   const batchDialect = await (async () => {
     const path = option(args, "model", "/model-af3-full-f32/manifest.json");
     const response = await fetch(path);
     if (!response.ok) throw new Error(`failed to load ${path}: ${response.status}`);
     const name = (await response.json())?.model?.name;
     if (name === undefined) throw new Error(`${path} names no model`);
+    batchModelName = name;
     return dialectFor(name);
   })();
   const built = sequenceArg !== ""
@@ -211,9 +215,14 @@ export async function main(device, args) {
       ...featuriserDialect(batchDialect),
       ...(ligands.length === 0 ? {} : { ligands }),
       ...(chainKinds === "" ? {} : { chainKinds: chainKinds.split(",") }),
+      // ...and Helico's contact map, {path, text, top}, as the page passes it (web/af3-model.js)
+      ...(contactsPath === "" ? {} : { contacts: { path: contactsPath, text: await fetchText(contactsPath),
+                                                   top: option(args, "contacts-top", "") },
+                                       modelName: batchModelName }),
     })
     : { batch: batchFromDump(dump), rows: { msa: [], depth: 1, unpairedFrom: 0 } };
   const { batch, rows } = built;
+  if (batch.contactSaid !== undefined) console.log(batch.contactSaid);
   if (rows.depth > 1) {
     console.log(`MSA ${rows.depth} rows, unpaired block starts at ${rows.unpairedFrom}`);
   }
