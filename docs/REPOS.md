@@ -1,6 +1,6 @@
-# The five repositories, and how they fit together
+# The six repositories, and how they fit together
 
-LocalFold is one of five repositories that make up the project. This page says what each one is, how they are
+LocalFold is one of six repositories that make up the project. This page says what each one is, how they are
 wired to each other, which way a change flows, and which checks hold them to each other. Read it before changing
 anything that crosses a repository boundary.
 
@@ -10,9 +10,10 @@ anything that crosses a repository boundary.
 | [sokrypton/colabfold-cuda](https://github.com/sokrypton/colabfold-cuda) | The native NVIDIA ports: `cf-af3`, `cf-af2`, `cf-ef2`, `cf-bioemu2`, `cf-rfd4p` and more | CUDA, C++ | `cuda/` (submodule) |
 | [sokrypton/colabfold-metal](https://github.com/sokrypton/colabfold-metal) | The native Apple-silicon ports, the same models written for Metal | Metal, C++, Objective-C++ | `metal/` (submodule) |
 | [sokrypton/colabfold-cpp](https://github.com/sokrypton/colabfold-cpp) | The host C++ both native ports share: featurisers, chemistry, weight fetcher, MMseqs2 client | C++ | `cuda/cpp/` and `metal/cpp/` (a submodule of each port) |
+| [sokrypton/rfd4-proteina-webgpu](https://github.com/sokrypton/rfd4-proteina-webgpu) | The design page: RFD4-Proteina in the browser (WebGPU, WebGL2), with AlphaFold 3 / OpenBind-0 refolding | JavaScript, WGSL | **not included**: it vendors LocalFold, the other way round |
 | [sokrypton/colabfold-jax](https://github.com/sokrypton/colabfold-jax) | The JAX reference: DeepMind's AlphaFold 3 pipeline extended to run 20 models. Older docs here call it **af3-any-model** or `sokrypton/alphafold3` | Python, JAX | **not included**: a reference only |
 
-All five are public.
+All six are public.
 
 ## The picture
 
@@ -27,6 +28,10 @@ All five are public.
         ^                                                          |
         |____ JS featuriser is the byte-for-byte reference ________|
               for colabfold-cpp's featurisers (npm run test:featurise)
+
+   rfd4-proteina-webgpu ---- vendors a pinned LocalFold commit's import closure ----> vendor/localfold-<commit>/
+            (design page)   (web/validate-design.js, web/af3-model.js, webgpu/runtime/device.js, wgsl-compat.js)
+            its weights/int8/ <---- fetched at a pinned commit ---- cpp/featurise/fetch.h (cf-rfd4p, both ports)
 
    Weights:  huggingface.co/sokrypton/localfold      LocalFold's bundles (int5/int8/f32), read by the page AND the native ports
              huggingface.co/sokrypton/af3-any-model  colabfold-jax's converted checkpoints (.bin.zst blobs), read by colabfold-jax AND the native ports
@@ -108,12 +113,45 @@ This is the tightest coupling of the five, and it runs both ways.
 - It is published on PyPI as `alphafold3-colabfold`; the AlphaFold 3 weights are never distributed, only DeepMind's
   terms link.
 
+### rfd4-proteina-webgpu <-> LocalFold and the native ports
+
+The design page is a separate site (its own repository, its own Pages deploy). It connects to the rest in three
+ways, and none of them is a submodule.
+
+- **It vendors LocalFold, pinned.** Its `localfold.json` names a LocalFold commit and a list of entry files
+  (`web/validate-design.js` and `web/af3-model.js` for refolding a design with AlphaFold 3 or OpenBind-0;
+  `webgpu/runtime/device.js` and `webgpu/runtime/wgsl-compat.js` for its own engine's device request and Firefox WGSL
+  rewrites). `npm run sync:localfold [<commit>]` (`tools/sync-localfold.mjs`) reads those files with `git show
+  <commit>:<path>` from a LocalFold checkout (`../localfold`, or `LOCALFOLD_DIR`), follows every relative import, and
+  copies the whole closure into `vendor/localfold-<commit>/`, keeping LocalFold's layout. `web/localfold.js` and
+  `webgpu/localfold-runtime.js` re-export it. At commit 1edc50a7 that is about 190 files: webgpu, webgl, shared,
+  cpu and a few web.
+  - **Never edit `vendor/` there.** A bug in vendored code is fixed in LocalFold and re-synced. That rule is what
+    keeps the two from diverging; it does for the web code what the submodule pins do for `cuda/` and `metal/`.
+  - **What a LocalFold change can break there:** moving or renaming an entry file, changing what it exports, or adding
+    an import that does not resolve as a relative path. Nothing in LocalFold checks this yet; the design page finds
+    out at its next sync. Before a refactor of `web/af3-model.js`, `web/validate-design.js` or `webgpu/runtime/`, check
+    that their import closure still resolves.
+  - The commit in the vendor path is the cache-busting: a re-sync is a new directory, so a browser never mixes two
+    LocalFold versions.
+- **RFD4-Proteina's JavaScript lives there, not here.** `webgpu/rfd4p`, `webgl/rfd4p`, `shared/rfd4p` and
+  `cpu/rfd4p` are in rfd4-proteina-webgpu; LocalFold's `main` has none (they remain on the local `local-design`
+  branch). `cpu/rfd4p` is the CPU reference that colabfold-cuda's `rfd4p/README.md` ("Against LocalFold's CPU
+  (JavaScript) reference") was measured against. `docs/RFD4P-FROM-LOCALDESIGN.md` here records what that repository
+  measured on its kernels.
+- **The native `cf-rfd4p` reads its weights.** `cpp/featurise/fetch.h` fetches the int8 RFD4-Proteina bundle from
+  `raw.githubusercontent.com/sokrypton/rfd4-proteina-webgpu/<commit>/weights/`, pinned to a commit, because the
+  manifest records byte offsets into those shards. Re-exporting the weights there means bumping that pin in
+  colabfold-cpp (and through it both ports). The weights are NVIDIA's release of the Institute for Protein Design's
+  checkpoint, BSD 3-Clause.
+
 ## Weights
 
 | Host | Written by | Read by |
 |---|---|---|
 | `huggingface.co/sokrypton/localfold` | LocalFold's exporters and `tools/quantize_af3.py` (int5/int3/int8/f32 bundles) | the page, through each bundle's pinned `remote:` in `shared/bundles/manifests/index.js`; the native ports, through `bundles.inc` generated from the same file |
 | `huggingface.co/sokrypton/af3-any-model` | colabfold-jax's converters | colabfold-jax; the native ports for families without a LocalFold bundle (e.g. Chai-1, OpenDDE-v2, the released ESMFold2 models) |
+| `github.com/sokrypton/rfd4-proteina-webgpu`, `weights/int8/` | that repository's exporter, from `nvidia/RFD4-Proteina` | the design page; `cf-rfd4p` in both ports, via `fetch.h` at a pinned commit |
 | DeepMind | - | AlphaFold 3's own weights, by request under DeepMind's terms; nothing here redistributes them |
 
 All native binaries and LocalFold's worker share one cache, `~/.cache/localfold` (or `--weights-dir`).
@@ -128,6 +166,7 @@ All native binaries and LocalFold's worker share one cache, `~/.cache/localfold`
 | `npm run test:native` | the worker folds a reader's jobs through `cuda/` (or `metal/` on a Mac) and the real page | LocalFold |
 | `npm run test:t4-build` | the CUDA ports still compile for sm_75 | LocalFold |
 | `npm run test:batch` | LocalFold's batch = colabfold-jax's featurised batch | LocalFold, with a colabfold-jax env for the dumps |
+| `npm run sync:localfold` (in rfd4-proteina-webgpu) | the design page's entry files and their imports resolve at the pinned LocalFold commit | rfd4-proteina-webgpu |
 | `dev/check_cpp.sh` | a port's `cpp/` is clean and pins colabfold-cpp `main` | each port |
 | `<port>/gate.py` (and its `served` arm) | each native model against its baselines, cold and on a resident server | each port |
 
@@ -138,7 +177,9 @@ All native binaries and LocalFold's worker share one cache, `~/.cache/localfold`
    each port's `main`.
 3. **LocalFold** last: bump `cuda/` and `metal/`, change the JavaScript twin if the featuriser changed, regenerate the
    tables if the registry changed, and run `test:featurise`, `test:native` and `npm test`.
-4. A **release** of the wheel (`python/pyproject.toml`, `python/localfold/__init__.py`, the notebook's `VERSION`, then a
+4. **rfd4-proteina-webgpu**, if the refold or runtime code changed: `npm run sync:localfold <new commit>` there, after the
+   LocalFold commit is on `main`.
+5. A **release** of the wheel (`python/pyproject.toml`, `python/localfold/__init__.py`, the notebook's `VERSION`, then a
    `v*` tag) ships whatever the pins are at that commit.
 
 Pushing LocalFold's `main` deploys localfold.org, so step 3 is the one that goes live. Pushing a port's or
