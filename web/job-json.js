@@ -780,6 +780,18 @@ export function jobFromJson(text) {
       perChain.paired.push(entity.inlineMsa.paired);
     }
   }
+  // 🔴 AN EMPTY unpairedMsa IS ONE CHAIN'S "NO SEARCH", NOT THE JOB'S. A designed binder beside a natural target is
+  // marked so to keep the BINDER out of the search; reading one chain's "" as the whole job's put the dial at none and
+  // the target went unsearched too (colabfold-cpp e69479e, AF3's msa_server.py:213 searches every chain whose field
+  // is absent). Such a chain is the row's own "no MSA" now; only when every protein chain asks for none is the job
+  // single sequence.
+  const unsearched = (entity) => entity.type === "protein" && entity.inlineMsa?.unpaired === ""
+    && !entity.inlineMsa.paired;
+  const proteins = entities.filter((entity) => entity.type === "protein");
+  const someSearched = proteins.some((entity) => !unsearched(entity));
+  for (const entity of entities) {
+    if (someSearched && unsearched(entity)) entity.msa = "none";
+  }
   for (const entity of entities) delete entity.inlineMsa;
   const carried = [...perChain.unpaired, ...perChain.paired].some((text) => typeof text === "string" && text !== "");
   let alignments;
@@ -788,8 +800,12 @@ export function jobFromJson(text) {
     const bare = perChain.unpaired.filter((text, i) => !text && !perChain.paired[i]).length;
     notes.push(`the file's own alignments for ${perChain.unpaired.length - bare} of ${perChain.unpaired.length} chains`
       + (bare === 0 ? "" : ` - the other ${bare} fold${bare === 1 ? "s" : ""} from ${bare === 1 ? "its" : "their"} own sequence`));
-  } else if (state.sawEmpty) {
+  } else if (state.sawEmpty && !someSearched) {
     state.singleSequence = true;
+  } else if (state.sawEmpty) {
+    const off = proteins.filter((entity) => entity.msa === "none").length;
+    notes.push(`${off} protein ${off === 1 ? "entity asks" : "entities ask"} for no alignment and ${off === 1 ? "is" : "are"}`
+      + " left out of the search");
   }
   if (state.singleSequence) {
     notes.push("the file asks for no alignment, so the MSA dial is set to none");

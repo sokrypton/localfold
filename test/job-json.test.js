@@ -207,6 +207,18 @@ describe("reading the open-source dialect", () => {
     expect(job.notes.some((note) => note.includes("no alignment"))).toBe(true);
   });
 
+  // ...but ONE chain's "" is that chain's, not the job's: a binder marked so beside a target that is not still has
+  // its target searched (colabfold-cpp e69479e). The binder's row says "no MSA"; the job is not single-sequence.
+  it("leaves one chain with an empty alignment out of the search, not the whole job", () => {
+    const job = jobFromJson(open([
+      { protein: { id: "A", sequence: "ACDEFGHIK" } },
+      { protein: { id: "B", sequence: "KLMNPQRST", unpairedMsa: "", pairedMsa: "" } },
+    ]));
+    expect(job.singleSequence).toBe(false);
+    expect(job.entities.map((entity) => entity.msa)).toEqual([undefined, "none"]);
+    expect(job.notes.some((note) => note.includes("left out of the search"))).toBe(true);
+  });
+
   it("reads an inline template as an uploaded structure", () => {
     const job = jobFromJson(open([
       { protein: { id: "A", sequence: "ACDEFGHIK",
