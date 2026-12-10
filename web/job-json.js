@@ -365,6 +365,29 @@ function idsOf(body) {
   return body.id === undefined ? [] : [String(body.id)];
 }
 
+/**
+ * 🔴 A CHAIN ID IS UPPER-CASE ASCII LETTERS AND NAMES ONE CHAIN, AlphaFold 3's
+ * rule (`re.fullmatch(r'[A-Z]+', id)` and no duplicate, google-deepmind/
+ * alphafold3 f43dfb8). Read leniently, a duplicate made `bondedAtomPairs`
+ * resolve to whichever chain carried the id LAST - a bond to the wrong chain,
+ * in silence. File order, so the first offender is the one named; the
+ * sentences are colabfold-cpp's too (featurise/job.h), byte for byte.
+ */
+function checkChainIds(entities) {
+  const seen = new Set();
+  for (const entity of entities) {
+    for (const id of entity.ids ?? []) {
+      if (!/^[A-Z]+$/.test(id)) {
+        refuse(`chain id "${id}" is not upper-case letters A-Z, which AlphaFold 3 requires`);
+      }
+      if (seen.has(id)) {
+        refuse(`chain id "${id}" names two chains, and AlphaFold 3 refuses a duplicate id`);
+      }
+      seen.add(id);
+    }
+  }
+}
+
 /** How many copies an entry asks for: a `count`, or the length of an id list. */
 function copiesOf(body, where) {
   if (body.count !== undefined) {
@@ -439,7 +462,12 @@ function readTemplates(body, where) {
   const hasTemplate = template.templateIndices !== undefined && template.templateIndices !== null;
   let mapping;
   if (hasQuery || hasTemplate) {
-    const q = template.queryIndices, t = template.templateIndices;
+    const q = template.queryIndices;
+    // AlphaFold < 3.0.4 wrote an empty map as `templateIndices: null`, and
+    // AlphaFold 3 reads it as [] (google-deepmind/alphafold3 2546145) - which
+    // pairs with an empty queryIndices and with nothing else.
+    const t = template.templateIndices === null && Array.isArray(q) && q.length === 0
+      ? [] : template.templateIndices;
     if (!Array.isArray(q) || !Array.isArray(t) || q.length !== t.length) {
       refuse(`${where}: queryIndices and templateIndices are two lists of one length`);
     }
@@ -621,7 +649,9 @@ export function liftJobTemplates(raw) {
     for (let c = 0; c < copies; c += 1) {
       for (const [k, t] of (Array.isArray(body.templates) ? body.templates : []).slice(0, 4).entries()) {
         if (typeof t.mmcif !== "string") throw new Error(`template ${k} of chain ${polymerCopy}: give the mmCIF inline`);
-        const q = t.queryIndices, ti = t.templateIndices;
+        const q = t.queryIndices;
+        // AlphaFold < 3.0.4's empty map, `templateIndices: null`, reads as [] (alphafold3 2546145)
+        const ti = t.templateIndices === null && Array.isArray(q) && q.length === 0 ? [] : t.templateIndices;
         if ((q === undefined) !== (ti === undefined) || (q && (q.length !== ti.length))) {
           throw new Error(`template ${k} of chain ${polymerCopy}: queryIndices and templateIndices are two lists of one length`);
         }
@@ -683,6 +713,7 @@ export function jobFromJson(text) {
     refuse("no `sequences` in that job");
   }
   const entities = entries.map((entry, index) => readEntry(entry, index, state));
+  checkChainIds(entities);
   // 🔴 POLYMERS BEFORE LIGANDS, because expandEntities numbers chains in list
   // order and the featuriser appends ligand tokens after every polymer token.
   // A file listing its ligand first is perfectly legal and would otherwise

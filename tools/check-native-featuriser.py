@@ -300,6 +300,15 @@ def cases():
     AF2 = ["monomer", "multimer"]
     sample_template = {"mmcif": open(os.path.join(FIX, "bioemu2", "6mrr-sample.cif")).read(),
                        "queryIndices": list(range(2, 42)), "templateIndices": list(range(0, 40))}
+    # AlphaFold 3's input rules: a chain id is [A-Z]+ and names one chain (alphafold3 f43dfb8), and an empty template
+    # map written by AlphaFold < 3.0.4 as templateIndices: null reads as [] (2546145)
+    out += [
+        ("chain-id-lowercase-refused", "af3", job("t", [protein("a", SEQ_6MRR)]), [], ["af3"]),
+        ("chain-id-duplicate-refused", "af3", job("t", [protein(["A", "B"], SEQ_6MRR),
+                                                         {"ligand": {"id": "A", "ccdCodes": ["GOL"]}}]), [], ["af3"]),
+        ("template-null-indices", "af3", job("t", [protein("A", SEQ_6MRR, templates=[
+            {"mmcif": sample_template["mmcif"], "queryIndices": [], "templateIndices": None}])]), [], ["af3"]),
+    ]
     out += [
         ("af2-6mrr", "af2", job("t", [protein("A", SEQ_6MRR)]), [], AF2),
         ("af2-6mrr-msa", "af2", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={m6}", "--seed=7", "--recycles=2"], AF2),

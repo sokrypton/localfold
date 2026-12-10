@@ -33,6 +33,8 @@ are the wrong size is still a broken save. What is asserted:
     nonsense, which is docs/WEB.md's own complaint about reading keys and not
     values
   - `token_chain_ids` and `token_res_ids` are as long as those matrices
+  - the summary's `chain_ids` is one entry per chain, in token order
+    (AlphaFold 3 97de3b2), not one per token
   - `atom_plddts` has one entry per ATOM/HETATM record in the PDB, which is the
     one cross-file check here and the one that catches a ligand or a modified
     residue counted in one file and not the other
@@ -223,6 +225,13 @@ def check(job_path: str, archive_path: str) -> list:
                 if conf.get(field) is None:
                     problems.append(f"summary has no {field}")
             note.append(f"ptm {conf.get('ptm')}")
+            # One entry per CHAIN, in the token order (AlphaFold 3 97de3b2).
+            if full is not None and conf.get("chain_ids") is not None:
+                token_ids = json.loads(zf.read(full)).get("token_chain_ids") or []
+                want = list(dict.fromkeys(token_ids))
+                if token_ids and conf["chain_ids"] != want:
+                    problems.append(f"summary chain_ids {conf['chain_ids']},"
+                                    f" expected one per chain {want}")
 
     return problems, names, note
 

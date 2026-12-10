@@ -326,6 +326,29 @@ describe("a SMILES ligand survives the archive", () => {
     expect(refusal(job({ mmcif: "data_T", queryIndices: [0, 1], templateIndices: [0] }))).toContain("one length");
   });
 
+  // AlphaFold < 3.0.4 wrote an empty map as `templateIndices: null`, which AlphaFold 3 reads as []
+  // (google-deepmind/alphafold3 2546145) - with an empty queryIndices, and with nothing else.
+  it("reads an empty map written as templateIndices: null, as AlphaFold 3 does", () => {
+    const job = (template) => open([{ protein: { id: "A", sequence: "ACDEFGHIK", templates: [template] } }]);
+    const read = jobFromJson(job({ mmcif: "data_T\n_atom_site.id 1", queryIndices: [], templateIndices: null }));
+    expect(read.entities[0].template.mapping).toEqual([]);
+    expect(refusal(job({ mmcif: "data_T", queryIndices: [0], templateIndices: null }))).toContain("one length");
+  });
+
+  // AlphaFold 3's rule since f43dfb8: `[A-Z]+`, and no id twice. A duplicate used to resolve a
+  // bond to whichever chain carried it last.
+  it("refuses a chain id AlphaFold 3 refuses, and takes the ones it takes", () => {
+    expect(jobFromJson(open([{ protein: { id: ["A", "AB"], sequence: "ACDEFGHIK" } },
+                             { ligand: { id: "ZZ", ccdCodes: ["ATP"] } }])).entities).toHaveLength(2);
+    for (const id of ["a", "A1", "É", "A B", ""]) {
+      expect(refusal(open([{ protein: { id, sequence: "ACDEFGHIK" } }])))
+        .toBe(`chain id "${id}" is not upper-case letters A-Z, which AlphaFold 3 requires`);
+    }
+    expect(refusal(open([{ protein: { id: ["A", "B"], sequence: "ACDEFGHIK" } },
+                         { ligand: { id: "A", ccdCodes: ["ATP"] } }])))
+      .toBe('chain id "A" names two chains, and AlphaFold 3 refuses a duplicate id');
+  });
+
   it("keeps a ligand of several components as one chain", () => {
     // the server's `ligand` holds one code, so a glycan forces the open dialect's ccdCodes list
     const { before, after } = roundTrip([
