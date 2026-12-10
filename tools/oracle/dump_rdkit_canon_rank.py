@@ -136,6 +136,10 @@ EXTRA = [
     ("bicyclohexane_bicyclopropyl", "C12CCC1CC2.C1CC1C1CC1"),
     ("decalin", "C1CCC2CCCCC2C1"),
     ("heme_frag", "C=Cc1c(C)c2cc3nc(cc4[nH]c(cc5nc(cc1[nH]2)C(C)=C5C=C)c(C)c4CCC(=O)O)c(CCC(=O)O)c3C"),
+    # 🔴 cis/trans marks that CONTRADICT each other on one double bond, beside a second one with none: stereo
+    # perception looped for ever on both (colabfold-cpp 249e5c9)
+    ("contradictory_ez", "F\\C(/Cl)=C/CC=C(C)Cl"),
+    ("contradictory_ez_br", "F/C(\\Cl)=C/CC=C(C)Br"),
 ]
 
 # Re-writings per molecule. RDKit seeds its random walk, so the dump is the
