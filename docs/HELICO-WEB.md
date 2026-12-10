@@ -73,9 +73,9 @@ fold reading ~27 with contacts means the contact table is not reaching z_init. 8
 - **Publishing**: `model-helico-int5` and `model-marinfold-int4` are local only (registry `remote: null`; build_site.py
   drops the option). Upload to huggingface.co/sokrypton/localfold, then `tools/write_manifest_module.py` for both and
   re-pin, and add the `helico` line to colabfold-cpp's generated `bundles.inc` (the one failing `npm test`).
-- **Native contacts map back to the page**: `--contacts=mfold` (colabfold-cpp#11) deletes cf-mfold's output after
-  reading it, so a native fold returns no map; it wants a flag to keep `contacts.json` where worker.py looks. And the
-  native box needs cf-mfold and its weights placed by hand (`$LOCALFOLD_MFOLD_WEIGHTS`): fetch.h has no mfold entry.
+- **The native box needs cf-mfold and its weights placed by hand** (`$LOCALFOLD_MFOLD_WEIGHTS`): fetch.h has no mfold
+  entry. The map comes back to the page through `--mfold-out` (colabfold-cpp#11), which worker.py passes and clears
+  before each job.
 - A saved job (job JSON) does not carry a custom contact file; the archive carries MarinFold's.
 - colabfold-cpp#10 (CCD ideal conformers from the embedded texts) and #11 (`--contacts=mfold`) open; the `cuda`
   submodule pin in this branch's working tree is a local checkout - do not commit it.

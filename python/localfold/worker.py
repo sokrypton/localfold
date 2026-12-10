@@ -723,7 +723,13 @@ class Worker:
             if not os.path.isdir(mfold_weights):
                 raise Refused(f"MarinFold's weights are not at {mfold_weights} (cf-mfold's export; set "
                               "LOCALFOLD_MFOLD_WEIGHTS) - or give Helico a contact file instead")
-            flags += ["--contacts=mfold", f"--mfold-weights={mfold_weights}",
+            # the predicted map kept for the page (--mfold-out, colabfold-cpp#11): removed first, because a resident
+            # worker's previous job left one there and it must never be read as this job's
+            kept = os.path.join(WORK, "mfold", "contacts.json")
+            os.makedirs(os.path.dirname(kept), exist_ok=True)
+            if os.path.exists(kept):
+                os.remove(kept)
+            flags += ["--contacts=mfold", f"--mfold-weights={mfold_weights}", f"--mfold-out={kept}",
                       f"--mfold-ensemble={int(contact_map.get('ensemble') or 8)}",
                       f"--seed={int(controls.get('random-seed') or 1)}"]
             if str(contact_map.get("top") or "").strip():
