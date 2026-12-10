@@ -1934,6 +1934,8 @@ export function featuriserDialect(dialect) {
     qblockAtomKeys: dialect.qblockAtomKeys,
     dropTerminalAtoms: dialect.dropTerminalAtoms,
     dedupeSelfMsa: dialect.dedupeSelfMsa,
+    // (stock AlphaFold 3's query-only alignment: a heteromer pairs and drops the unpaired copy - batch.js)
+    af3QueryOnlyPairing: dialect === ALPHAFOLD3,
     nativeNonproteinMsa: dialect.nativeNonproteinMsa,
     atomizedElementNames: dialect.atomizedElementNames,
     atomizedUnknownRestype: dialect.atomizedUnknownRestype,

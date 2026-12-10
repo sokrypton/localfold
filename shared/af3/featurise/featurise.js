@@ -1562,7 +1562,7 @@ export function featuriseProtein(sequence, options = {}) {
   }
 
   // 🔴 A SELF-MSA IS THE QUERY ONCE, for the families whose featurisers emit depth 1 (`dedupeSelfMsa`, which reaches
-  // here as `duplicateQueryRow: false`) - and not only with no alignment: an A3M of the query alone gave the query and
+  // here as `queryOnce`) - and not only with no alignment: an A3M of the query alone gave the query and
   // its own copy, two identical rows, where af3-any-model's _dedupe_self_msa (and OpenDDE's and protenix's own
   // featurisers) leave one. Only where EVERY row is the query - beside real homologs the paired block's query is the
   // vendors' too (protenix's own 4-row A3M batch carries five rows). After the profile, which it does not change.
@@ -1596,7 +1596,7 @@ export function featuriseProtein(sequence, options = {}) {
       }
     }
   }
-  if (options.duplicateQueryRow === false && sequences > 1) {
+  if (options.queryOnce === true && sequences > 1) {
     let self = true;
     for (let at = tokens; at < sequences * tokens && self; at += 1) self = msa[at] === msa[at % tokens];
     if (self) {

@@ -187,8 +187,15 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     // NOT do) and the featuriser names the behaviour (`duplicateQueryRow`), so
     // one of them has to read the other way round; doing it once, at the
     // boundary, is what stops a caller getting it backwards.
-    ...(options.dedupeSelfMsa === undefined
-      ? {} : { duplicateQueryRow: options.dedupeSelfMsa === false }),
+    // 🔴 AND STOCK AlphaFold 3's QUERY-ONLY ALIGNMENT IS ONE ROW FOR A HETEROMER (features.py:510-572): every chain's
+    // unpaired MSA is its query and so is its "paired" one; a monomer or homomer keeps both, a heteromer pairs and
+    // deduplicate_unpaired_sequences drops the unpaired copy (colabfold-cpp 1c47e6a)
+    ...(options.dedupeSelfMsa === undefined ? {} : {
+      duplicateQueryRow: options.dedupeSelfMsa === false
+        && (options.af3QueryOnlyPairing !== true
+            || (sequence !== "" && new Set(sequence.split(":").filter((_, c) => (options.chainKinds?.[c] ?? "protein") === "protein")).size <= 1)),
+      queryOnce: options.dedupeSelfMsa === true,
+    }),
     // ...and OpenDDE's and protenix's MSA on a ligand and on a nucleic chain's all-gap rows; see featurise.js
     ...(options.nativeNonproteinMsa === true ? { nativeNonproteinMsa: true } : {}),
     // ...and the featuriser told its columns cover every polymer residue, not the protein ones alone
