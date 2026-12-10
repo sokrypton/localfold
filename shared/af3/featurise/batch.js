@@ -7,7 +7,7 @@
  */
 import { af3MsaFromA3m } from "./msa-features.js";
 import { featuriseProtein } from "./featurise.js";
-import { applyChaiMsa } from "./chai-msa.js";
+import { applyChaiMsa, chaiTables } from "./chai-msa.js";
 import { applyBoltzMsa, applyProtenixMsa, applyRf3Msa, boltzChainMsa, perChainTexts } from "./family-msa.js";
 import { applyConstraints } from "./constraints.js";
 
@@ -97,12 +97,19 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     // (boltz2, intellifold2: a SMILES ligand's atoms named element + RDKit canonical rank - canon-rank.js)
     ...(options.ligands === undefined ? {} : { ligands: options.canonicalSmilesNames === true
       ? options.ligands.map(canonicallyNamedLigand) : options.ligands }),
-    ...(options.modifications === undefined ? {} : { modifications: options.modifications }),
+    // (UNK on an X, as a job made from an mmCIF may list it, modifies nothing: the labs' code reads it as the plain X -
+    // unless a bond names its CB or CG, which an X may lack; colabfold-cpp af02576)
+    ...(options.modifications === undefined ? {} : { modifications: options.modifications.filter((mod) => !(
+      mod.code === "UNK" && sequence.split(":").filter((chain) => chain !== "")[mod.chain]?.[mod.position - 1] === "X"
+      && !(options.bonds ?? []).some((bond) => [bond.from, bond.to].some((end) =>
+        end.asym === mod.chain && end.residue === mod.position && (end.atom === "CB" || end.atom === "CG"))))) }),
     // 🔴 THE BONDS A JOB DECLARED. `bondedAtomPairs` in AlphaFold 3's format;
     // a key absent from this literal is a key thrown away, which is the note
     // three lines up and the bug that lost `modifications` on the ESMFold2
     // path. See featurise.js's `tokenOfEndpoint`.
     ...(options.bonds === undefined ? {} : { bonds: options.bonds }),
+    // (the page: refuse a one-token modified residue wider than a token, rather than drop its atoms)
+    ...(options.refuseDroppedAtoms === true ? { refuseDroppedAtoms: true } : {}),
     ...(options.symmetriseBonds === undefined
       ? {} : { symmetriseBonds: options.symmetriseBonds }),
     ...(options.chainKinds === undefined ? {} : { chainKinds: options.chainKinds }),
@@ -116,6 +123,7 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
       ? {} : { declaredPolymerBonds: options.declaredPolymerBonds }),
     ...(options.ccdUnknownResidue === undefined
       ? {} : { ccdUnknownResidue: options.ccdUnknownResidue }),
+    ...(options.entityKey === undefined ? {} : { entityKey: options.entityKey }),
     ...(options.declaredBondFeature === undefined
       ? {} : { declaredBondFeature: options.declaredBondFeature }),
     ...(options.chaiConformers === undefined
@@ -173,6 +181,7 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     // reference's 74 - the featuriser had the branch and never saw the flag.
     ...(options.modifiedAsOneToken === undefined
       ? {} : { modifiedAsOneToken: options.modifiedAsOneToken }),
+    ...(options.ccdRestype === undefined ? {} : { ccdRestype: options.ccdRestype }),
     // 🔴 DROP_ATOMS: four families carry no terminal OXT and no 5' OP3. The
     // featuriser's switch is `terminalAtoms`, which ESMFold2 already used; this
     // is the same knob under the dialect's name. See dialect.js.
@@ -186,8 +195,15 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     // NOT do) and the featuriser names the behaviour (`duplicateQueryRow`), so
     // one of them has to read the other way round; doing it once, at the
     // boundary, is what stops a caller getting it backwards.
-    ...(options.dedupeSelfMsa === undefined
-      ? {} : { duplicateQueryRow: options.dedupeSelfMsa === false }),
+    // 🔴 AND STOCK AlphaFold 3's QUERY-ONLY ALIGNMENT IS ONE ROW FOR A HETEROMER (features.py:510-572): every chain's
+    // unpaired MSA is its query and so is its "paired" one; a monomer or homomer keeps both, a heteromer pairs and
+    // deduplicate_unpaired_sequences drops the unpaired copy (colabfold-cpp 1c47e6a)
+    ...(options.dedupeSelfMsa === undefined ? {} : {
+      duplicateQueryRow: options.dedupeSelfMsa === false
+        && (options.af3QueryOnlyPairing !== true
+            || (sequence !== "" && new Set(sequence.split(":").filter((_, c) => (options.chainKinds?.[c] ?? "protein") === "protein")).size <= 1)),
+      queryOnce: options.dedupeSelfMsa === true,
+    }),
     // ...and OpenDDE's and protenix's MSA on a ligand and on a nucleic chain's all-gap rows; see featurise.js
     ...(options.nativeNonproteinMsa === true ? { nativeNonproteinMsa: true } : {}),
     // ...and the featuriser told its columns cover every polymer residue, not the protein ones alone
@@ -207,15 +223,10 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
   // ...and with one, chai's own profile, single-sequence context and row deduplication (chai-msa.js), unless every row
   // is a chain's own query, which is no alignment either (ColabFold ebbd90d)
   if (options.chaiMsaFeatures === true) {
-    const texts = alignment === null || alignment === undefined ? null
-      : typeof alignment === "string" ? { unpaired: alignment }
-        : { paired: alignment.paired ?? null, unpaired: alignment.unpairedProfile ?? alignment.unpaired ?? null };
-    const chains = sequence.split(":").map((one, index) => ({
-      sequence: one, kind: options.chainKinds?.[index] ?? "protein",
-      modifications: (options.modifications ?? []).filter((mod) => mod.chain === index)
-        .map((mod) => ({ position: mod.position, code: mod.code })),
-    }));
-    if (texts === null || !applyChaiMsa(batch, chains, texts, options.msaColumnKinds?.some((kind) => kind !== "protein") === true)) {
+    const coversNucleic = options.msaColumnKinds?.some((kind) => kind !== "protein") === true;
+    const chains = sequence.split(":").map((one, index) => ({ sequence: one, kind: options.chainKinds?.[index] ?? "protein" }));
+    const present = alignment !== null && alignment !== undefined;
+    if (!present || !applyChaiMsa(batch, chains, chaiTables(alignment, chains, coversNucleic), coversNucleic)) {
       batch.msaMask.fill(0); batch.profile.fill(0); batch.deletionMean.fill(0);
     }
   }
@@ -227,7 +238,7 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
     const sequences = sequence.split(":");
     const kinds = sequences.map((_, c) => options.chainKinds?.[c] ?? "protein");
     const texts = perChainTexts(alignment, sequences, kinds,
-      options.msaColumnKinds?.some((kind) => kind !== "protein") === true);
+      options.msaColumnKinds?.some((kind) => kind !== "protein") === true, options.protenixUnpairedMsa === true);
     if (familyMsa === "rosettafold3") applyRf3Msa(batch, sequences, kinds, texts.paired, texts.unpaired);
     // (Protenix-2, Mol-1 and OpenDDE: genuine Protenix's - msa_pair_as_unpair - over ColabFold's paired rows as given)
     else if (familyMsa === "protenix") {

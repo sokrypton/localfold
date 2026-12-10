@@ -17,7 +17,7 @@
 import { startFromPdb } from "../shared/af3/structure/warm-start.js";
 import { motifSlots } from "../cpu/af3/diffusion/inpaint.js";
 import { ccdUrl, parseCcdComponent, ligandChain } from "../shared/af3/featurise/ccd-component.js";
-import { smilesComponent } from "../shared/chem/component.js";
+import { smilesComponent, rdkitAromatic } from "../shared/chem/component.js";
 import { CROSSLINKER_COMPONENTS } from "../shared/chem/crosslinkers.js";
 import { af3BatchFromA3m } from "../shared/af3/featurise/batch.js";
 import { featuriserDialect, templatePolicyFor } from "../shared/af3/dialect.js";
@@ -34,7 +34,7 @@ import { AF3_FAMILIES, bundleBaseUrl, loadManifest }
   from "../shared/bundles/manifests/index.js";
 import { throwIfAborted } from "../webgpu/runtime/abort.js";
 import { buildTemplate } from "./template-source.js";
-import { mergeTemplateSlots } from "../shared/af3/featurise/template-input.js";
+import { mergeTemplateSlots, shareAtomisedTemplate } from "../shared/af3/featurise/template-input.js";
 import { yieldToBrowser } from "../webgpu/runtime/yield.js";
 import { af3Plan, af3TrunkStageSpans, RuntimeEstimator }
   from "../webgpu/runtime/cost-model.js";
@@ -449,7 +449,9 @@ export async function foldAf3(options) {
       if (!response.ok) {
         throw new Error(`No chemical component ${code} at the PDB (${response.status})`);
       }
-      componentCache.set(code, parseCcdComponent(await response.text()));
+      // (Boltz-2's bonds typed by RDKit's aromaticity: the dialect's rdkitCcdBonds)
+      const parsed = parseCcdComponent(await response.text());
+      componentCache.set(code, options.weights?.trunk?.dialect?.rdkitCcdBonds === true ? rdkitAromatic(parsed) : parsed);
     }
     return componentCache.get(code);
   };
@@ -503,6 +505,8 @@ export async function foldAf3(options) {
     seed: options.seed ?? 0,
     ligands,
     modifications,
+    // (Boltz-2's one-token modified residue: refused past 24 atoms rather than cut - see featurise.js)
+    refuseDroppedAtoms: true,
     // 🔴 AND THE BONDS THE JOB DECLARED - `bondedAtomPairs`. A covalent
     // inhibitor folded beside its target rather than bonded to it is a
     // different answer, and this literal is exactly the kind that loses a key.
@@ -657,8 +661,15 @@ export async function foldAf3(options) {
         ?? -1] ?? -1,
       // (how this model reads a template's modified residues and altlocs: templatePolicyFor)
       policy: templatePolicyFor(options.weights.trunk.dialect),
+      // (rf3: an atomised residue's tokens each on its own atom - buildTemplate's atomizedCenters)
+      ...(options.weights.trunk.dialect?.rosettafold3TemplateFeatures === true
+        ? { atomizedCenters: batch.modifiedSpans ?? [] } : {}),
     })).map((built, at) => {
       if (built === null) return null;
+      // (every other family: an atomised residue's tokens share its template row - shareAtomisedTemplate)
+      if (options.weights.trunk.dialect?.rosettafold3TemplateFeatures !== true && batch.residueOfToken !== undefined) {
+        shareAtomisedTemplate(built.slot, batch.residueOfToken);
+      }
       templateCoverage.push(built.coverage);
       return { chain: templateSources[at].chain, slot: built.slot };
     }).filter((one) => one !== null)));
@@ -915,6 +926,8 @@ export async function foldAf3(options) {
       // against the rest. Written into the archive's summary_confidences.
       chainPtm: result.chainPtm,
       chainIptm: result.chainIptm,
+      // (the tokens with a frame: chain_pair_pae_min's rows, web/fold-archive.js)
+      tokenFrame: result.tokenFrame,
       predictedAlignedError: result.scores.pae,
     },
   };

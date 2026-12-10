@@ -4,7 +4,7 @@
 //
 //   node cuda/af2/export_input.mjs <out dir> --sequence=<SEQ> [--a3m=<path>] [--recycles=3]
 //        [--max-msa=512] [--max-extra=1024] [--seed=0] [--msa-mask=0.15] (--bundle=<page bundle dir> | --weights=<export dir>)
-//        [--search] [--template=<structure>:<chain>[@<query chain>][+...],...] [--template-pad=gap|zero]
+//        [--search] [--template=<structure>:<chain>[@<query chain>][+...],...] [--template-pad=zero|gap]
 //        [--job=<AF3 job.json>]
 //
 // Entries:  i aatype, residue_index, asym_id, entity_id, sym_id   t seq_mask      (per residue)
@@ -71,6 +71,7 @@ let sequence = option("sequence", "").trim().toUpperCase();
 // The templates the job carries inline (a protein chain's `templates`, each with its mapping), lifted
 // out before the page's reader sees the job - which would otherwise carry them as nothing here
 const jobTemplates = [];
+let jobSeed = 0;                       // (the job's first modelSeed, unless --seed names one: colabfold-cpp 2c72d3a)
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
   const { jobFromJson, liftJobTemplates } = await import("../../../web/job-json.js");
@@ -85,10 +86,14 @@ if (option("job", "") !== "") {
   if (request.ligandCodes.length > 0) throw new Error("AlphaFold 2 folds protein chains only; this job has a ligand");
   if (request.modifications.length > 0) throw new Error("AlphaFold 2 folds the standard residues only; this job has a modified residue");
   if ((request.bonds ?? []).length > 0) throw new Error("AlphaFold 2 takes no declared bond; this job has one");
+  // (a pocket or contact constraint is refused by name: shared/af3/featurise/constraints.js)
+  const { applyConstraints } = await import("../../../shared/af3/featurise/constraints.js");
+  applyConstraints({}, request.constraints, null, "AlphaFold 2");
+  jobSeed = job.seed ?? 0;
   // the page's rule (web/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
   // --a3m or --search names an alignment instead
   if (job.alignments !== undefined && option("a3m", "") === "" && !args.includes("--search")) {
-    throw new Error("the job's own alignments are AlphaFold 3's - choose an AlphaFold 3-lineage model, or set the MSA to search");
+    throw new Error("the job's own alignments are AlphaFold 3's - fold it with cf-af3, or name an alignment with --a3m or --search");
   }
   sequence = request.sequence;
 }
@@ -137,6 +142,13 @@ if (args.includes("--search")) {
     // (none: each chain's own row, merged as a search's - shared/input/mmseqs2-api.js, singleSequenceA3m)
     const { singleSequenceA3m } = await import("../../../shared/input/mmseqs2-api.js");
     a3m = a3mPath === "" ? singleSequenceA3m(chains, isMultimer ? "multimer" : "monomer") : readFileSync(a3mPath, "utf8");
+    // ColabFold's "#<lengths>\t<copies>" line is all that tells its complex's alignment from one chain's (colabfold-cpp
+    // 84a2fcb)
+    const header = a3mPath === "" ? null : /^#\s*[-+]?\d+([\s\S])\s*([-+]?\d+)/.exec(a3m);
+    if (chains.length === 0 && header !== null && (header[1] === "," || (header[1] === "\t" && Number(header[2]) > 1))) {
+      throw new Error("this is a ColabFold complex's alignment: add --sequence=<A>:<B> to name its chains (if a chain has "
+        + "several copies, also give one alignment per copy: --a3m=a.a3m,a.a3m)");
+    }
   }
 }
 const featureOptions = {
@@ -144,7 +156,7 @@ const featureOptions = {
   recycles: Number(option("recycles", "3")),
   maxMsaSequences: Number(option("max-msa", "512")),
   maxExtraSequences: Number(option("max-extra", "1024")),
-  randomSeed: Number(option("seed", "0")),
+  randomSeed: Number(option("seed", String(jobSeed))),
   maskFraction: Number(option("msa-mask", "0.15")),
   // AF-Multimer's cluster profile for multimer weights (shared/input/a3m-features.js; the page derives it in
   // webgpu/af2/multimer/model.js from the same fact)
@@ -175,6 +187,9 @@ const int = (name, v) => entries.push(["i", name, v instanceof Int32Array ? v : 
 const flt = (name, v) => entries.push(["t", name, v instanceof Float32Array ? v : Float32Array.from(v)]);
 int("aatype", first.aatype);
 int("residue_index", first.residueIndex);
+// each residue's place in its own chain, from 0: the number it is written out under (colabfold-cpp d63f50f; --a3m
+// alone names no chains)
+if (chains.length > 0) int("output_residue_index", chains.flatMap((chain) => [...chain].map((_, local) => local)));
 flt("seq_mask", first.seqMask);
 int("asym_id", first.asymId ?? new Int32Array(L));
 int("entity_id", first.entityId ?? new Int32Array(L));
@@ -196,7 +211,8 @@ const templateSpecs = option("template", "").split(",").filter(Boolean);
 // --template-search-chains=<chains>: the page's "from the MSA search" template - each listed chain's BEST
 // hit from the same search, aligned and placed as any other part, all in the one slot AF2 takes
 const searchChains = option("template-search-chains", "").split(",").filter(Boolean).map(Number);
-const templatePad = option("template-pad", "gap");
+// (zero by default: an untemplated chain is restype 0, as AlphaFold-Multimer pads it - colabfold-cpp 80ecd6b)
+const templatePad = option("template-pad", "zero");
 if (templatePad !== "gap" && templatePad !== "zero") throw new Error(`--template-pad is gap or zero, not ${templatePad}`);
 if (searchChains.length > 0 && searchedHits === null) throw new Error("--template-search-chains needs --search: the hits come from that search");
 if (templateSpecs.length > 1) {
@@ -230,7 +246,11 @@ if (templateSpecs.length > 0 || searchChains.length > 0 || jobTemplates.length >
     const [path0, chains0] = spec.split(":");
     const parts = spec === "" ? [] : spec.includes("@") ? spec.split("+").map((part) => {
       const [where, at] = part.split("@"); const cut = where.lastIndexOf(":");
-      return { path: where.slice(0, cut), chain: where.slice(cut + 1) || undefined, at: Number(at) };
+      const chain = Number(at ?? "");
+      if (!Number.isInteger(chain) || chain < 0 || chain > 2147483647) {
+        throw new Error(`--template: "@${at ?? ""}" is not a chain number, from 0 (as in a.pdb:A@0+b.pdb:A@1)`);
+      }
+      return { path: where.slice(0, cut), chain: where.slice(cut + 1) || undefined, at: chain };
     }) : (chains0 ?? "").split("+").map((c, at) => ({ path: path0, chain: c || undefined, at }));
     const jobParts = (jobTemplates[0] ?? []).map((t) => ({ text: t.text, at: t.chain, mapping: t.mapping, label: t.label }));
     const all = [...parts.map((p) => ({ ...p, text: readFileSync(p.path, "utf8") })), ...searchParts, ...jobParts];
@@ -245,9 +265,9 @@ if (templateSpecs.length > 0 || searchChains.length > 0 || jobTemplates.length >
                              ...(mapping === undefined ? {} : { mapping }) });
     });
     const slot = (built.length === 1 ? built[0] : mergeAtom37Templates(built, L)).slot;
-    // --template-pad=zero: a chain the slot does not cover as AlphaFold-Multimer's own pipeline pads it
-    // (msa_pairing._pad_templates: zeros, so restype 0), where ColabFold's mock template - the default,
-    // the page's - is gaps
+    // a chain the slot does not cover is restype 0, as AlphaFold-Multimer's own pipeline pads it
+    // (msa_pairing._pad_templates) and as ColabFold's all-alanine mock template has it; --template-pad=gap
+    // leaves it gaps, as the page does
     if (templatePad === "zero" && isMultimer) {
       chains.forEach((c, at) => { if (!taken.has(at)) slot.aatype.fill(0, offsets[at], offsets[at] + c.length); });
     }

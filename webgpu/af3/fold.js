@@ -227,7 +227,7 @@ export async function buildTargetFeat(batch, weights, device) {
 }
 
 import { uniformFrom, normalFrom } from "../../shared/af3/random.js";
-import { msaDrawRows, msaNativeRows, gatherRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
+import { msaDrawRows, msaNativeRows, nativeMsaCutoff, gatherRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows, mcDropoutApplies, mcDropoutKey, mcDropoutThreshold }
   from "../../shared/af3/msa-draw.js";
 export { uniformFrom, normalFrom } from "../../shared/af3/random.js";
 
@@ -762,7 +762,8 @@ async function foldHolding(device, batch, weights, options, held) {
   const slotOcc = slotMsa ? msaChainOccupancy(batch.msa, batch.msaMask, tokens, slotChains.chainOf, slotChains.chains) : null;
   const msaRowsOf = (pass) => {
     const seed = options.seed ?? 20260831;
-    const chosen = nativeMsa ? msaNativeRows(seed, options.msaDraw === "once" ? 0 : pass, msaPool)
+    const chosen = nativeMsa ? msaNativeRows(seed, options.msaDraw === "once" ? 0 : pass, msaPool,
+      nativeMsaCutoff(batch.numMsa))
       : msaDrawRows(msaDrawMode, seed, pass, msaPool, msaCap);
     const rows = nativeMsa ? Math.min(msaPool, 2 ** Math.ceil(Math.log2(chosen.length))) : chosen.length;
     const src = slotMsa ? msaSlotSources(chosen, slotOcc, msaPool, slotChains.chains, seed, pass, !chaiRows) : null;
@@ -1554,6 +1555,7 @@ async function foldHolding(device, batch, weights, options, held) {
   let chainPtm;
   let chainIptm;
   let pseudoBeta;
+  let tokenFrame;
   if (scores !== undefined) {
     let total = 0;
     for (let index = 0; index < tokens * dense; index += 1) {
@@ -1578,6 +1580,7 @@ async function foldHolding(device, batch, weights, options, held) {
     // an ion's row aligns nothing (tokenFrameMask).
     const frame = tokenFrameMask({ tokens, dense, isLigand: batch.isLigand, asymId,
       residueIndex: batch.residueIndex, refPos: batch.refPos, refMask: batch.refMask });
+    tokenFrame = frame;
     if (scores.tmAdjusted !== undefined) {
       // 🔴 ON AF3's INTERFACE TERM FOR THE CHAIN SCORES - d0 from the pair's own
       // chains, not every token's - as its chain_pair_iptm is; on the global one a
@@ -1611,6 +1614,8 @@ async function foldHolding(device, batch, weights, options, held) {
 
   return {
     positions, trunk, targetFeat, scores, ptm, iptm, chainPairIptm,
+    // ...and which tokens have a frame: the archive's chain_pair_pae_min takes its rows from these alone
+    tokenFrame,
     // Per pass, how far the single and pair moved from the pass before. The
     // only convergence signal a trunk-only recycle has - see
     // shared/af3/feature-convergence.js.

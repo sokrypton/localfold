@@ -102,6 +102,10 @@ export function toPdb(batch, positions, plddt, options = {}) {
 
 const PDB_TEMPLATES = new WeakMap();
 
+// Each token's chain as the job names it: rf3 groups a ligand and what it is bonded to into one model unit, and the
+// structure is still written under the job's own chains (colabfold-cpp d63f50f)
+const outputChains = (batch) => batch.outputAsymId ?? batch.asymId;
+
 /**
  * One LINK record per declared bond both of whose ends name an atom this batch wrote - `{asym, residue, atom}`, asym
  * 0-based over polymers then ligands, which is the batch's own `asymId - 1`. An end with no atom (a token-level
@@ -114,7 +118,7 @@ function linkRecords(batch, records, links) {
   for (const record of records) {
     if (record === "TER") continue;
     const token = Math.floor(record.slot / batch.dense);
-    const key = `${batch.asymId === undefined ? 0 : batch.asymId[token] - 1}:`
+    const key = `${outputChains(batch) === undefined ? 0 : outputChains(batch)[token] - 1}:`
       + `${batch.features.residueIndex[token]}:${record.head.slice(12, 16).trim()}`;
     if (!byAtom.has(key)) byAtom.set(key, record.head);
   }
@@ -134,7 +138,8 @@ function linkRecords(batch, records, links) {
  * chain 22, residue number 23-26, and the second end from column 43.
  */
 export function linkLine(a, b) {
-  const end = (record) => record.slice(12, 16) + " " + record.slice(17, 20) + " " + record.slice(21, 26) + " ";
+  // (a fifth residue digit sits in the insertion code's column, 27 - colabfold-cpp 5237f1c)
+  const end = (record) => record.slice(12, 16) + " " + record.slice(17, 20) + " " + record.slice(21, 27);
   return "LINK        " + end(a) + " ".repeat(15) + end(b);
 }
 
@@ -178,7 +183,7 @@ function pdbTemplate(batch) {
   // all; cuda/af3 writes one with --out=*.cif).
   const CHAIN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   const chainLetter = (token) => {
-    const asym = batch.asymId === undefined ? 1 : batch.asymId[token];
+    const asym = outputChains(batch) === undefined ? 1 : outputChains(batch)[token];
     return CHAIN_CHARACTERS[(asym - 1) % CHAIN_CHARACTERS.length];
   };
   // 🔴 A LIGAND IS HETATM, AND IT HAS A NAME. `sequence` covers the polymers,
@@ -196,8 +201,10 @@ function pdbTemplate(batch) {
   // a real protein and is not the one that was folded. residueOfToken is the
   // map, and a modified residue takes its component's own code, which is what
   // a PDB calls one.
+  // (rf3's atomised STANDARD residue - one bonded to a ligand - is still an ATOM record of its own residue
+  // name: colabfold-cpp 90cdf95)
   const componentOf = new Map();
-  for (const span of [...(batch.ligandSpans ?? []), ...(batch.modifiedSpans ?? [])]) {
+  for (const span of [...(batch.ligandSpans ?? []), ...(batch.modifiedSpans ?? []).filter((s) => s.standard !== true)]) {
     for (let offset = 0; offset < span.count; offset += 1) {
       componentOf.set(span.from + offset, span.code);
     }
@@ -242,12 +249,13 @@ function pdbTemplate(batch) {
         // chain by a residue, which against a helical protein reads as a 3.7 A
         // RMSD and a TM-score of 0.37 - a plausible "wrong fold" rather than an
         // obvious bug. The real number was 0.69 A.
-        + String(batch.features.residueIndex[token]).padStart(4) + "    ",
+        // (a fifth digit takes the insertion code's column, so the coordinates stay in theirs - colabfold-cpp 5237f1c)
+        + String(batch.features.residueIndex[token]).padStart(4).padEnd(8),
       tail: "          " + elementSymbol(batch.refElement[slot]).padStart(2) });
       serial += 1;
     }
-    if (batch.asymId !== undefined && token + 1 < tokens
-        && batch.asymId[token + 1] !== batch.asymId[token]) {
+    if (outputChains(batch) !== undefined && token + 1 < tokens
+        && outputChains(batch)[token + 1] !== outputChains(batch)[token]) {
       records.push("TER");
     }
   }
@@ -268,7 +276,23 @@ function pdbTemplate(batch) {
   // the record has room for exactly four and a fifth silently overruns into
   // the next field.
   const partners = new Map();
+  const partner = (a, b) => {
+    if (!partners.has(a)) partners.set(a, []);
+    if (!partners.has(b)) partners.set(b, []);
+    partners.get(a).push(b);
+    partners.get(b).push(a);
+  };
   for (const span of [...(batch.ligandSpans ?? []), ...(batch.modifiedSpans ?? [])]) {
+    // 🔴 A ONE-TOKEN MODIFIED RESIDUE (boltz2's) has its bonds' ends in its own SLOTS, not in the tokens after it:
+    // read as tokens, it lost its own bonds and could bond a ligand after it (colabfold-cpp c258bfb)
+    if (span.oneToken === true) {
+      const first = serialOfToken.get(span.from) ?? 0;
+      for (const bond of span.bonds ?? []) {
+        if (bond.from >= dense || bond.to >= dense) continue;
+        partner(first + bond.from, first + bond.to);
+      }
+      continue;
+    }
     for (const bond of span.bonds ?? []) {
       const a = serialOfToken.get(span.from + bond.from);
       const b = serialOfToken.get(span.from + bond.to);

@@ -21,7 +21,7 @@ import { createWebGL2Context } from "../../runtime/context.js";
 import { Execution } from "../../runtime/execution.js";
 import { foldAf3Async, releaseAf3Weights, uploadAf3WeightsSteps } from "./fold.js";
 import { drainAsync, laggedPause } from "../../runtime/steps.js";
-import { gatherRows, msaDrawRows, msaNativeRows, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows }
+import { gatherRows, msaDrawRows, msaNativeRows, nativeMsaCutoff, msaChainIndex, msaChainOccupancy, msaSlotSources, gatherSlotRows, gatherPairedRows }
   from "../../../shared/af3/msa-draw.js";
 import { af3TmScores, chainTmInfo, tmPerBinFor, tmScoreD0, tmTermsFromLogits, tokenFrameMask }
   from "../../../shared/heads/tm-score.js";
@@ -199,7 +199,8 @@ export function foldMsa(batch, dialect, options = {}) {
   const occ = slot ? msaChainOccupancy(batch.msa, batch.msaMask, tokens, chains.chainOf, chains.chains) : null;
   const drawSeed = options.seed ?? 20260831;
   const msaOfPass = (pass) => {
-    const chosen = native ? msaNativeRows(drawSeed, options.msaDraw === "once" ? 0 : pass, pool)
+    const chosen = native ? msaNativeRows(drawSeed, options.msaDraw === "once" ? 0 : pass, pool,
+      nativeMsaCutoff(batch.numMsa))
       : msaDrawRows(drawMode, drawSeed, pass, pool, cap);
     const rows = native ? Math.min(pool, 2 ** Math.ceil(Math.log2(chosen.length))) : chosen.length;
     const src = slot ? msaSlotSources(chosen, occ, pool, chains.chains, drawSeed, pass, !chaiRows) : null;
@@ -288,6 +289,7 @@ export async function foldBatchWebGl2(batch, weights, options) {
   let chainPtm;
   let chainIptm;
   let meanPlddt;
+  let tokenFrame;
   if (fold.paeLogits !== undefined) {
     // As WebGPU's head computes it: one d0 over every token, the expectation over the PAE bins.
     // ...and AF3's interface term for the chain-level scores (d0 from the pair's own chains), anchored, as pTM is,
@@ -308,6 +310,7 @@ export async function foldBatchWebGl2(batch, weights, options) {
     ({ ptm, iptm, chainPairIptm, chainPtm, chainIptm } = af3TmScores({
       tmAdjusted, tmInterface, tokens, asymId, seqMask, frame,
     }));
+    tokenFrame = frame;
     let total = 0;
     let atoms = 0;
     for (let index = 0; index < tokens * dense; index += 1) {
@@ -318,7 +321,7 @@ export async function foldBatchWebGl2(batch, weights, options) {
     meanPlddt = total / atoms;
   }
   return {
-    positions, scores, ptm, iptm, chainPairIptm, chainPtm, chainIptm, meanPlddt,
+    positions, scores, ptm, iptm, chainPairIptm, chainPtm, chainIptm, meanPlddt, tokenFrame,
     trunk: { contactProbs: fold.contactProbs },
     reusable: undefined,
     geometry: backboneGeometry(batch, positions),

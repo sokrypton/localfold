@@ -911,5 +911,6 @@ export function esmfold2ChainScores(paeLogits, tokens, bins, asymId, input, ptm)
     chainPairIptm: Object.fromEntries(chainPairTmScores(tmInterface, tokens, asymId, live, frame).scores),
     chainPtm: Object.fromEntries(perChain.chainPtm),
     chainIptm: Object.fromEntries(perChain.chainIptm),
+    tokenFrame: frame,
   };
 }

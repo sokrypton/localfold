@@ -283,7 +283,12 @@ export function summaryConfidencesJson({ confidence, chainLengths, tokenChainIds
   const chains = lettered.length > 0
     ? lettered : chainLengths.map((_, index) => chainLetter(index));
   const asym = asymOrder(confidence, chains.length);
-  const summary = { chain_ids: tokenChainIds };
+  // ...and `chain_ids` is THAT list, one entry per chain in the order of
+  // `chain_ptm` and `chain_pair_iptm`, which is what AlphaFold 3 writes since
+  // google-deepmind/alphafold3 97de3b2. It was one letter per TOKEN here, as
+  // AF3 itself wrote before that commit - `token_chain_ids` in the full data
+  // file is where the per-token list lives.
+  const summary = { chain_ids: chains };
 
   // 🔴 THE PAIR MATRIX IS BUILT FROM THE MAP, NOT ASSUMED SQUARE-COMPLETE.
   // chainPairTmScores omits a pair it could not score - two chains that share
@@ -346,9 +351,12 @@ export function summaryConfidencesJson({ confidence, chainLengths, tokenChainIds
     const tokens = tokenChainIds.length;
     const indexOf = new Map(chains.map((letter, index) => [letter, index]));
     const minima = chains.map(() => chains.map(() => Number.POSITIVE_INFINITY));
+    // ...and only a token with a FRAME has a row: an ion aligns nothing, so its row is null, as in AlphaFold 3
+    // (confidences.py:403-414; colabfold-cpp's cf-af3/cf-ef2 c94b68a). Absent for a model that states no frames.
+    const frame = confidence.tokenFrame;
     for (let i = 0; i < tokens; i += 1) {
       const a = indexOf.get(tokenChainIds[i]);
-      if (a === undefined) continue;
+      if (a === undefined || (frame !== undefined && !frame[i])) continue;
       for (let j = 0; j < tokens; j += 1) {
         const b = indexOf.get(tokenChainIds[j]);
         if (b === undefined) continue;

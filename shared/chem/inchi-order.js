@@ -261,7 +261,13 @@ function setDirections(graph, doubles) {
     const b = graph.bonds[bondOf.get(key(x, y))];
     b.direction = b.from === x ? d : flip(d);
   };
-  for (const { a, b, cis } of doubles) {
+  // 🔴 A POLYENE IN CHAIN ORDER: two of its bonds marked independently can leave the one between them no choice, and
+  // retinoic acid was refused - so the next bond taken is one an already-marked bond reaches (colabfold-cpp 0a3b1f4)
+  const todo = [...doubles];
+  while (todo.length > 0) {
+    let next = todo.findIndex((e) => [e.a, e.b].some((end) => around[end].some((x) => going(end, x) !== null)));
+    if (next < 0) next = 0;
+    const { a, b, cis } = todo.splice(next, 1)[0];
     const sideA = around[a].filter((x) => x !== b);
     const sideB = around[b].filter((x) => x !== a);
     if (!sideA.length || !sideB.length) continue;
@@ -279,6 +285,9 @@ function setDirections(graph, doubles) {
     else if (da !== null && db === null) setGoing(b, refB, want ? flip(da) : da);
     else if (da === null) setGoing(refA, a, want ? flip(db) : db);
     else if ((da === db) === want) throw new Error("inchi-order: conflicting double-bond directions");
+    // each end's other bond too, which may be the one that leads to the next double bond
+    for (const x of sideA) if (going(x, a) === null) setGoing(x, a, flip(going(refA, a)));
+    for (const x of sideB) if (going(b, x) === null) setGoing(b, x, flip(going(b, refB)));
   }
 }
 

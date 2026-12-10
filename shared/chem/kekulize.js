@@ -71,9 +71,10 @@ export function kekulize(graph) {
       if (bond.order === 1.5) { used += 1; aromaticNeighbours += 1; }
       else used += bond.order;
     }
-    // A bracketed atom said its hydrogens; an unbracketed one has not been
+    // A bracketed atom said its hydrogens, and an unbracketed one counts the
+    // [H]s written beside it (colabfold-cpp 71a254e); otherwise it has not been
     // given any yet and is assumed to want one only if it has room.
-    const hydrogens = info.bracket ? (info.hydrogens ?? 0) : 0;
+    const hydrogens = info.hydrogens ?? 0;
     used += hydrogens;
     const target = valence + (info.symbol === "B" ? -info.charge : info.charge);
     // 🔴 AN UNBRACKETED AROMATIC CARBON IS THE DEFAULT AND WANTS A DOUBLE

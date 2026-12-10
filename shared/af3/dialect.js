@@ -73,6 +73,11 @@ export const ALPHAFOLD3 = Object.freeze({
   // it is held to that family's own featuriser (checked here against af3-any-model's AF3 batch, 1BRS A+D).
   templateResolvedOnly: false,
   templateUncoveredChainGap: false,
+  // Protenix's TemplateFeatureAssemblyLine pads each CHAIN to max_templates before concatenating chains: a chain
+  // with no template in a later slot reads 0 (ALA) there, and the GAP empty slot comes only when no slot has a
+  // template (protenix/data/template/template_featurizer.py:150-195, template_utils.py:178-186; the same in Mol-1
+  // and OpenDDE - colabfold-cpp 90d6a17)
+  protenixTemplateSlots: false,
   ccdUnknownResidue: false,
   // chai-1's TokenBondRestraint (af3-any-model 1f9b3cf `_declared_bond_feature`): a directed token x token 0/1
   // matrix, [from][to] for every declared bond of every kind and nothing else, read by the trunk and the
@@ -83,6 +88,10 @@ export const ALPHAFOLD3 = Object.freeze({
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
+  // (the Protenix family's restype from a component's own CCD type and one-letter code, its query row the letter
+  // typed, a CCD non-polymer cap's links kept, a ligand typed by its letter: featurise.js ccdRestype)
+  ccdRestype: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   // OpenDDE's and protenix's inference augmentation: each centred conformer moved by U(-1, 1) per axis (featurise.js)
@@ -306,6 +315,9 @@ export const ALPHAFOLD3 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: null,
   qblockAtomKeys: false,
   paddedAtomKeys: false,
   diffusionNoResidual: false,
@@ -397,6 +409,7 @@ export const OPENBIND0 = Object.freeze({
   templateGapWhereNoAtoms: true,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
+  protenixTemplateSlots: false,
   // 🔴 AN UNKNOWN AMINO ACID IS THE CCD's UNK (N CA C O CB CG), where AlphaFold 3 builds GLY (OpenFold3's featuriser;
   // af3-any-model b84aa69: unk_residues 10.6 -> 1.2 A). reference-conformers-unk.js
   ccdUnknownResidue: true,
@@ -404,6 +417,8 @@ export const OPENBIND0 = Object.freeze({
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
+  ccdRestype: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: "normal",   // (AF3's random_augmentation, atomworks' and OpenFold3's: each conformer centred, uniformly rotated, N(0, 1) per axis)
@@ -480,6 +495,9 @@ export const OPENBIND0 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: "both",   // (of3: a link only between two atomised residues)
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "letters",
   qblockAtomKeys: false,
   paddedAtomKeys: false,
   diffusionNoResidual: false,
@@ -590,11 +608,14 @@ export const OPENDDE = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  protenixTemplateSlots: true,
+  ccdUnknownResidue: true,
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
+  ccdRestype: true,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: true,
@@ -712,6 +733,9 @@ export const OPENDDE = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: null,
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: false,
@@ -849,6 +873,9 @@ export const PROTENIX2 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: null,
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: false,
@@ -902,11 +929,14 @@ export const PROTENIX2 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  protenixTemplateSlots: true,
+  ccdUnknownResidue: true,
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
+  ccdRestype: true,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: true,
@@ -1066,6 +1096,9 @@ export const BOLTZ2 = Object.freeze({
   // entries, one ref_space_uid, 6.924 A across the residue - so the token
   // count is the whole of it. See docs/BOLTZ2_PTM.md.
   modifiedAsOneToken: true,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "kind",
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   // ...and boltz2 CLIPS AND PADS, which reaches the same window: upstream
@@ -1151,11 +1184,17 @@ export const BOLTZ2 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  protenixTemplateSlots: false,
+  ccdUnknownResidue: "cb",
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: true,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  // 🔴 A DICTIONARY COMPONENT'S BONDS TYPED BY RDKit's AROMATICITY, as Boltz-2's mols/ hold them: the CCD's
+  // pdbx_aromatic_flag is N on guanine's six-ring, uracil, a pyridone (ccd-component.js rdkitAromatic; colabfold-cpp
+  // c2b9fb3, boltz 2.2.1 schema.py:766)
+  rdkitCcdBonds: true,
+  ccdRestype: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: true,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: false,
@@ -1279,12 +1318,17 @@ export const INTELLIFOLD2 = Object.freeze({
   emptyTemplateAatype: null,
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
-  templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  // (IntelliFold pads a chain the template does not cover with 0, as AF3 does - template_utils.py:185-187,
+  // colabfold-cpp b97dcda)
+  templateUncoveredChainGap: false,
+  protenixTemplateSlots: false,
+  ccdUnknownResidue: "cb",
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
+  ccdRestype: false,
   intellifold2Conformers: true,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: true,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: "global",   // (its featurizer: ONE uniform rotation and N(0, 1) shift for the whole ref_pos, uncentred - center_random_augmentation(centering=False))
@@ -1355,6 +1399,9 @@ export const INTELLIFOLD2 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "kind",
   qblockAtomKeys: true,
   paddedAtomKeys: false,
   diffusionNoResidual: false,
@@ -1503,11 +1550,14 @@ export const ROSETTAFOLD3 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
+  protenixTemplateSlots: false,
   ccdUnknownResidue: false,
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
+  ccdRestype: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: "normal",   // (AF3's random_augmentation, atomworks' and OpenFold3's: each conformer centred, uniformly rotated, N(0, 1) per axis)
@@ -1595,6 +1645,9 @@ export const ROSETTAFOLD3 = Object.freeze({
   atomizedUnknownMsa: true,
   atomizedBackboneBonds: true,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: null,
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: true,
@@ -1657,11 +1710,14 @@ export const CHAI1 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  protenixTemplateSlots: false,
+  ccdUnknownResidue: true,
   declaredBondFeature: true,
   chaiConformers: true,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
   boltz2ConformerSets: false,   // (boltz2-conformer-sets.js: one of its ten stored a residue, from the seed)
+  rdkitCcdBonds: false,
+  ccdRestype: false,
   intellifold2Conformers: false,   // (intellifold2-conformers.js: its CCD cache's Computed conformer a residue type)
   canonicalSmilesNames: false,   // (canon-rank.js: a SMILES ligand's atoms named element + RDKit canonical rank, boltz's rule)
   translateConformers: false,
@@ -1727,6 +1783,9 @@ export const CHAI1 = Object.freeze({
   atomizedUnknownMsa: true,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: null,
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: true,
@@ -1866,6 +1925,7 @@ export function featuriserDialect(dialect) {
     rawLastConformer: dialect.rawLastConformer,
     declaredPolymerBonds: dialect.declaredPolymerBonds,
     ccdUnknownResidue: dialect.ccdUnknownResidue,
+    entityKey: dialect.entityKey,
     declaredBondFeature: dialect.declaredBondFeature,
     chaiConformers: dialect.chaiConformers,
     protenixConformers: dialect.protenixConformers,
@@ -1895,6 +1955,9 @@ export function featuriserDialect(dialect) {
     qblockAtomKeys: dialect.qblockAtomKeys,
     dropTerminalAtoms: dialect.dropTerminalAtoms,
     dedupeSelfMsa: dialect.dedupeSelfMsa,
+    ccdRestype: dialect.ccdRestype,
+    // (stock AlphaFold 3's query-only alignment: a heteromer pairs and drops the unpaired copy - batch.js)
+    af3QueryOnlyPairing: dialect === ALPHAFOLD3,
     nativeNonproteinMsa: dialect.nativeNonproteinMsa,
     atomizedElementNames: dialect.atomizedElementNames,
     atomizedUnknownRestype: dialect.atomizedUnknownRestype,

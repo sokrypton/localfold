@@ -481,6 +481,10 @@ fn point_of(index: i32) -> vec3<f32> {
 }
 
 // The improper dihedral, spelled exactly as the reference spells it.
+fn short_way(x: f32) -> f32 {
+  return x - 6.283185307179586 * round(x / 6.283185307179586);
+}
+
 fn improper(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, d: vec3<f32>) -> f32 {
   let eps = 1.0e-6;
   let b0 = a - b;
@@ -523,12 +527,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let c2 = corner == 2u;
     let c3 = corner == 3u;
     let pc = select(select(select(p3, p2, c2), p1, c1), p0, c0);
+    // (the angle's change the short way round: atan2 jumps by 2 pi at 180 degrees - chiral-gradient.js, the CPU twin)
+    let mid = improper(p0, p1, p2, p3) - ideal;
     {
       let u = vec3<f32>(pc.x + CHIRAL_STEP, pc.y, pc.z);
       let up = improper(select(p0, u, c0), select(p1, u, c1), select(p2, u, c2), select(p3, u, c3)) - ideal;
       let d = vec3<f32>(pc.x - CHIRAL_STEP, pc.y, pc.z);
       let down = improper(select(p0, d, c0), select(p1, d, c1), select(p2, d, c2), select(p3, d, c3)) - ideal;
-      let derivative = (up * up - down * down) / (2.0 * CHIRAL_STEP);
+      let derivative = 2.0 * mid * short_way(up - down) / (2.0 * CHIRAL_STEP);
       if (derivative == derivative) { total.x = total.x + derivative; }
     }
     {
@@ -536,7 +542,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       let up = improper(select(p0, u, c0), select(p1, u, c1), select(p2, u, c2), select(p3, u, c3)) - ideal;
       let d = vec3<f32>(pc.x, pc.y - CHIRAL_STEP, pc.z);
       let down = improper(select(p0, d, c0), select(p1, d, c1), select(p2, d, c2), select(p3, d, c3)) - ideal;
-      let derivative = (up * up - down * down) / (2.0 * CHIRAL_STEP);
+      let derivative = 2.0 * mid * short_way(up - down) / (2.0 * CHIRAL_STEP);
       if (derivative == derivative) { total.y = total.y + derivative; }
     }
     {
@@ -544,7 +550,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       let up = improper(select(p0, u, c0), select(p1, u, c1), select(p2, u, c2), select(p3, u, c3)) - ideal;
       let d = vec3<f32>(pc.x, pc.y, pc.z - CHIRAL_STEP);
       let down = improper(select(p0, d, c0), select(p1, d, c1), select(p2, d, c2), select(p3, d, c3)) - ideal;
-      let derivative = (up * up - down * down) / (2.0 * CHIRAL_STEP);
+      let derivative = 2.0 * mid * short_way(up - down) / (2.0 * CHIRAL_STEP);
       if (derivative == derivative) { total.z = total.z + derivative; }
     }
   }

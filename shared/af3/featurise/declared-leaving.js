@@ -12,7 +12,7 @@
  */
 
 /** the atoms (indices into component.atoms) of the first `count` leaving groups at `centre`, within one part */
-function leavingGroups(component, from, length, centre, count) {
+export function leavingGroups(component, from, length, centre, count) {
   let at = -1;
   for (let k = from; k < from + length; k += 1) if (component.atoms[k].name === centre) { at = k; break; }
   if (at < 0) return [];

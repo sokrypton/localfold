@@ -437,7 +437,7 @@ export function addPropagation(features, x0, lagNs) {
 
 // --- MSA (msa/colabfold.tokenize_msa + msa/features.process_msa_features) -----
 
-function a3mRows(a3m) {
+export function a3mRows(a3m) {
   return a3m.trim().split(/\r?\n/).map((line) => line.trim())
     .filter((line) => line && !line.startsWith(">") && !line.startsWith("#"));
 }
@@ -590,6 +590,7 @@ export function parseContacts(raw) {
       const t = c[k];
       const bad = Object.keys(t).filter((key) => !["asym_id", "res_id", "atom_name"].includes(key));
       if (bad.length) throw new Error(`unknown contact token field(s) in ${JSON.stringify(t)}`);
+      if (t.asym_id === undefined || t.asym_id === null) throw new Error("a contact token needs an asym_id");
       if (t.atom_name == null && !("res_id" in t)) {
         throw new Error(`${JSON.stringify(t)}: res_id must be explicitly set when atom_name is None`);
       }
@@ -659,24 +660,48 @@ function contactFeatures(contacts, chainInfo, residueOfAtom, tokenOfAtom, atomNa
  * job form featuriseBioemu2 takes. Copies expand: `id: ["A", "B"]` is two
  * chains with the same content.
  */
-export function bioemu2JobFromAf3Json(json) {
+export function bioemu2JobFromAf3Json(json, { a3mGiven = false, pairedA3mGiven = false } = {}) {
   const chains = [];
+  if (!Array.isArray(json.sequences)) throw new Error("BioEmu2: the job has no sequences");
+  // (paths to other files, and constraints, are refused by name rather than folded without - colabfold-cpp 1e38672)
+  if ((json.userCCDPath ?? "") !== "") throw new Error("BioEmu2: userCCDPath is not read - inline it as userCCD");
+  if (Array.isArray(json.constraints) && json.constraints.length > 0) {
+    throw new Error("BioEmu2: a job's constraints are not read - remove them and give the contacts with --contacts");
+  }
+  const proteins = new Set();
+  let pairedPath = false;
+  // (a modification must name a residue of its chain: colabfold-cpp 6648bd9)
+  const modificationsOf = (e, id, kind) => (e.modifications ?? []).map((m) => {
+    const field = kind === "protein" ? "ptmPosition" : "basePosition";
+    const at = m[field];
+    if (typeof at !== "number" || !(at >= 1) || at > (e.sequence ?? "").length) {
+      throw new Error(`BioEmu2: a modification of chain ${id} needs a ${field}, a number from 1 to ${(e.sequence ?? "").length}`);
+    }
+    return { code: kind === "protein" ? m.ptmType : m.modificationType, position: Math.trunc(at) };
+  });
   for (const entry of json.sequences) {
     const [[kind, e]] = Object.entries(entry);
     const ids = Array.isArray(e.id) ? e.id : [e.id];
     for (const id of ids) {
       if (kind === "protein") {
+        if (!a3mGiven && (e.unpairedMsaPath ?? "") !== "") {
+          throw new Error("BioEmu2: unpairedMsaPath is not read - inline the alignment instead, or give it with --a3m");
+        }
+        proteins.add(e.sequence ?? "");
+        pairedPath ||= (e.pairedMsaPath ?? "") !== "";
         chains.push({ id, kind, sequence: e.sequence, unpairedMsa: e.unpairedMsa ?? null, pairedMsa: e.pairedMsa ?? null,
-                      modifications: (e.modifications ?? []).map((m) => ({ code: m.ptmType, position: m.ptmPosition })) });
+                      modifications: modificationsOf(e, id, kind) });
       } else if (kind === "rna" || kind === "dna") {
-        chains.push({ id, kind, sequence: e.sequence,
-                      modifications: (e.modifications ?? []).map((m) => ({ code: m.modificationType, position: m.basePosition })) });
+        chains.push({ id, kind, sequence: e.sequence, modifications: modificationsOf(e, id, kind) });
       } else if (kind === "ligand") {
         chains.push({ id, kind, ccdCodes: e.ccdCodes ?? null, smiles: e.smiles ?? null });
       } else {
         throw new Error(`BioEmu2: a ${kind} entry is not an input it takes`);
       }
     }
+  }
+  if (pairedPath && !pairedA3mGiven && proteins.size > 1) {     // (only a heteromer has paired rows)
+    throw new Error("BioEmu2: pairedMsaPath is not read - inline the alignments instead, or give them with --a3m and --paired-a3m");
   }
   const bondedAtomPairs = [...(json.bondedAtomPairs ?? [])];
   crosslinkChains(json.crosslinks ?? [], chains, bondedAtomPairs);

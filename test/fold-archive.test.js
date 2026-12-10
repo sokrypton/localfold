@@ -266,6 +266,18 @@ describe("the fold archive", () => {
     expect(summary.chain_pair_pae_min).toEqual([[0.5, 1.25], [3.75, 0.5]]);
   });
 
+  // ...and a token with no frame (an ion) has no row, so its chain's row is null, as AlphaFold 3 writes it
+  // (colabfold-cpp's cf-af3 c94b68a): the protein's row still sees the ion's column.
+  it("leaves a token with no frame out of the chain-pair PAE minimum", () => {
+    const tokens = 3;
+    const pae = new Float32Array(tokens * tokens).fill(2);
+    const summary = JSON.parse(summaryConfidencesJson({
+      confidence: { predictedAlignedError: pae, tokenFrame: Uint8Array.of(1, 1, 0) },
+      chainLengths: [2, 1], tokenChainIds: ["A", "A", "B"],
+    }));
+    expect(summary.chain_pair_pae_min).toEqual([[2, 2], [null, null]]);
+  });
+
   // 🔴 THE CASE THE TESTS ABOVE MISSED, AND A REAL FOLD DID NOT. AlphaFold 3
   // numbers its chains from ONE, AlphaFold 2 from zero. Written against 0-based
   // keys alone, every test here passed while a real two-chain AF3 fold produced
@@ -346,6 +358,20 @@ describe("the fold archive", () => {
     }));
     expect(summary.chain_ptm).toEqual([0.9, 0.4]);
     expect(summary.chain_pair_iptm).toEqual([[0.9, 0.6], [0.6, 0.4]]);
+  });
+
+  // AlphaFold 3 writes the summary's `chain_ids` one entry per CHAIN, in the
+  // order of `chain_ptm` and `chain_pair_iptm` (google-deepmind/alphafold3
+  // 97de3b2); before that commit it was one per token, and so was this file.
+  it("names one chain id per chain, in the order of the chain scores", () => {
+    const summary = JSON.parse(summaryConfidencesJson({
+      confidence: { ...prediction().confidence, chainPtm: { 1: 0.9, 2: 0.4 } },
+      chainLengths: [2],
+      tokenChainIds: ["A", "A", "B", "B"],
+      tokenResIds: [1, 2, 1, 1],
+    }));
+    expect(summary.chain_ids).toEqual(["A", "B"]);
+    expect(summary.chain_ids).toHaveLength(summary.chain_ptm.length);
   });
 
   it("refuses to name more chains than it can spell", () => {

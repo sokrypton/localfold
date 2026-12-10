@@ -93,6 +93,32 @@ def synthetic_a3m(name, query, rows, seed):
     return path
 
 
+def colabfold_complex_a3m(name, chains, copies, paired_rows, unpaired_rows, seed, pair=True):
+    """ColabFold's complex A3M (colabfold 1.6.3 input.py): `#<lengths>\t<copies>`, the paired block from `>101\t102`
+    (each row the distinct chains side by side), then from `>101` each chain's own rows padded with gaps - written to
+    WORK from synthetic rows"""
+    def rows_of(path):
+        text = open(path).read().split("\n>")
+        return [r.split("\n", 1)[1].replace("\n", "") for r in text[1:]]
+    ids = "\t".join(str(101 + k) for k in range(len(chains)))
+    out = ["#" + ",".join(str(len(c)) for c in chains) + "\t" + ",".join(str(n) for n in copies)]
+    if pair:
+        per = [rows_of(synthetic_a3m(f"{name}-p{k}", c, paired_rows, seed + k)) for k, c in enumerate(chains)]
+        out.append(f">{ids}\n" + "".join(chains))
+        for r in range(paired_rows):
+            # (a row a chain found no partner for is gaps there, as ColabFold pads it)
+            parts = [p[r] if (r + k) % 5 else "-" * len(chains[k]) for k, p in enumerate(per)]
+            out.append(f">pair{r}\n" + "".join(parts))
+    for k, c in enumerate(chains):
+        own = rows_of(synthetic_a3m(f"{name}-u{k}", c, unpaired_rows, seed + 10 + k))
+        before = "".join("-" * len(x) for x in chains[:k]); after = "".join("-" * len(x) for x in chains[k + 1:])
+        out.append(f">{101 + k}\n{before}{c}{after}")
+        out += [f">u{k}-{r}\n{before}{row}{after}" for r, row in enumerate(own)]
+    path = os.path.join(WORK, f"{name}.a3m")
+    open(path, "w").write("\n".join(out) + "\n")
+    return path
+
+
 def cases():
     """(name, port, job dict or None, extra args, families)"""
     out = [
@@ -110,6 +136,14 @@ def cases():
                                   bondedAtomPairs=[[["A", 1, "SG"], ["A", 4, "SG"]], [["A", 1, "C"], ["A", 2, "N"]],
                                                    [["A", 9, "SG"], ["B", 1, "SG"]], [["A", 6, "OG"], ["C", 1, "C1"]]]),
          [], AF3_FAMILIES),
+        # (the Protenix family's restype off each component's own CCD type and letter - ccdRestype: PCA reads Q on an E,
+        # an ACE and an NME cap keep their links to the chain as token bonds, a GDP ligand reads G and a DAL ligand A;
+        # every family's own rule for the rest)
+        ("ccd-restype", "af3", job("t", [protein("A", "AKTEYIAKQRA", modifications=[
+                                             {"ptmType": "ACE", "ptmPosition": 1}, {"ptmType": "PCA", "ptmPosition": 4},
+                                             {"ptmType": "NME", "ptmPosition": 11}]),
+                                         {"ligand": {"id": "B", "ccdCodes": ["GDP"]}},
+                                         {"ligand": {"id": "C", "ccdCodes": ["DAL"]}}]), [], AF3_FAMILIES),
         # (a bond naming an atom its residue does not have is refused by name - here chai1's and openbind0's dropped
         # terminal OXT, and a mistyped name for everyone - not bonded to the residue regardless)
         # (protenix and OpenDDE drop the leaving group at a declared bond: a head-to-tail cyclic peptide's C-terminal
@@ -245,6 +279,19 @@ def cases():
     query_only = os.path.join(WORK, "6mrr-query-only.a3m")
     with open(query_only, "w") as f:
         f.write(f">query\n{SEQ_6MRR}\n")
+    # ColabFold's complex A3M as one --a3m (af3_export.h splitColabFoldA3m, colabfold-cpp 9b0064e, 5eb2e39): its paired
+    # block kept paired, each chain its own rows - and a job with copies, the file holding each distinct chain once
+    cf_ad = colabfold_complex_a3m("cf-complex-ad", [brs_a, brs_d], [1, 1], 40, 60, 31)
+    cf_aab = colabfold_complex_a3m("cf-complex-aab", [brs_a, brs_d], [2, 1], 40, 60, 41)
+    cf_aa = colabfold_complex_a3m("cf-complex-aa", [SEQ_6MRR], [2], 0, 60, 51, pair=False)
+    # (chai-1 reads chai-lab's own pool, chai_pool.h, which has no JavaScript twin - its MSA cases are native-only)
+    no_chai = [f for f in AF3_FAMILIES if f != "chai1"]
+    out += [
+        ("colabfold-complex", "af3", job("t", [protein("A", brs_a), protein("D", brs_d)]), [f"--a3m={cf_ad}"], no_chai),
+        ("colabfold-complex-copies", "af3", job("t", [protein(["A", "B"], brs_a), protein("D", brs_d)]), [f"--a3m={cf_aab}"],
+         no_chai),
+        ("colabfold-homodimer", "af3", job("t", [protein(["A", "B"], SEQ_6MRR)]), [f"--a3m={cf_aa}"], no_chai),
+    ]
     out += [
         ("self-msa", "af3", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={query_only}"], AF3_FAMILIES),
         ("nonprotein-msa", "af3", job("t", [protein("A", SEQ_6MRR), {"rna": {"id": "B", "sequence": "GGACUUCGGUCC"}},
@@ -253,6 +300,15 @@ def cases():
     AF2 = ["monomer", "multimer"]
     sample_template = {"mmcif": open(os.path.join(FIX, "bioemu2", "6mrr-sample.cif")).read(),
                        "queryIndices": list(range(2, 42)), "templateIndices": list(range(0, 40))}
+    # AlphaFold 3's input rules: a chain id is [A-Z]+ and names one chain (alphafold3 f43dfb8), and an empty template
+    # map written by AlphaFold < 3.0.4 as templateIndices: null reads as [] (2546145)
+    out += [
+        ("chain-id-lowercase-refused", "af3", job("t", [protein("a", SEQ_6MRR)]), [], ["af3"]),
+        ("chain-id-duplicate-refused", "af3", job("t", [protein(["A", "B"], SEQ_6MRR),
+                                                         {"ligand": {"id": "A", "ccdCodes": ["GOL"]}}]), [], ["af3"]),
+        ("template-null-indices", "af3", job("t", [protein("A", SEQ_6MRR, templates=[
+            {"mmcif": sample_template["mmcif"], "queryIndices": [], "templateIndices": None}])]), [], ["af3"]),
+    ]
     out += [
         ("af2-6mrr", "af2", job("t", [protein("A", SEQ_6MRR)]), [], AF2),
         ("af2-6mrr-msa", "af2", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={m6}", "--seed=7", "--recycles=2"], AF2),
@@ -357,7 +413,7 @@ def cases():
     if os.path.isdir(AF3_EXAMPLES):
         for name in sorted(os.listdir(AF3_EXAMPLES)):
             if name.endswith(".json"):
-                out.append((f"example-{name[:-5]}", "af3", os.path.join(AF3_EXAMPLES, name), [], ["af3", "boltz2", "rosettafold3"]))
+                out.append((f"example-{name[:-5]}", "af3", os.path.join(AF3_EXAMPLES, name), [], ["af3", "boltz2", "rosettafold3", "protenix2", "opendde", "openbind0", "intellifold2"]))
                 out.append((f"ef2-example-{name[:-5]}", "ef2", os.path.join(AF3_EXAMPLES, name), [], ["ef2"]))
                 out.append((f"bioemu2-example-{name[:-5]}", "bioemu2", os.path.join(AF3_EXAMPLES, name), [], ["bioemu2"]))
     return out
@@ -489,7 +545,13 @@ def main():
     if not os.access(native, os.X_OK):
         sys.exit(f"{native} is not built (bash cuda/build.sh featurise)")
     os.makedirs(WORK, exist_ok=True)
-    ccd = [f"--ccd={os.path.abspath(a.ccd)}"] if a.ccd else []
+    # (without --ccd, the native side fetches each component from the RCSB into a cache of its own made for this run, as the
+    # JavaScript fetches it: its standing cache, ~/.cache/localfold/ccd, keeps a component as it was the day it was
+    # first fetched, and the RCSB revises them - HEM's ideal coordinates on 2026-11-20 - so the two read different
+    # conformers of one code and the gate blamed the featurisers. BioEmu2's exporter is the exception: it reads that
+    # standing cache itself, as its native twin does, so its native side keeps it)
+    ccd_dir = os.path.join(WORK, f"ccd-{os.getpid()}")
+    ccd = [f"--ccd={os.path.abspath(a.ccd)}"] if a.ccd else [f"--ccd-dir={ccd_dir}"]
     failed, passed, skipped = [], 0, 0
     for case in cases():
         name, port, spec, extra, families = case[:5]
@@ -513,7 +575,7 @@ def main():
             if port == "bioemu2":
                 common = [f"--job={job_path}", *args]
                 js_code, js_said, js_s = run([*NODE, os.path.join(REPO, "tools", "native-ref", "bioemu2", "export_input.mjs"), base + "/js", *common])
-                nv_code, nv_said, nv_s = run([native.replace("af3-featurise", "bioemu2-featurise"), base + "/native", *common, *ccd])
+                nv_code, nv_said, nv_s = run([native.replace("af3-featurise", "bioemu2-featurise"), base + "/native", *common, *(ccd if a.ccd else [])])
                 js_said = js_said.replace(base + "/js", "<out>")
                 nv_said = nv_said.replace(base + "/native", "<out>")
             elif port == "ef2":
@@ -576,6 +638,7 @@ def main():
         else:
             passed += 1
             print(f"  ok   {name}: " + ("the native resolver fetched it (no JavaScript reference)" if network == "native-only" else "identical"))
+    shutil.rmtree(ccd_dir, ignore_errors=True)
     print(f"\n{passed} identical, {len(failed)} differ" + (f": {', '.join(failed)}" if failed else ""))
     sys.exit(1 if failed else 0)
 

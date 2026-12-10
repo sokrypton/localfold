@@ -192,7 +192,7 @@ export function pairedByHits(paired, chainOfColumn) {
  * BEFORE stacking, so a chain's rows move up independently; dropping whole dense rows (this port's old rule: the
  * unpaired block's first row) left a query-identical homolog in, and on an unpaired-only complex the query twice.
  */
-export function dedupeUnpairedAgainstPaired(unpaired, paired, chainOfColumn, keyOf) {
+export function dedupeUnpairedAgainstPaired(unpaired, paired, chainOfColumn, keyOf, keepGapRows = false) {
   const length = unpaired.length ?? unpaired.sequences[0].length;
   const ranges = [];
   for (let column = 0; column < length; column += 1) {
@@ -206,10 +206,13 @@ export function dedupeUnpairedAgainstPaired(unpaired, paired, chainOfColumn, key
     const rows = [];
     for (let row = 1; row < unpaired.depth; row += 1) {
       const sequence = unpaired.sequences[row].slice(from, to);
-      if (/^-*$/.test(sequence)) continue;                     // (a pad, not one of the chain's records)
+      // (a pad, not one of the chain's records - but in a job's own unpairedMsa a gap row holds a hand-paired row's
+      // place, and AF3 keeps it: msa_pairing.py:230-239, colabfold-cpp ca2faf3)
+      if (!keepGapRows && /^-*$/.test(sequence)) continue;
       if (seen.has(keyOf(unpaired.sequences[row], from, to))) continue;
       rows.push({ sequence, deletions: unpaired.deletionMatrix[row].slice(from, to) });
     }
+    while (rows.length > 0 && /^-*$/.test(rows[rows.length - 1].sequence)) rows.pop();   // (pads either way)
     return rows;
   });
   const depth = Math.max(0, ...lists.map((rows) => rows.length));
@@ -392,7 +395,8 @@ export function af3MsaFromA3m(alignment, options = {}) {
     // (against the paired block as AF3 keeps it: create_paired_features' all_rows[:max_paired_sequences], the query
     // included - 9yrb's paired alignment runs past 8,192 rows, and a sequence only beyond the cap stays unpaired there)
     const kept = pairedRows === null ? null : { ...pairedRows, depth: Math.min(pairedRows.depth, 16384 / 2) };
-    unpaired = dedupeUnpairedAgainstPaired(unpaired, kept, options.chainOfColumn, keyOf);
+    // (only a job's alignments name their columns' kinds)
+    unpaired = dedupeUnpairedAgainstPaired(unpaired, kept, options.chainOfColumn, keyOf, columnKinds !== undefined);
   }
   // 🔴 THE PROFILE IS COMPUTED BEFORE DEDUPLICATION, over the chain's FULL
   // unpaired alignment. AF3's features.py calls get_profile_features on every

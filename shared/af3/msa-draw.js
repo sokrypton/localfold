@@ -79,18 +79,28 @@ function seedKey(seed) {
 
 /**
  * protenix's rows for a pass: a count uniform in [1, rows], then that many distinct rows, ascending (msaNativeRows in
- * msa_draw.h is the twin). Its own stream, salted apart from msaDraw's.
+ * msa_draw.h is the twin). Its own stream, salted apart from msaDraw's. At most `cutoff` of them - protenix's
+ * sample_cutoff, the page's MSA dial below 1024 (`nativeMsaCutoff`; colabfold-cpp a8cda39).
  */
-export function msaNativeRows(seed, pass, rows) {
+export function msaNativeRows(seed, pass, rows, cutoff = Infinity) {
   let state = mix32((seedKey(seed) + Math.imul(pass + 1, 0x9e3779b9) + 0x632be5ab) >>> 0);
   const next = () => { state = (state + 0x9e3779b9) >>> 0; return mix32(state); };
-  const count = 1 + Math.floor((next() * rows) / 4294967296);
+  const count = Math.min(cutoff, 1 + Math.floor((next() * rows) / 4294967296));
   const order = Int32Array.from({ length: rows }, (_, row) => row);
   for (let at = 0; at < count; at += 1) {
     const swap = at + Math.floor((next() * (rows - at)) / 4294967296);
     const held = order[at]; order[at] = order[swap]; order[swap] = held;
   }
   return order.slice(0, count).sort();
+}
+
+/**
+ * the cap a native draw takes from the trunk's row count (`batch.numMsa`): none at AlphaFold 3's 1024 or above, where
+ * protenix and Mol-1 read their whole alignment, and the count itself below it (cuda/af3 trunk.cuh, colabfold-cuda
+ * f0d1262) - which is what makes the page's MSA dial reach these models at all
+ */
+export function nativeMsaCutoff(numMsa) {
+  return numMsa !== undefined && numMsa < 1024 ? numMsa : Infinity;
 }
 
 /** the rows pass `pass` reads, under a mode (see the header) */

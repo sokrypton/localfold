@@ -756,7 +756,7 @@ void main() {
  * rosettafold3's chirality gradient, one fragment an ATOM (shared/af3/diffusion/chiral-gradient.js, whose GPU twin is
  * webgpu/af3/diffusion/atom-encoder.js's `chiralGrad`): for each (centre, corner) the atom appears in - `offsets` and
  * `entries` (centre * 4 + corner) invert the centres on the host, once a fold, so no fragment adds into another's - the
- * central difference of (improper - ideal)^2 along each axis. Positions are `[atoms][3]`; the output `[atoms][4]`.
+ * central difference along each axis of the improper, taken the short way round, times 2 (improper - ideal). Positions are `[atoms][3]`; the output `[atoms][4]`.
  */
 const chiralGradientSourceUncached = (atoms) => sized({ ATOMS: atoms }, `${PRELUDE}${ONE_TARGET}
 const float STEP = 1.0e-4;
@@ -783,11 +783,13 @@ float improper(vec3 a, vec3 b, vec3 c, vec3 d) {
   return atan(dot(cross(b1n, v), w) + eps, dot(v, w) + eps);
 }
 
-float squaredError(vec3 p0, vec3 p1, vec3 p2, vec3 p3, int corner, vec3 moved, float ideal) {
-  float e = improper(corner == 0 ? moved : p0, corner == 1 ? moved : p1,
-                     corner == 2 ? moved : p2, corner == 3 ? moved : p3) - ideal;
-  return e * e;
+float angleError(vec3 p0, vec3 p1, vec3 p2, vec3 p3, int corner, vec3 moved, float ideal) {
+  return improper(corner == 0 ? moved : p0, corner == 1 ? moved : p1,
+                  corner == 2 ? moved : p2, corner == 3 ? moved : p3) - ideal;
 }
+
+// the angle's change the short way round: atan2 jumps by 2 pi at 180 degrees (chiral-gradient.js, the CPU twin)
+float shortWay(float x) { return x - 6.283185307179586 * roundEven(x / 6.283185307179586); }
 
 void main() {
   int atom = linearTexel();
@@ -806,10 +808,11 @@ void main() {
     vec3 p2 = pointOf(int(fetch1(centersTex, centre * 4 + 2)));
     vec3 p3 = pointOf(int(fetch1(centersTex, centre * 4 + 3)));
     vec3 pc = corner == 0 ? p0 : corner == 1 ? p1 : corner == 2 ? p2 : p3;
+    float mid = improper(p0, p1, p2, p3) - ideal;
     for (int axis = 0; axis < 3; ++axis) {
       vec3 nudge = vec3(axis == 0 ? STEP : 0.0, axis == 1 ? STEP : 0.0, axis == 2 ? STEP : 0.0);
-      float derivative = (squaredError(p0, p1, p2, p3, corner, pc + nudge, ideal)
-        - squaredError(p0, p1, p2, p3, corner, pc - nudge, ideal)) / (2.0 * STEP);
+      float derivative = 2.0 * mid * shortWay(angleError(p0, p1, p2, p3, corner, pc + nudge, ideal)
+        - angleError(p0, p1, p2, p3, corner, pc - nudge, ideal)) / (2.0 * STEP);
       // (a NaN derivative adds nothing, as the reference's isfinite guard has it)
       if (derivative == derivative) total[axis] += derivative;
     }

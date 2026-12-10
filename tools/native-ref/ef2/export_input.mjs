@@ -46,7 +46,7 @@ if (option("job", "") !== "") {
   // the page's rule (web/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
   // --a3m names an alignment instead
   if (job.alignments !== undefined && option("a3m", "") === "") {
-    throw new Error("the job's own alignments are AlphaFold 3's - choose an AlphaFold 3-lineage model, or set the MSA to search");
+    throw new Error("the job's own alignments are AlphaFold 3's - fold it with cf-af3, or name an alignment with --a3m");
   }
   jobRequest = expandEntities(job.entities);
   sequence = jobRequest.sequence;

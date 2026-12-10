@@ -50,7 +50,7 @@ import { INTELLIFOLD2_CONFORMERS } from "./intellifold2-conformers.js";
 import { ESMFOLD2_CONFORMERS } from "./esmfold2-conformers.js";
 import { BOLTZ2_CONFORMER_SETS } from "./boltz2-conformer-sets.js";
 import { uniformFrom } from "../random.js";
-import { declaredBondLeaving, declaredLigandLeavingAtoms, glycanO1Leaving } from "./declared-leaving.js";
+import { declaredBondLeaving, declaredLigandLeavingAtoms, glycanO1Leaving, leavingGroups } from "./declared-leaving.js";
 import { polymerResidue, parentLetter, parseCcdComponent, ELEMENT_SYMBOLS } from "./ccd-component.js";
 import { STANDARD_COMPONENTS } from "./standard-components.js";
 import { nucleicAatypeFor, nucleicConformerFor }
@@ -164,7 +164,9 @@ export function atomGathers({ tokens, dense, realAtoms, pseudoBetaSlot,
   // every one of them a valid neighbour of residue 0. That is the released
   // AF3 bug OpenFold3 trained around, and it cannot occur here at any size
   // now, so `maskPaddedKeys` has nothing left to switch off.
-  const keys = Math.min(KEYS, atomCount);
+  // (a CENTRED window is 128 wide however few the atoms, as boltz's and rf3's own code: shrunk to the atom count it
+  // hid neighbours, and left no keys at all at 11 atoms or fewer - colabfold-cpp dbd3565)
+  const keys = paddedKeys ? KEYS : Math.min(KEYS, atomCount);
   const queriesToKeys = gather(subsets * keys);
   const tokensToQueries = gather(subsets * QUERIES);
   const tokensToKeys = gather(subsets * keys);
@@ -258,6 +260,19 @@ function proteinLetterAatype(letter) {
   return at >= 0 ? at : 20;
 }
 
+// 🔴 THE PROTENIX FAMILY's RESTYPE OF A COMPONENT (`ccdRestype`: protenix2, opendde): Protenix's add_cano_seq_resname
+// names it by its own CCD type and one-letter code, not its typed parent - PCA is Q despite its GLU parent
+// (protenix/data/core/parser.py:2789-2830, mol_type from _chem_comp.type: protenix/data/ccd.py get_mol_type;
+// colabfold-cpp 1798678, dcaf5ec)
+function ccdRestype(component) {
+  const type = component.type ?? "";
+  if (type.includes("PEPTIDE") && type !== "PEPTIDE-LIKE") return proteinLetterAatype(component.oneLetter);
+  const kind = type.includes("DNA") ? "dna" : type.includes("RNA") ? "rna" : "";
+  if (kind === "") return UNK_AATYPE;
+  const aatype = component.oneLetter?.length === 1 ? nucleicAatypeFor(kind, component.oneLetter) : null;
+  return aatype === null || aatype === undefined || aatype < 0 ? 30 : aatype;
+}
+
 /**
  * A component's chiral plane-pair keys, as its own atom indices - RoseTTAFold3's featuriser (atomworks
  * ml/transforms/chirals.py with take_first_chiral_subordering false, rf3's configs/datasets/base.yaml): every
@@ -277,6 +292,10 @@ export function chiralKeysOf(atoms, bonds, from = 0, count = atoms.length) {
     if (atoms[c].stereo !== true) continue;
     const bonded = [...(neighbours.get(c) ?? [])].sort((x, y) => x - y);
     if (bonded.length !== 3 && bonded.length !== 4) continue;
+    // (not a P or S bonded to two oxygens, R or S in the CCD as ATP's PA and PB are: atomworks 2.2.1
+    // rdkit_utils.py:250-273 get_chiral_centers; colabfold-cpp c312a85)
+    if ((atoms[c].element === 15 || atoms[c].element === 16)
+        && bonded.filter((k) => atoms[k].element === 8).length >= 2) continue;
     for (let a = 0; a < bonded.length; a += 1) for (let b = a + 1; b < bonded.length; b += 1)
       for (let d = b + 1; d < bonded.length; d += 1) {
         const side = [bonded[a], bonded[b], bonded[d]];
@@ -338,19 +357,52 @@ export function featuriseProtein(sequence, options = {}) {
   // covalent_modifications, af3-any-model's atomize_ligand_bonded): a glycosylated Asn, a cysteine under a covalent
   // inhibitor, one token per heavy atom from its CCD entry (standard-components.js) - and it keeps its OWN restype,
   // in aatype and in the alignment, where an atomised modified residue reads unknown.
+  // ...and so does openbind0 (atomizedBackboneBonds "both"), in the residue's own chain: OpenFold3's token bonds join
+  // atomised tokens alone (tokenization.py:90-136,182-209). Not at a bond to a metal, which it drops before tokenising,
+  // nor at one that names none of the residue's atoms (colabfold-cpp e4ce115)
   const ligandBonded = [];
-  if (options.atomizeLigandBonded === true) {
+  const NON_METAL = new Set([5, 6, 7, 8, 9, 14, 15, 16, 17, 33, 34, 35, 53]);
+  const nonMetal = (end) => {
+    const ligand = ligands[end.asym - chains.length];
+    const atom = ligand?.atoms.find((one) => one.name === end.atom);
+    return atom !== undefined && NON_METAL.has(atom.element);
+  };
+  if (options.atomizeLigandBonded === true || options.atomizedBackboneBonds === "both") {
     for (const bond of options.bonds ?? []) {
       const [poly, ligand] = bond.from.asym < chains.length ? [bond.from, bond.to] : [bond.to, bond.from];
       if (!(poly.asym < chains.length) || !(ligand.asym >= chains.length)) continue;
-      ligandBonded.push({ chain: poly.asym, position: poly.residue, ligand: ligand.asym });
+      if (options.atomizeLigandBonded === true) {
+        ligandBonded.push({ chain: poly.asym, position: poly.residue, ligand: ligand.asym });
+      } else if (typeof poly.atom !== "string" || poly.atom === "" || !nonMetal(ligand)) continue;
       const key = `${poly.asym}:${poly.residue}`;
       if (modificationOf.has(key)) continue;
+      if (poly.residue < 1 || poly.residue > chains[poly.asym].length) continue;
       const code = standardCode(chainKinds[poly.asym], chains[poly.asym][poly.residue - 1]);
       if (code === null) continue;
       modificationOf.set(key, { chain: poly.asym, position: poly.residue,
                                 ...parseCcdComponent(STANDARD_COMPONENTS[code]), standard: true });
     }
+  }
+  // ...and rf3 atomises an UNKNOWN amino acid, as it does every residue outside the twenty: six atom tokens of the
+  // CCD's UNK (N, CA, C, O, CB, CG), where one four-atom token came out with distorted bonds (colabfold-cpp eba2149;
+  // rc-foundry rf3/data/pipelines.py:334-339)
+  if (options.atomizeLigandBonded === true) {
+    const unknown = {
+      code: "UNK", parent: null, glycan: false, oneLetter: null, standard: true,
+      atoms: UNK_CCD_CONFORMER.internal.map(([, name, element, charge, x, y, z]) =>
+        ({ name, element, charge, leaving: false, stereo: false, x, y, z })),
+      bonds: [[0, 1, 1], [1, 2, 1], [2, 3, 2], [1, 4, 1], [4, 5, 1]].map(([from, to, order]) => ({ from, to, order })),
+      graph: { names: [], elements: [], leaving: [], bonds: [] },
+    };
+    chains.forEach((chain, chainIndex) => {
+      if (chainKinds[chainIndex] !== "protein") return;
+      for (let at = 0; at < chain.length; at += 1) {
+        const key = `${chainIndex}:${at + 1}`;
+        if (standardCode("protein", chain[at]) === null && !modificationOf.has(key)) {
+          modificationOf.set(key, { chain: chainIndex, position: at + 1, ...unknown });
+        }
+      }
+    });
   }
   // Which chain each residue came from, so a reader can ask what its letters
   // mean without re-deriving the split.
@@ -375,6 +427,29 @@ export function featuriseProtein(sequence, options = {}) {
       let source = asked === null || !atEnds || asked.atoms.some((atom) => atom.leaving) ? asked
         : { ...asked, atoms: asked.atoms.map((atom) => ({ ...atom,
           leaving: protein ? atom.name === "OXT" : atom.name === "OP3" || atom.name === "O3P" })) };
+      // (only boltz2, openbind0 and esmfold2 drop every flagged atom. The rest drop the link's own - OCS keeps its OD2,
+      // 8OG its OP2 - and all but protenix's lineage drop it unflagged too; where the CCD flags another link atom, as
+      // for IAS, its flags stand. alphafold3-colabfold 3.1.20 atom_layout.py:661, opendde 1.1.1 json_parser.py:172;
+      // colabfold-cpp f54106c)
+      if (asked !== null && options.modifiedAsOneToken !== true && !atEnds && options.modifiedTerminalLast !== true) {
+        const flagged = asked.atoms.some((atom) => atom.leaving);
+        const link = protein ? "OXT" : "OP3";
+        let drops = false;
+        for (const atom of source.atoms) {
+          if (atom.name === link) drops = atom.leaving === true || (!flagged && options.protenixConformers !== true);
+        }
+        const gone = new Set();   // (...and the group at a declared bond, as for a ligand)
+        for (const bond of options.bonds ?? []) {
+          for (const end of [bond.from, bond.to]) {
+            if (options.declaredBondLeavingAtoms === true && end.asym === chainIndex && end.residue === at + 1) {
+              for (const k of leavingGroups(source, 0, source.atoms.length, end.atom, 1)) gone.add(k);
+            }
+          }
+        }
+        if (drops) {
+          source = { ...source, atoms: source.atoms.map((atom, k) => ({ ...atom, leaving: atom.name === link || gone.has(k) })) };
+        }
+      }
       // (IntelliFold-2 and chai-1, `modifiedNucleotideKeepsOp3`: a modified nucleotide keeps its OP3 mid-chain -
       // IntelliFold's parse_ccd_residue keeps every CCD heavy atom but OXT, chai-lab keeps a non-standard base's OP3)
       if (source !== null && !protein && options.modifiedNucleotideKeepsOp3 === true) {
@@ -390,7 +465,9 @@ export function featuriseProtein(sequence, options = {}) {
       if (modification !== null && asked.standard === true) modification.standard = true;
       residues.push({
         // a modified residue's letter is its dictionary parent's (see parseCcdComponent)
-        code: (modification !== null && parentLetter(modification.parent, chainKinds[chainIndex])) || chain[at],
+        // (...but the Protenix family's query row has the letter typed there: `ccdRestype`, colabfold-cpp dcaf5ec)
+        code: (modification !== null && options.ccdRestype !== true
+               && parentLetter(modification.parent, chainKinds[chainIndex])) || chain[at],
         kind: chainKinds[chainIndex],
         // 🔴 THE TERMINAL RULE IS AT THE OTHER END FOR A NUCLEOTIDE. A protein
         // residue takes its extra atom (OXT) at the chain's LAST residue; a
@@ -457,8 +534,26 @@ export function featuriseProtein(sequence, options = {}) {
   // not run.
   // ...over RESIDUES, not tokens: chain identity is a property of the residue,
   // and every token of a modified one repeats it.
+  // 🔴 WHICH CHAINS ARE ONE ENTITY IS EACH LAB'S RULE, NOT THE LETTERS ALONE: a protein and its phosphorylated form,
+  // or DNA and RNA spelt alike, are two entities - "residues" compares the kind and each modification, "kind" the kind
+  // (boltz2, intellifold2), "letters" the letters alone (openbind0) (colabfold-cpp f452061)
+  const entityKey = options.entityKey ?? "residues";
+  const entityKeys = [];
+  {
+    let residue = 0;
+    chains.forEach((chain, chainIndex) => {
+      let key = entityKey === "letters" ? "" : `${chainKinds[chainIndex]}:`;
+      for (let at = 0; at < chain.length; at += 1) {
+        const { modification } = residues[residue + at];
+        key += entityKey === "residues" && modification !== null && modification.standard !== true
+          ? `(${modification.code})` : chain[at];
+      }
+      entityKeys.push(key);
+      residue += chain.length;
+    });
+  }
   const identity = residueCount === 0
-    ? null : chainIdentity(residueCount, chainLengths, chains);
+    ? null : chainIdentity(residueCount, chainLengths, entityKeys);
   const withinChain = residueCount === 0
     ? null : residueIndexPerChain(residueCount, chainLengths);
   // 🔴 THE LAST RESIDUE OF EVERY CHAIN TAKES AN OXT, not the last token of the
@@ -538,12 +633,15 @@ export function featuriseProtein(sequence, options = {}) {
       residueOfToken[token] = residue;
 
       const atoms = kind === "protein"
-        // (an unknown amino acid as the CCD's UNK where the dialect says - openbind0)
-        ? (options.ccdUnknownResidue === true && (code === "X" || !RESIDUE_TYPES.includes(code))
+        // (an unknown amino acid as the CCD's UNK where the dialect says - openbind0, chai1, the Protenix family -
+        // or as UNK without its CG - boltz2, intellifold2: colabfold-cpp bd31f6c)
+        ? ((options.ccdUnknownResidue === true || options.ccdUnknownResidue === "cb")
+            && (code === "X" || !RESIDUE_TYPES.includes(code))
           ? (isCTerminal ? UNK_CCD_CONFORMER.cTerminal : UNK_CCD_CONFORMER.internal)
           : conformerFor(code, isCTerminal))
         : (nucleicConformerFor(kind, code, isCTerminal) ?? conformerFor("X", false));
       for (const [slot, name, element, charge, x, y, z] of atoms) {
+        if (options.ccdUnknownResidue === "cb" && aatype[token] === UNK_AATYPE && name === "CG") continue;
         const flat = token * DENSE + slot;
         refMask[flat] = 1;
         refElement[flat] = element;
@@ -642,6 +740,13 @@ export function featuriseProtein(sequence, options = {}) {
         // slot 24 is the NEXT token's slot 0)
         const slotHere = slotOf(source, atom);
         if (slotHere >= DENSE) {
+          // 🔴 THE PAGE REFUSES IT BY NAME: its kernels are built for 24 slots, where cf-af3 widens Boltz-2's tokens to
+          // fit (--wide-tokens, colabfold-cpp b7ceb58 / colabfold-cuda dba764d) - and a 5' GTP that lost most of its
+          // base is not a fold of GTP. The reference exporter keeps the native featuriser's warning, byte for byte.
+          if (options.refuseDroppedAtoms === true) {
+            throw new Error(`${modification.code} has more atoms than one token's ${DENSE} slots, and this model keeps a`
+              + " modified residue in one token: fold it with the native port (which widens the token) or another model");
+          }
           console.warn(`${modification.code}: atom ${source.name} is past the token's ${DENSE} slots and is dropped`);
           continue;
         }
@@ -690,6 +795,7 @@ export function featuriseProtein(sequence, options = {}) {
       // ("modifiedProteinLetter": IntelliFold-2's - the CCD one-letter code through the PROTEIN table, else the
       // unknown amino acid, whatever the chain: 5CM ('C') is a cysteine, PSU ('U') protein UNK)
       aatype[token] = modification.standard === true ? parentAatype(kind, code)
+        : options.ccdRestype === true ? ccdRestype(modification)
         : options.modifiedProteinLetter === true ? proteinLetterAatype(modification.oneLetter)
         : options.atomizedUnknownRestype === "nucleic" || options.atomizedUnknownRestype === "aatype"
         || ((options.atomizedUnknownRestype === true || options.atomizedUnknownRestype === "chai") && kind === "protein")
@@ -793,6 +899,14 @@ export function featuriseProtein(sequence, options = {}) {
       const part = parts.findIndex((p) => atom >= p.from && atom < p.from + p.count);
       const uid = uidOfPart[part];
       aatype[token] = UNK_AATYPE;
+      // (openbind0, "aatype": OpenFold3 types every token by its residue name, a free GLU's or a free nucleotide's too -
+      // colabfold-cpp b04f861)
+      if (options.atomizedUnknownRestype === "aatype" && typeof ligand.smiles !== "string") {
+        for (const kind of ["protein", "rna", "dna"]) {
+          const letter = parentLetter(parts[part].code, kind);
+          if (letter) aatype[token] = parentAatype(kind, letter);
+        }
+      }
       // Every atom of a component is the same residue, so they share its
       // number - AF3 writes 1 for a single-residue ligand, k for a chain's k-th.
       residueIndex[token] = part + 1;
@@ -841,6 +955,9 @@ export function featuriseProtein(sequence, options = {}) {
   // atomised residue - the preceding residue to its N, and its C to the
   // following residue, each way round. Without them the phosphoserine is a
   // ligand floating beside the chain as far as the pair track is concerned.
+  // each token's chain as the job names it, before rf3 groups covalently bonded components into one model unit below:
+  // the chains a structure is written out under (colabfold-cpp d63f50f)
+  const outputAsymId = Int32Array.from(asymId);
   const bondedGroups = [
     // 🔴 A ONE-TOKEN MODIFIED RESIDUE CONTRIBUTES NO TOKEN-TOKEN BONDS. Its
     // bonds are INSIDE the token, and `base + bond.from` only means a token
@@ -904,7 +1021,8 @@ export function featuriseProtein(sequence, options = {}) {
     }
     let global = residue - 1;
     for (let before = 0; before < asym; before += 1) global += chainLengths[before];
-    if (residue < 1 || global < 0 || global >= residueCount) {
+    // (its own chain's end, not the batch's: a bond past it is refused, not moved into the next chain - colabfold-cpp 773edd1)
+    if (residue < 1 || residue > chainLengths[asym]) {
       throw new Error(`${where}: residue ${residue} is past the end of chain ${asym}`);
     }
     const span = modifiedSpans.find((one) => one.residue === global);
@@ -952,6 +1070,16 @@ export function featuriseProtein(sequence, options = {}) {
     // (a standard residue rf3 atomised for its ligand bond is still a standard residue here: AF3 featurises its bond)
     return modifiedSpans.some((one) => one.residue === global && one.standard !== true);
   };
+  // Protenix types each residue's atoms by its CCD _chem_comp.type, so a NON-POLYMER cap such as ACE inside a protein
+  // chain is a LIGAND, and its link to the chain a polymer-ligand bond the bond feature keeps (`ccdRestype`;
+  // protenix/data/core/parser.py:2545-2570, featurizer.py:483-498)
+  const isCcdLigandEnd = (end) => {
+    if (isLigandEnd(end)) return true;
+    let global = end.residue - 1;
+    for (let before = 0; before < end.asym; before += 1) global += chainLengths[before];
+    const kind = residues[global]?.modification?.type ?? "";
+    return kind !== "" && !kind.includes("PEPTIDE") && !kind.includes("DNA") && !kind.includes("RNA");
+  };
   const declaredBonds = [];
   // chai-1's declared-bond feature (dialect `declaredBondFeature`): every declared bond, whatever the rule above
   // keeps, [from][to] in the job's direction - its own matrix, separate from the token bonds
@@ -967,7 +1095,9 @@ export function featuriseProtein(sequence, options = {}) {
     if (fromLigand && toLigand) added = false;
     // (a polymer residue's bond to a ligand is AlphaFold 3's own, a modified residue's too - its tokens are atoms, and
     // AF3 3.1.16 featurises the kitchen sink's HY3 CA - HEM CHA one way; a family with a rule also adds it the other way)
-    else if (fromLigand || toLigand) added = rule !== null && isModifiedEnd(fromLigand ? bond.to : bond.from); else if (rule === "all") added = true;
+    else if (fromLigand || toLigand) added = rule !== null && isModifiedEnd(fromLigand ? bond.to : bond.from);
+    else if (options.ccdRestype === true && (isCcdLigandEnd(bond.from) || isCcdLigandEnd(bond.to))) added = true;
+    else if (rule === "all") added = true;
     else if (rule === "discontinuous"
              && !(bond.from.asym === bond.to.asym && Math.abs(bond.from.residue - bond.to.residue) <= 1)) added = true;
     // (rf3: a polymer-polymer bond from a modified residue, to any residue - atomworks keeps an atomised residue's)
@@ -978,6 +1108,23 @@ export function featuriseProtein(sequence, options = {}) {
     // covalent inhibitor's alike - and boltz2's bond-type plane reads it
     if (added && from === to) continue;
     declaredBonds.push({ from, to, order: added ? 5 : bond.order ?? 5, bothWays: added });
+  }
+  // ...and protenix and OpenDDE bond a terminal ACE or NME cap to its chain (_add_bonds_to_terminal_residues), and keep
+  // that as a token bond, declared or not (colabfold-cpp d1d3a30)
+  if (options.ccdRestype === true) {
+    for (const span of modifiedSpans) {
+      const chain = chainOfResidue[span.residue], at = withinChain[span.residue], last = chains[chain].length - 1;
+      const first = span.code === "ACE" && at === 0 ? span.residue : span.code === "NME" && at === last ? span.residue - 1 : -1;
+      if (first < 0 || last < 1 || chainKinds[chain] !== "protein") continue;
+      const tokenOf = (residue, atom) => {
+        const token = residueOfToken.indexOf(residue);
+        if (residues[residue].modification === null || residues[residue].modification === undefined) return token;
+        const slot = residues[residue].modification.atoms.findIndex((one) => one.name === atom);
+        return slot < 0 ? -1 : token + slot;
+      };
+      const from = tokenOf(first, "C"), to = tokenOf(first + 1, "N");
+      if (from >= 0 && to >= 0) declaredBonds.push({ from, to, order: 1, bothWays: true });
+    }
   }
 
   // 🔴 rf3's CHARGE ON AN ATOM A DECLARED BOND FORMS ON (`declaredBondCharge`, atomworks'
@@ -1130,7 +1277,9 @@ export function featuriseProtein(sequence, options = {}) {
       }
     }
     // ("both": OpenBind-0's - of3's filter_fully_atomized_bonds keeps a link only between two atomised residues)
-    if (options.atomizedBackboneBonds === true || options.atomizedBackboneBonds === "both") {
+    // ("protein": ESMFold2's - as true, in proteins alone)
+    if (options.atomizedBackboneBonds === true || options.atomizedBackboneBonds === "both"
+        || options.atomizedBackboneBonds === "protein") {
       const both = options.atomizedBackboneBonds === "both";
       for (const span of modifiedSpans) {
         // The span's own N and C, by name - the atom ORDER is the component's
@@ -1139,6 +1288,7 @@ export function featuriseProtein(sequence, options = {}) {
         // (a nucleotide's backbone link is the phosphodiester: its P from the previous residue, its
         // O3' to the next - the reference bonds a modified base back into its chain the same way)
         const nucleic = residues[span.residue].kind !== "protein";
+        if (nucleic && options.atomizedBackboneBonds === "protein") continue;
         const nitrogen = slotOf(nucleic ? "P" : "N");
         const carbon = slotOf(nucleic ? "O3'" : "C");
         const sameChain = (residue) => residue >= 0 && residue < residueCount
@@ -1310,8 +1460,9 @@ export function featuriseProtein(sequence, options = {}) {
   //     rosettafold3 20 20 20 ...   aatype 20
   // So the alignment keeps the PARENT residue for everyone but rf3, whose
   // atomised token is unknown wherever it appears.
-  if ((options.atomizedUnknownRestype === true || options.atomizedUnknownRestype === "chai"
-       || options.atomizedUnknownRestype === "aatype") && options.atomizedUnknownMsa !== true) {
+  // (`ccdRestype` changes the token's restype, not the alignment: the query row keeps the chain's own residue)
+  if (options.ccdRestype === true || ((options.atomizedUnknownRestype === true || options.atomizedUnknownRestype === "chai"
+       || options.atomizedUnknownRestype === "aatype") && options.atomizedUnknownMsa !== true)) {
     for (const span of modifiedSpans) {
       // (genuine Boltz-2's one-token residue reads the protein unknown in the alignment's query row - its residue
       // record's type, which its featuriser writes over the query's letter - so its profile is UNK's one-hot)
@@ -1515,7 +1666,7 @@ export function featuriseProtein(sequence, options = {}) {
   }
 
   // 🔴 A SELF-MSA IS THE QUERY ONCE, for the families whose featurisers emit depth 1 (`dedupeSelfMsa`, which reaches
-  // here as `duplicateQueryRow: false`) - and not only with no alignment: an A3M of the query alone gave the query and
+  // here as `queryOnce`) - and not only with no alignment: an A3M of the query alone gave the query and
   // its own copy, two identical rows, where af3-any-model's _dedupe_self_msa (and OpenDDE's and protenix's own
   // featurisers) leave one. Only where EVERY row is the query - beside real homologs the paired block's query is the
   // vendors' too (protenix's own 4-row A3M batch carries five rows). After the profile, which it does not change.
@@ -1549,7 +1700,7 @@ export function featuriseProtein(sequence, options = {}) {
       }
     }
   }
-  if (options.duplicateQueryRow === false && sequences > 1) {
+  if (options.queryOnce === true && sequences > 1) {
     let self = true;
     for (let at = tokens; at < sequences * tokens && self; at += 1) self = msa[at] === msa[at % tokens];
     if (self) {
@@ -1685,6 +1836,9 @@ export function featuriseProtein(sequence, options = {}) {
   }
   const overrideConformer = (token, table) => {
     if (share.get(`${asymId[token]}:${residueIndex[token]}`) > 1) return;
+    // (boltz2's one-token modified residue reads UNK or N but keeps its own conformer, whole: overwritten with the
+    // unknown residue's coordinates its bonds were up to 7 A long - colabfold-cpp a9d9cbb)
+    if (residueOfToken[token] >= 0 && residues[residueOfToken[token]].modification !== null) return;
     const entry = table[POLYMER_TYPE_NAMES[aatype[token]]];
     if (entry === undefined) return;
     for (let slot = 0; slot < DENSE; slot += 1) {
@@ -1894,6 +2048,18 @@ export function featuriseProtein(sequence, options = {}) {
     }
   }
 
+  // protenix's add_cano_seq_resname on a ligand: GDP reads G - after the MSA and the conformers, which take it as UNK
+  // (`ccdRestype`; colabfold-cpp dcaf5ec)
+  if (options.ccdRestype === true) {
+    for (const [k, ligand] of ligands.entries()) {
+      for (const part of partsOf(ligand)) {
+        if (STANDARD_COMPONENTS[part.code] !== undefined) continue;
+        aatype.fill(ccdRestype(ligand.residues === undefined ? ligand : part),
+          ligandStart[k] + part.from, ligandStart[k] + part.from + part.count);
+      }
+    }
+  }
+
   // Per-token molecule flags, which boltz2's target_feat sums (its mol-type and modified
   // conditioning) and batchFromDump has always carried from the reference's batch. Without them
   // every token read as an unmodified protein residue.
@@ -1951,8 +2117,8 @@ export function featuriseProtein(sequence, options = {}) {
         const whole = residue.modification;
         // (a standard residue rf3 atomised for its ligand bond keeps its own table: standard-components.js carries no
         // stereo column - a glycosylated Asn's CA)
-        const standard = whole.standard === true ? CHIRAL_KEYS[standardCode(residue.kind, residue.code)] : undefined;
-        if (standard !== undefined) { for (const key of standard) emit(key, where); return; }
+        // (by the component's own code, which an atomised unknown amino acid's UNK is too - colabfold-cpp eba2149)
+        if (whole.standard === true) { for (const key of CHIRAL_KEYS[whole.code] ?? []) emit(key, where); return; }
         for (const key of chiralKeysOf(whole.atoms, whole.bonds)) emit(key.map((k) => whole.atoms[k].name), where);
         return;
       }
@@ -1984,7 +2150,7 @@ export function featuriseProtein(sequence, options = {}) {
     shape: { tokens, dense: DENSE, subsets, queries: QUERIES, keys },
     aatype, profile, deletionMean,
     msa, msaMask, deletionMatrix,
-    residueIndex, tokenIndex, asymId, entityId, symId, seqMask,
+    residueIndex, tokenIndex, asymId, entityId, symId, seqMask, outputAsymId,
     refPos, refMask, refElement, refCharge, refAtomNameChars, refSpaceUid,
     displayAtomNameChars,
     // AF3 keeps these separate and they are equal for a protein-only chain:

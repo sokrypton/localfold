@@ -354,11 +354,14 @@ export function structuralBatch(batch, layout = structuralLayout(batch)) {
   const residueOfToken = take(batch.residueOfToken);
   const seqMask = Float32Array.from(layout.parent, (from) => batch.seqMask[from]);
 
+  // the residue batch's atom windows: OpenDDE cuts them once, zero-padded, on the residues' atom order (OXT last) -
+  // AlphaFold 3's shifted windows on the structural order gave the first and last atoms the wrong neighbours
+  // (colabfold-cpp f436581)
   const realAtoms = [];
-  for (let index = 0; index < size; index += 1) if (refMask[index]) realAtoms.push(index);
+  for (const slot of layout.residueAtomGather) if (slot >= 0) realAtoms.push(slot);
 
   const gathers = atomGathers({
-    tokens, dense, realAtoms, pseudoBetaSlot: layout.pseudoBetaSlot,
+    tokens, dense, realAtoms, pseudoBetaSlot: layout.pseudoBetaSlot, paddedKeys: true,
   });
 
   // 🔴 THE BOND MATRIX IS REBUILT ON THE NEW TOKENS, NOT GATHERED. It is

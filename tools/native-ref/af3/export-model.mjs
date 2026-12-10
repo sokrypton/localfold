@@ -76,6 +76,8 @@ const add = (name, value) => {
     let v;
     try { v = value[key]; } catch { continue; }
     if (typeof v === "function" || typeof v === "string") continue;
+    // (a modified residue's CCD stereocentres are read through chiralKeys, which is not exported either - entries.h)
+    if (key === "stereo" && /\.modifiedSpans\.\d+\.atoms\.\d+$/.test(name)) continue;
     add(`${name}.${key}`, v);
   }
 };
@@ -172,8 +174,17 @@ if (sequence !== "") {
   const { mergeRowAlignedChainA3ms } = await import(`${repo}/shared/input/chains.js`);
   const texts = (spec) => (spec === "" ? null : spec.split(",").map((path) => readFileSync(path.trim(), "utf8")));
   const merge = (list) => (list === null ? null : (list.length === 1 ? list[0] : mergeRowAlignedChainA3ms(list)));
-  const unpaired = texts(option("a3m", "")), paired = texts(option("paired-a3m", ""));
+  let unpaired = texts(option("a3m", "")), paired = texts(option("paired-a3m", ""));
   if (jobRequest?.alignment && (unpaired || paired)) throw new Error("the job carries its alignments; --a3m would replace them");
+  // a ColabFold complex A3M: its paired block and each chain's own rows, a copy taking its chain's (af3_export.h,
+  // colabfold-cpp 9b0064e, 5eb2e39; shared/af3/featurise/colabfold-a3m.js)
+  if (paired === null && unpaired?.length === 1) {
+    const { colabFoldComplex } = await import(`${repo}/shared/af3/featurise/colabfold-a3m.js`);
+    const kinds = jobRequest?.chainKinds ?? (option("kinds", "") === "" ? sequence.split(":").map(() => "protein")
+      : option("kinds", "").split(","));
+    const complex = colabFoldComplex(unpaired[0], sequence.split(":").filter((_, i) => kinds[i] === "protein"));
+    if (complex !== null) ({ unpaired, paired } = complex);
+  }
   let alignment = jobRequest?.alignment ?? (unpaired === null && paired === null ? null
     : (paired === null && unpaired.length === 1 ? unpaired[0] : { paired: merge(paired), unpaired: merge(unpaired) }));
   // --search: the protein chains' alignments from the ColabFold MMseqs2 server, through the page's
@@ -209,7 +220,7 @@ if (sequence !== "") {
   // --ligands=GOL,ATP (CCD codes, fetched from the RCSB), --smiles=OCC(O)CO|..., --kinds=protein,dna
   // (one per ":"-chain), --modify=SEP@3[@chain] (the position as tools/gpu/probe-modified.js takes it, chain index from 0)
   const { ccdUrl, parseCcdComponent, ligandChain } = await import(`${repo}/shared/af3/featurise/ccd-component.js`);
-  const { nameSmilesLigands, smilesComponent } = await import(`${repo}/shared/chem/component.js`);
+  const { nameSmilesLigands, smilesComponent, rdkitAromatic } = await import(`${repo}/shared/chem/component.js`);
   // a job's own userCCD first (each data_ block one component), then the RCSB
   const userComponents = new Map();
   if (jobUserCcd) {
@@ -226,7 +237,8 @@ if (sequence !== "") {
     if (CROSSLINKER_COMPONENTS[code] !== undefined) return parseCcdComponent(CROSSLINKER_COMPONENTS[code]);
     const response = await fetch(ccdUrl(code));
     if (!response.ok) throw new Error(`could not fetch ${code}: ${response.status}`);
-    return parseCcdComponent(await response.text());
+    const component = parseCcdComponent(await response.text());
+    return dialect?.rdkitCcdBonds === true ? rdkitAromatic(component) : component;
   };
   const ligands = [];
   const modifications = [];
@@ -273,11 +285,23 @@ if (dialect?.chaiTokenEmbedding === true) delete batch.bondMatrix;
 {
   const { packMsa } = await import(`${repo}/shared/af3/msa-draw.js`);
   const exported = {};
+  // (chiralKeys is read by the stereocentres below, not as a batch tensor; outputAsymId follows the batch -
+  // cuda/cpp/featurise entries.h addBatch and af3_export.h)
+  // (Boltz-2's and RoseTTAFold3's per-cell species-pairing flag rides in each packed cell, bit 17 - boltz_pool.h,
+  // rf3_pool.h - where chai-1's stays a tensor of its own: entries.h)
+  const pairedBits = batch.msaPaired !== undefined && dialect?.chaiMsaFeatures !== true;
   for (const key in batch) {
-    if (key === "msa") exported.msaPacked = packMsa(batch.msa, batch.msaMask, batch.deletionMatrix);
-    else if (key !== "msaMask" && key !== "deletionMatrix") exported[key] = batch[key];
+    if (key === "msa") {
+      exported.msaPacked = packMsa(batch.msa, batch.msaMask, batch.deletionMatrix);
+      if (pairedBits) {
+        for (let k = 0; k < exported.msaPacked.length; k += 1) if (batch.msaPaired[k]) exported.msaPacked[k] |= 1 << 17;
+        exported.msaPairedBits = 1;
+      }
+    } else if (pairedBits && key === "msaPaired") continue;
+    else if (!["msaMask", "deletionMatrix", "chiralKeys", "outputAsymId"].includes(key)) exported[key] = batch[key];
   }
   add("batch", exported);
+  add("batch.outputAsymId", batch.outputAsymId);
 }
 // chai1's tokens read ESM2 3B, which native runs (cuda/plm/esm2.cuh, --esm-bundle): each protein chain's token ids and
 // every token's row (shared/af3/featurise/esm2-input.js) - unless the batch already carries the embeddings (a dump's)
@@ -327,11 +351,13 @@ const TEMPLATES = 4;                    // the padded slot count every family fo
 if (templateSpecs.length > TEMPLATES) throw new Error("at most four template slots");
 const { templateGeometry, multichainMaskFor, coverageOf } =
   await import(`${repo}/shared/af3/featurise/template-features.js`);
+const { geometrySlot } = await import(`${repo}/shared/af3/featurise/template-input.js`);
+const { templatePolicyFor } = await import(`${repo}/shared/af3/dialect.js`);
 const slots = [];                       // {slot, mask}
 if (templateSpecs.length > 0) {
   const { buildTemplate } = await import(`${repo}/web/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/shared/af3/dialect.js`);
-  const { mergeTemplateSlots } = await import(`${repo}/shared/af3/featurise/template-input.js`);
+  const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");
   // which token each chain's residue occupies (a modified residue or ligand shifts them)
   const tokenOfResidue = new Int32Array(batch.chainOfResidue.length).fill(-1);
@@ -351,8 +377,10 @@ if (templateSpecs.length > 0) {
         text: readFileSync(path, "utf8"), chain, query: chains[index], tokens: batch.tokens, minConfidence: 0,
         tokenOf: (residue) => tokenOfResidue[(residuesOfChain[index] ?? [])[residue] ?? -1] ?? -1,
         policy: templatePolicyFor(dialect),
+        ...(dialect.rosettafold3TemplateFeatures === true ? { atomizedCenters: batch.modifiedSpans } : {}),
       });
       if (built === null) { console.log(`template ${k}: ${path} chain ${chain} dropped (this model reads no hit with a modified residue)`); return null; }
+      if (dialect.rosettafold3TemplateFeatures !== true) shareAtomisedTemplate(built.slot, batch.residueOfToken);
       console.log(`template ${k}: ${path} chain ${chain} -> query chain ${index},`
         + ` ${built.coverage.residues}/${built.coverage.of} residues`);
       return built.slot;
@@ -424,7 +452,7 @@ if (searchChains.length > 0) {
 if (extraSlotParts.length > 0) {
   const { buildTemplate } = await import(`${repo}/web/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/shared/af3/dialect.js`);
-  const { mergeTemplateSlots } = await import(`${repo}/shared/af3/featurise/template-input.js`);
+  const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");
   const tokenOfResidue = new Int32Array(batch.chainOfResidue.length).fill(-1);
   batch.residueOfToken.forEach((residue, token) => {
@@ -439,8 +467,10 @@ if (extraSlotParts.length > 0) {
         ...(t.mapping === undefined ? {} : { mapping: t.mapping }),
         tokenOf: (residue) => tokenOfResidue[(residuesOfChain[t.chain] ?? [])[residue] ?? -1] ?? -1,
         policy: templatePolicyFor(dialect),
+        ...(dialect.rosettafold3TemplateFeatures === true ? { atomizedCenters: batch.modifiedSpans } : {}),
       });
       if (built === null) { console.log(`template ${k}: ${t.label} dropped (this model reads no hit with a modified residue)`); return null; }
+      if (dialect.rosettafold3TemplateFeatures !== true) shareAtomisedTemplate(built.slot, batch.residueOfToken);
       console.log(`template ${k}: ${t.label} -> query chain ${t.chain}, ${built.coverage.residues}/${built.coverage.of} residues`
         + (t.mapping ? " (the job's mapping)" : ""));
       return built.slot;
@@ -451,11 +481,17 @@ if (extraSlotParts.length > 0) {
                                                { coverage: coverageOf(slot, batch.tokens), spanChains: false }) });
   });
 }
+// (Protenix, Mol-1, OpenDDE: each chain padded with zero slots - protenixSlotPadding)
+if (dialect.protenixTemplateSlots === true && slots.length > 1) {
+  const { protenixSlotPadding } = await import(`${repo}/shared/af3/featurise/template-input.js`);
+  protenixSlotPadding(slots.map((one) => one.slot), batch.asymId).forEach((slot, k) => { slots[k].slot = slot; });
+}
 // rf3's chirality term reads the stereocentres - four dense atom slots and an ideal improper
 // dihedral each - as the page's fold does (webgpu/af3/fold.js)
 if (dialect.chiralCentres === true) {
   const { chiralCentres } = await import(`${repo}/shared/af3/featurise/template-features.js`);
-  const chirals = chiralCentres(batch.aatype, batch.predDenseAtomMask, batch.tokens, batch.dense);
+  const chirals = chiralCentres(batch.aatype, batch.predDenseAtomMask, batch.tokens, batch.dense,
+                                batch.chiralKeys ?? null, batch.refPos ?? null);
   add("chiral.centers", Int32Array.from(chirals.centers));
   add("chiral.angles", Float32Array.from(chirals.angles));
   add("chiral.count", chirals.count);
@@ -480,11 +516,14 @@ if (dialect.chiralCentres === true) {
     let features = fusedTemplateFeatures(undefined, batch.tokens, width, dialect, undefined, false);
     if (present.length > 0) {
       features = fusedTemplateFeatures(present[0].slot, batch.tokens, width, dialect, present[0].mask, false);
+      // (each pair from the first slot that covers it - webgpu/af3/trunk/template.js, colabfold-cpp 90c1397)
       for (const more of present.slice(1)) {
         const f = fusedTemplateFeatures(more.slot, batch.tokens, width, dialect, more.mask, false);
-        for (let i = 0; i < features.length; i += 1) features[i] += f[i];
+        for (let pair = 0; pair < batch.tokens * batch.tokens; pair += 1) {
+          if (features[pair * width + 64] > 0) continue;
+          features.set(f.subarray(pair * width, (pair + 1) * width), pair * width);
+        }
       }
-      for (let i = 0; i < features.length; i += 1) features[i] /= present.length;
     }
     passes.push({ repeat: TEMPLATES, features, aatype: new Int32Array(batch.tokens) });
   } else {
@@ -492,7 +531,7 @@ if (dialect.chiralCentres === true) {
     const empty = TEMPLATES - slots.length, gap = dialect.emptyTemplateAatype ?? null;
     // (openbind0: every empty slot GAP, not the first alone - templateGapWhereNoAtoms)
     if (empty > 0 && dialect.templateGapWhereNoAtoms === true) passes.push({ repeat: empty, emptyAatype: 21 });
-    else if (empty > 0 && gap !== null) {
+    else if (empty > 0 && gap !== null && (slots.length === 0 || dialect.protenixTemplateSlots !== true)) {
       passes.push({ repeat: 1, emptyAatype: gap });
       if (empty > 1) passes.push({ repeat: empty - 1, emptyAatype: 0 });
     } else if (empty > 0) passes.push({ repeat: empty, emptyAatype: 0 });
@@ -533,7 +572,8 @@ if (dialect.chiralCentres === true) {
       add(`template.${k}.featuresVal`, val);
       add(`template.${k}.featuresK`, K);
     } else if (real) {
-      const g = templateGeometry(pass.slot, pass.mask, batch.tokens, undefined, { chai: dialect.chaiTemplates === true });
+      const g = templateGeometry(geometrySlot(pass.slot, templatePolicyFor(dialect)), pass.mask, batch.tokens, undefined,
+                                 { chai: dialect.chaiTemplates === true });
       // the distogram as each pair's bin (-1 for none): it is one-hot, and as 4-byte floats it was 156 bytes a pair -
       // 160 MB at 1,020 tokens, whose conversion, copy and write were 0.63 s of the export where the geometry is 0.16
       const bins = g.distogram.length / (batch.tokens * batch.tokens), bin = new Int32Array(batch.tokens * batch.tokens).fill(-1);

@@ -224,12 +224,22 @@ describe("loop terminators", () => {
     assert.ok(parsed.atoms.every((atom) => Number.isFinite(atom.x)));
   });
 
-  it("does not take a short line for a row of the loop", () => {
+  // 🔴 A SHORT LINE IS REFUSED, NOT TAKEN FOR THE END OF THE TABLE: a row may run over several lines in mmCIF, so a
+  // line with too few values is the start of one, and a row left unfinished is an error naming the category
+  // (colabfold-cpp e305c75) - where the old reader ended the loop there and silently dropped what followed
+  it("refuses a row with the wrong number of values", () => {
     const withJunk = GOL.replace(
       "GOL H11 H11 H 0 1 N N N N N N 30.000 3.000 31.000 -1.300 -1.700 0.000  H11 GOL 7",
       "GOL H11 H11 H 0 1 N N N N N N 30.000 3.000 31.000 -1.300 -1.700 0.000  H11 GOL 7\nGOL X");
-    const parsed = parseCcdComponent(withJunk);
-    assert.equal(parsed.atoms.length, 6);
+    assert.throws(() => parseCcdComponent(withJunk), /_chem_comp_atom row \d+ does not have one value for each/);
+  });
+
+  it("reads a wrapped row, a comment and a blank line inside a loop, and a primed name", () => {
+    const row = "GOL H11 H11 H 0 1 N N N N N N 30.000 3.000 31.000 -1.300 -1.700 0.000  H11 GOL 7";
+    const wrapped = GOL.replace(row, "# a comment\n\nGOL H11 H11 H 0 1 N N N N N N\n30.000 3.000 31.000 -1.300 -1.700 0.000  H11 GOL 7");
+    assert.deepEqual(parseCcdComponent(wrapped), parseCcdComponent(GOL));
+    const quoted = GOL.replaceAll(`"O3'"`, `'O3''`);
+    assert.deepEqual(parseCcdComponent(quoted).atoms.map((a) => a.name), parseCcdComponent(GOL).atoms.map((a) => a.name));
   });
 });
 
@@ -244,9 +254,10 @@ describe("CCD component", () => {
     assert.deepEqual(gol.atoms.map((a) => a.name), ["C1", "O1", "C2", "O2", "C3", "O3'"]);
     assert.deepEqual(gol.atoms.map((a) => a.element), [6, 8, 6, 8, 6, 8]);
     // `leaving` marks an atom the polymer loses on forming a peptide bond; a
-    // glycerol has none, being a ligand. See polymerResidue.
+    // glycerol has none, being a ligand. See polymerResidue. (The coordinates are the ideal ones centred on the heavy
+    // atoms, as colabfold-cpp 8d873e0 reads them: the file's -0.665 and 0.295, less the centre's y and z.)
     assert.deepEqual(gol.atoms[0],
-      { name: "C1", element: 6, charge: 0, leaving: false, stereo: false, x: -1.249, y: -0.665, z: 0.295 });
+      { name: "C1", element: 6, charge: 0, leaving: false, stereo: false, x: -1.249, y: -0.653, z: 0.309 });
   });
 
   it("prefers the ideal conformer over the model one", () => {

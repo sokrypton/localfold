@@ -141,7 +141,7 @@ export const BACKBONE_SLOTS = [
   [0, 0, 0],
 ];
 
-const slotOf = (table, code) => (code >= 0 && code < table.length ? table[code] : table[20]);
+export const slotOf = (table, code) => (code >= 0 && code < table.length ? table[code] : table[20]);
 
 /**
  * A layout's per-residue tables. AF3 varies both by residue type (a nucleotide
@@ -601,8 +601,11 @@ export function rosettafold3TemplateFeatures(template, asymMask2d, tokens) {
     }
   }
 
-  // ...and the noise level, which is one number for the whole tensor.
-  const noiseLevel = (Math.log(1e-4 / 16) + 1.2) / 1.5;
+  // ...and the noise level, which is one number for the whole tensor: RF3 inference conditions every template token at
+  // noise scale 1e-5 (rf3/inference_engines/rf3.py:251,309-311; configs/inference_engine/rf3.yaml:17) and the pair
+  // feature is the JOINT scale sqrt(ns_i^2 + ns_j^2) through AF3's noise-level transform
+  // (rf3/model/layers/pairformer_layers.py:730-734) - colabfold-cpp 64e8370
+  const noiseLevel = (Math.log(Math.sqrt(2) * 1e-5 / 16) + 1.2) / 1.5;
 
   const output = new Float32Array(tokens * tokens * width);
   for (let i = 0; i < tokens; i += 1) {

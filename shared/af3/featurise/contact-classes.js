@@ -27,7 +27,8 @@ export function af3ContactClasses(batch, tokens) {
   const classes = new Int32Array(tokens).fill(CLASS_PROTEIN);
   for (let token = 0; token < tokens; token += 1) {
     const restype = batch.aatype[token];
-    if (restype >= FIRST_NUCLEIC) classes[token] = CLASS_NUCLEIC;
+    // (a modified base may be typed UNK, so its chain's kind decides too - colabfold-cpp dcaf5ec)
+    if (restype >= FIRST_NUCLEIC || batch.isDna?.[token] || batch.isRna?.[token]) classes[token] = CLASS_NUCLEIC;
     else if (restype < PSEUDO_BETA_RESIDUES.length) classes[token] = CLASS_AMINO + restype;
   }
   for (const span of batch.ligandSpans ?? []) {

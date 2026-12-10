@@ -396,6 +396,57 @@ export function filterByConfidence(map, structure, minimum, confidenceOf) {
  *                atomMask: Float32Array, covered: number, atoms: number}>} slots
  * @returns {object} one slot of the same shape
  */
+/**
+ * An atomised query residue's atom tokens all read that residue's template row: AF3 and Protenix gather template
+ * features by standard_token_idxs, which repeats the residue's index for each of its atom tokens
+ * (alphafold3/model/features.py:250,269; protenix/data/template/template_featurizer.py:205, the same line in Mol-1 and
+ * OpenDDE), and OpenFold3, IntelliFold and Chai-1 repeat it too - every family but rf3, which has its own rule
+ * (buildTemplate's atomizedCenters). colabfold-cpp af3_export.h, 111377f and 802346e. In place.
+ *
+ * @param {{aatype: Int32Array, atomPositions: Float32Array, atomMask: Float32Array}} slot
+ * @param {ArrayLike<number>} residueOfToken
+ */
+export function shareAtomisedTemplate(slot, residueOfToken) {
+  const firstToken = new Map();
+  for (let token = 0; token < residueOfToken.length; token += 1) {
+    const residue = residueOfToken[token];
+    if (residue < 0) continue;
+    if (!firstToken.has(residue)) { firstToken.set(residue, token); continue; }
+    const first = firstToken.get(residue);
+    slot.aatype[token] = slot.aatype[first];
+    slot.atomMask.copyWithin(token * NUM_DENSE, first * NUM_DENSE, (first + 1) * NUM_DENSE);
+    slot.atomPositions.copyWithin(token * NUM_DENSE * 3, first * NUM_DENSE * 3, (first + 1) * NUM_DENSE * 3);
+  }
+}
+
+/**
+ * Protenix's per-chain slot padding (dialect.protenixTemplateSlots): in every slot after the first, a chain that slot
+ * does not cover reads restype 0, not GAP - each chain is padded to max_templates with zero slots before the chains are
+ * concatenated (protenix/data/template/template_featurizer.py:150-195; colabfold-cpp 90d6a17). Returns new slots.
+ *
+ * @param {object[]} slots the present slots, in order
+ * @param {ArrayLike<number>} asymId
+ */
+/**
+ * The slot a template's geometry is measured from: OpenBind-0 types a modified residue UNK with its N, CA, C and CB in
+ * ALA's slots (policy "unk_restype"), and OpenFold3 measures it from that CB and backbone frame - read as UNK, its
+ * pseudo-beta would be N and its frame none (openfold3 template.py:102-151; colabfold-cpp adf07ba).
+ */
+export function geometrySlot(slot, policy) {
+  if (policy?.modified !== "unk_restype") return slot;
+  return { ...slot, aatype: Int32Array.from(slot.aatype, (v) => (v === 20 ? 0 : v)) };
+}
+
+export function protenixSlotPadding(slots, asymId) {
+  return slots.map((slot, k) => {
+    if (k === 0) return slot;
+    const covered = new Set();
+    for (let t = 0; t < slot.aatype.length; t += 1) if (slot.aatype[t] !== GAP_AATYPE) covered.add(asymId[t]);
+    const aatype = Int32Array.from(slot.aatype, (v, t) => (covered.has(asymId[t]) ? v : 0));
+    return { ...slot, aatype };
+  });
+}
+
 export function mergeTemplateSlots(slots) {
   if (slots.length === 0) throw new Error("no template slots to merge");
   if (slots.length === 1) return slots[0];

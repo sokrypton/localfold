@@ -30,6 +30,7 @@
  */
 
 import { chaiTokenise } from "./chai-msa.js";
+import { AF3_RNA_MSA_CODES } from "./msa-features.js";
 
 const GAP = 21;
 
@@ -87,7 +88,7 @@ export function splitMerged(text, lengths, chainIds, keepGapRows = false) {
  * unpairedProfile}` or one string). The unpaired block is read BEFORE deduplication against the paired one
  * (`unpairedProfile`), which is the raw per-chain file a genuine run reads.
  */
-export function perChainTexts(alignment, sequences, kinds, coversNucleic) {
+export function perChainTexts(alignment, sequences, kinds, coversNucleic, refusesUnequal = false) {
   const lengths = [], ids = [];
   sequences.forEach((one, c) => {
     if (coversNucleic || (kinds[c] ?? "protein") === "protein") { lengths.push(one.length); ids.push(c + 1); }
@@ -100,7 +101,13 @@ export function perChainTexts(alignment, sequences, kinds, coversNucleic) {
   if (typeof alignment === "string") return { paired: sequences.map(() => ""), unpaired: split(alignment, false) };
   // a job's own per-chain texts (mergeJobAlignments), as they are - the native exporter's chainPaired / chainUnpaired
   // (af3_export.h), which every family builder there reads whenever the job carries alignments
-  if (alignment.perChain !== undefined) return { paired: alignment.perChain.paired.slice(), unpaired: alignment.perChain.unpaired.slice() };
+  // - and an AF3 pipeline's raw hits, paired by species and written back row-aligned where they were not (af3_export.h,
+  // colabfold-cpp fc7437d: rowAlignBySpecies)
+  if (alignment.perChain !== undefined) {
+    const aligned = alignment.perChain.bySpecies?.[refusesUnequal ? "equalOnly" : "unequal"] ?? null;
+    if (aligned !== null) return { paired: aligned.paired.slice(), unpaired: aligned.unpaired.slice() };
+    return { paired: alignment.perChain.paired.slice(), unpaired: alignment.perChain.unpaired.slice() };
+  }
   return {
     paired: alignment.paired ? split(alignment.paired, true) : sequences.map(() => ""),
     unpaired: split(alignment.unpairedProfile ?? alignment.unpaired ?? "", false),
@@ -258,17 +265,29 @@ export function applyBoltzMsa(b, msas, if2 = false) {
 // ------------------------------------------------------------------------------------------------------ RoseTTAFold3
 
 /** one entity's a3m rows, parsed (capitals and '-' columns, the lower-case before a column its count) */
-function rf3EntityMsa(paired, unpaired, sequence) {
+function rf3EntityMsa(paired, unpaired, sequence, rna = false) {
   const P = fastaRecords(paired), U = fastaRecords(unpaired);
   const strip = (s) => s.replace(/^[ \t\r]+|[ \t\r]+$/g, "");
   const rows = [];
-  P.forEach((record, r) => rows.push([strip(record.row), r ? String(900000 + r) : ""]));
+  // (a row with no aligned residue is ColabFold's placeholder for an organism this chain lacks: atomworks treats it as
+  // a missing species - colabfold-cpp 5cf24f2)
+  P.forEach((record, r) => { if (/[A-Z]/.test(record.row)) rows.push([strip(record.row), r ? String(900000 + r) : ""]); });
   for (let r = rows.length === 0 ? 0 : 1; r < U.length; r += 1) rows.push([strip(U[r].row), ""]);
   let kept = rows.filter((one) => one[0] !== "");
   if (kept.length === 0) kept = [[sequence, ""]];
   kept = kept.slice(0, 10000);
   const parsed = kept.map((one) => chaiTokenise(one[0]));
   const width = Math.max(0, ...parsed.map((one) => one.tokens.length));
+  // (an RNA chain's letters; T reads U, as in atomworks - colabfold-cpp 7d0a3b9)
+  if (rna) {
+    kept.forEach((one, r) => {
+      parsed[r].tokens = [];
+      for (const ch of one[0]) {
+        const code = ch === "-" ? GAP : ch >= "A" && ch <= "Z" ? AF3_RNA_MSA_CODES[ch === "T" ? "U" : ch] : -1;
+        if (code >= 0) parsed[r].tokens.push(code);
+      }
+    });
+  }
   const m = { rows: kept.length, width, msa: new Int32Array(kept.length * width).fill(GAP),
               ins: new Int32Array(kept.length * width), padded: new Uint8Array(kept.length * width),
               tax: ["query", ...kept.slice(1).map((one) => one[1])], anyPaired: new Uint8Array(kept.length), isPaired: null };
@@ -373,12 +392,14 @@ export function applyRf3Msa(b, sequences, kinds, paired, unpaired) {
   const keys = [], chainEntity = new Map();
   let entities = [];
   sequences.forEach((sequence, c) => {
-    if ((kinds[c] ?? "protein") !== "protein") return;
+    // (protein and RNA chains: an RNA chain's alignment reaches the model, as its msa_path does in RF3 - 7d0a3b9)
+    const kind = kinds[c] ?? "protein";
+    if (kind !== "protein" && kind !== "rna") return;
     const pp = paired[c] ?? "", up = unpaired[c] ?? "";
     if (fastaRecords(pp).length < 2 && fastaRecords(up).length < 2) return;
     const key = `${sequence}\u0000${pp}\u0000${up}`;
     let at = keys.indexOf(key);
-    if (at < 0) { keys.push(key); entities.push(rf3EntityMsa(pp, up, sequence)); at = keys.length - 1; }
+    if (at < 0) { keys.push(key); entities.push(rf3EntityMsa(pp, up, sequence, kind === "rna")); at = keys.length - 1; }
     chainEntity.set(c, at);
   });
   if (entities.length === 0) return false;
@@ -465,11 +486,16 @@ function pxDedup(m) {
   m.seqs.forEach((s, i) => { const key = s.replace(/[a-z]/g, ""); if (!seen.has(key)) { seen.add(key); seqs.push(s); descs.push(m.descs[i]); } });
   return { seqs, descs };
 }
-/** Protenix's codes (20 amino acids, UNK 20, RNA A G C U N 21-25, DNA 26-30, gap 31); -1 an insertion */
+/**
+ * Protenix's codes (20 amino acids, UNK 20, RNA A G C U N 21-25, DNA 26-30, gap 31); -1 an insertion. A nucleic chain's
+ * other capitals are its N (protenix/data/constants.py:350-369 MSA_RNA_SEQ_TO_ID, MSA_DNA_SEQ_TO_ID: A-Z first;
+ * colabfold-cpp 0b70dfb, bd61fd5)
+ */
 function pxCode(c, kind) {
   if (c === "-") return 31;
-  if (kind === "rna") return { A: 21, G: 22, C: 23, U: 24, N: 25 }[c] ?? -1;
-  if (kind === "dna") return { A: 26, G: 27, C: 28, T: 29, N: 30 }[c] ?? -1;
+  const capital = c >= "A" && c <= "Z";
+  if (kind === "rna") return { A: 21, G: 22, C: 23, U: 24 }[c] ?? (capital ? 25 : -1);
+  if (kind === "dna") return { A: 26, G: 27, C: 28, T: 29 }[c] ?? (capital ? 30 : -1);
   const special = { B: 3, Z: 6, U: 4, J: 20, O: 20, X: 20 }[c];
   if (special !== undefined) return special;
   const k = "ARNDCQEGHILKMFPSTWYV".indexOf(c);
