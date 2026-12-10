@@ -1,6 +1,6 @@
 # The page: layout, templates, the archive, and the progress bar
 
-`index.html`, `web/`, and the tools that drive them -
+`index.html`, `app/`, and the tools that drive them -
 `tools/fold-in-page.py`, `tools/mobile-layout.py`, `tools/model-terms.py`.
 
 ## Templates, from the page
@@ -9,7 +9,7 @@
 row's `⋮`, beside the modified residues, because the two are the same kind of
 thing: set on ONE chain, changing what is folded, and invisible on the row - so
 the badge counts both. It takes one source - `1abc`, `1abc_A` or a UniProt accession, one field because it
-is one question - fetched by `web/template-source.js` from the RCSB or AlphaFold
+is one question - fetched by `app/template-source.js` from the RCSB or AlphaFold
 DB and turned into a slot over the complex's TOKENS. The row shows what it
 covered, because a template covering 17 of 120 residues folds perfectly well and
 says nothing about it. Measured on a 53-residue target with 1QYS_A: ipTM 0.324
@@ -102,7 +102,7 @@ assertion is `innerWidth == the width asked for`. Nor can a size check see an
 OVERLAP, or a `1fr` grid track squeezed to nothing - the entity row's sequence
 box measured 0px at 320 with "PIA" set one letter per line, and every fit check
 passed. Nor can it see a page that is ready to be measured: `processFiles` is
-defined while `initializeApp` is still running and before `web/app.js` (a
+defined while `initializeApp` is still running and before `app/app.js` (a
 module) has run at all, and called in that window it resolves having loaded
 NOTHING. Wait for `#predict` to be enabled, which is the last thing to happen.
 
@@ -130,7 +130,7 @@ characters - four is the RCSB, anything else AlphaFold DB. It reads well and it
 is right most of the time, and both of its failures are silent: a
 four-character accession goes to the wrong server, and a typo'd PDB id becomes
 an AlphaFold DB lookup whose 404 names a database nobody chose. The dropdown -
-`TEMPLATE_KINDS` in `web/entities.js` - carries **PDB entry**, **AlphaFold
+`TEMPLATE_KINDS` in `app/entities.js` - carries **PDB entry**, **AlphaFold
 DB**, **From the MSA search** (which was a checkbox that silently overrode the
 box beside it) and **Upload a structure** (which had no way to be named at
 all). `fetchStructure(text, {kind})` takes the kind; `parseSource`'s
@@ -247,7 +247,7 @@ ever laid out.
 ## The archive, and the round trip back in
 
 🔴 **"DOWNLOAD ALL" WRITES THE AF3 SERVER'S ARCHIVE, AND THE UPLOAD BOX READS
-IT BACK.** `web/zip.js` is a writer and a reader in one file; `web/fold-archive.js`
+IT BACK.** `app/zip.js` is a writer and a reader in one file; `app/fold-archive.js`
 assembles the members. Checked against `tools/fixtures/fold_2026_09_01_10_17.zip` in the repo
 root: `full_data_0.json` and `job_request.json` match key for key, and
 `summary_confidences_0.json` carries nine of its ten. The tenth, `has_clash`, is
@@ -262,7 +262,7 @@ since an object of zeros would be read as the model's opinion. The archive
 recovered its TOKEN COUNT from `confidence.predictedAlignedError.length`, so the
 button reported *"Cannot read properties of undefined (reading 'length')"*,
 which names neither the model nor the field. `tools/fold-in-page.py --download`
-presses it, reads the zip BACK through `web/zip.js` and prints its members and
+presses it, reads the zip BACK through `app/zip.js` and prints its members and
 `full_data`'s keys - because "a zip was written" is not "the fold's numbers are
 in it".
 
@@ -291,7 +291,7 @@ one file a reader is most likely to parse. It is `atom_certainty` there, and the
 PAE is omitted rather than written from an absent matrix.
 
 🔴 **AND A LIGAND IS A CHAIN THE SCORES COUNT AND `chainLengths` DOES NOT.**
-`web/app.js` builds `chainLengths` as `chains.map((chain) => chain.length)` -
+`app/app.js` builds `chainLengths` as `chains.map((chain) => chain.length)` -
 the POLYMER rows - while the confidence scores are keyed by asym id, and
 AlphaFold 3 gives a ligand one of its own. So a 58-residue protein folded with
 GOL reached `summaryConfidencesJson` as ONE chain against TWO scored asym ids,
@@ -335,7 +335,7 @@ Seven families share that writer, so all seven wrote an anonymous file with a
 pLDDT-shaped column nothing labelled. 🔴 **THE HEADER IS A CALLER'S, AND IN TWO
 PARTS FOR A REASON**: the page supplies the model - `modelName`, never a
 literal, since an OpenBind-0 fold claiming to be AlphaFold 3 is worse than an
-anonymous one - and `web/af3-model.js` adds the B-factor line only where
+anonymous one - and `app/af3-model.js` adds the B-factor line only where
 `result.scores.plddt` exists, because a family on this graph with no confidence
 head writes zeros there and the word would be the mislabelling EF2-fast's own
 REMARK exists to prevent. `toPdb` emits nothing unless asked, which is what
@@ -396,7 +396,7 @@ nothing recorded from
 where, so "is this current?" could only be answered by diffing 800 KB of
 minified JavaScript against a build. `python3 tools/sync-py2dmol.py` runs
 upstream's own `tools/bundle.py build`, copies the four, and stamps the commit
-and each file's hash into `web/vendor/SOURCE.md`; `--check` says whether the
+and each file's hash into `app/vendor/SOURCE.md`; `--check` says whether the
 mirror has drifted. Never edit the mirror.
 
 🔴 **AND BOTH BUNDLES ARE NEEDED, WHICH THE SIZES HIDE.** `full` is the website
@@ -429,7 +429,7 @@ position 3, written out by `toPdb`, loaded into the viewer:
 
 So nine rows of that matrix addressed nothing and every residue after the
 modification read somebody else's. `viewerTokens` / `matrixForViewer` in
-`web/prediction-results.js` are the map and the gather, and `onBatch` (added to
+`app/prediction-results.js` are the map and the gather, and `onBatch` (added to
 `foldAf3`) is how the LIVE contact map gets the same treatment - it arrives per
 recycle, long before the batch is returned.
 
@@ -940,8 +940,8 @@ re-asked so it does not go on advertising the old one.
 
 ### State, for whoever picks up the saved session
 
-**Where it lives.** `web/fold-session.js` is the store, `rememberSessionWhenSettled`
-/ `offerSession` / `restoreSession` in `web/app.js` are the three verbs, and the
+**Where it lives.** `app/fold-session.js` is the store, `rememberSessionWhenSettled`
+/ `offerSession` / `restoreSession` in `app/app.js` are the three verbs, and the
 row is `#session` in `index.html`, under the status line and outside
 `#viewer-container` on purpose. Upstream: `py2Dmol 6ee50b8` split
 `buildViewerState` from the download and exported both; `py2Dmol db883b6` fixed
@@ -1009,7 +1009,7 @@ to be retyped out of the request file by hand. A format written in one place
 and read in none drifts, which is how the templates and then the modifications
 came to reach the fold and not the file, twice in a week.
 
-`web/job-json.js` now holds both halves - `jobRequestJson` moved there out of
+`app/job-json.js` now holds both halves - `jobRequestJson` moved there out of
 `fold-archive.js`, which re-exports it - and `jobFromJson` reads a job back.
 
 🔴 **"THE AlphaFold 3 FORMAT" IS TWO FORMATS.** They differ in every field that
@@ -1398,10 +1398,10 @@ falling, and the arc still snapped back ONCE: the delta's store reports
 "0 / 43 MiB" the moment it opens, before the base has a manifest, and the next
 update says "0 / 116" - the same bytes, a third of the arc. A manifest is
 compiled in rather than fetched, so the base's total is seeded before the first
-report. Only when it is actually going to be fetched: web/esmfold2-model.js's
+report. Only when it is actually going to be fetched: app/esmfold2-model.js's
 rule for its language model, from the other direction.
 
-web/esmfold2-model.js has had the one-stream rule since its own 347 MiB
+app/esmfold2-model.js has had the one-stream rule since its own 347 MiB
 download, and this is the second place to need it. They are not shared yet -
 that one must also STOP reporting when the load ends, its tower going on
 streaming through the fold, which nothing here does.
@@ -1686,7 +1686,7 @@ the symptom is not an error: it is the MSA panel never wiring itself up.
 
 🔴 **AND `#loadAsFramesCheckbox` IS ON OUR OWN FOLD PATH, WHICH IS THE ONE THAT
 WOULD HAVE HURT.** `processFiles` - reached by `window.py2dmolLoadFiles`, which
-is how `web/app.js` puts a prediction on screen - reads `p.checked` with no
+is how `app/app.js` puts a prediction on screen - reads `p.checked` with no
 guard at all. Measured by deleting it:
 
 ```
@@ -1734,7 +1734,7 @@ derivation below still stands and still guards anything else that falls out of
 use; what follows is why it was written.
 
 `py2Dmol.embed.min.js` was loaded by `single.html` and `proteinhunter.html`, both
-**held back at `b0dc258`** and retired for good on 2026-11-16. `web/` is copied wholesale, so their bundle
+**held back at `b0dc258`** and retired for good on 2026-11-16. `app/` is copied wholesale, so their bundle
 shipped on every deploy to be fetched by nobody: the second-largest file on a
 site Pages caps at a gigabyte.
 
@@ -1745,7 +1745,7 @@ bundle would have made it one line plus a `sync-py2dmol.py` run against an
 upstream checkout that is not on this machine.
 
 So `build_site.py` derives it instead: after the copy, a top-level file in
-`dist/web/vendor/` that no shipped `.html`, `.js` or `.css` names is removed
+`dist/app/vendor/` that no shipped `.html`, `.js` or `.css` names is removed
 from **`dist/`**, and the build says so.
 
 ```
@@ -1775,7 +1775,7 @@ to ours, with `alphafold_input.json` the extra kitchen-sink from
 lack, and nothing here was edited.
 
 `tools/fold-in-page.py --job=<path>` folds one the way a reader would: it drops
-the file on the page, lets `web/job-json.js` fill the entity rows, and presses
+the file on the page, lets `app/job-json.js` fill the entity rows, and presses
 Fold. Nothing in the tool sets a sequence, a ligand or a modification - all of
 that comes out of the file, or the run would be testing this script's reading
 of the format instead of the page's.
@@ -1817,7 +1817,7 @@ rule `shared/af3/chain-geometry.js` applies to every fold the page draws.
 (`kras_g12c_sotorasib`, `rnaseb_glycosylated`, and the kitchen-sink
 `alphafold_input`) - covalent chemistry this port does not build. Two are
 modified BASES: `methylated_dna` (8 x 5CM across two strands) and `modified_rna`
-(PSU, 5MC, OMG). That second refusal is not conservatism - `web/entities.js`
+(PSU, 5MC, OMG). That second refusal is not conservatism - `app/entities.js`
 states the mechanism, and it is worth quoting because it is the shape of the fix:
 the modified-residue path *resolves the parent through the amino-acid table*, so
 a modified base would be featurised as a modified amino acid and fold to
@@ -1829,7 +1829,7 @@ from nine to eleven, and it needs `test:batch` rather than a fold to prove.
 "All nine fold" is not "all nine save correctly". The archive is the file a
 reader hands back to reproduce a fold, and the only thing that had ever checked
 it was `fold-in-page.py --job-round-trip` - which reads the archive back through
-`web/job-json.js`, **the module that wrote it**. A writer and a reader that
+`app/job-json.js`, **the module that wrote it**. A writer and a reader that
 share a mistake agree perfectly; that is exactly the shape of the SMILES bug in
 docs/SMILES.md, a benzene written as a CCD code and read back as one,
 round-tripping in silence into cyclohexane.
@@ -2081,7 +2081,7 @@ class arm green, which is exactly why the pixels are measured).
 
 `python/localfold/server.py` runs this page in a headless Chrome on a Colab
 runtime and serves it to a reader's browser, which asks it to fold
-(`?backend=native&t=…`, `remoteBackend`/`foldOnBackend` in `web/app.js`). The
+(`?backend=native&t=…`, `remoteBackend`/`foldOnBackend` in `app/app.js`). The
 first version answered `POST /fold` with the finished structure. That is
 correct and it is also **a page that sits blank for the whole fold**: no
 progress bar, no status line, no sampler frames - every one of which the page
@@ -2089,7 +2089,7 @@ was drawing perfectly, on the other machine, where nobody could see it.
 
 🔴 **WHAT TRAVELS IS THE PAGE'S OWN CALLS, NOT A SECOND FOLD PATH.**
 `remoteTap(kind, payload)` is called from `status()`, `progress()` and both
-`drawLiveFrame` closures, and hands each event to `web/native-bridge.js`. The
+`drawLiveFrame` closures, and hands each event to `app/native-bridge.js`. The
 reader's page replays them in order: `status` → `status()`, `progress` →
 `progress()`, `frame` → a frame appended to the viewer. There is no
 remote-only rendering path to keep in step with the real one, which is the
@@ -2142,7 +2142,7 @@ the runtime page reads `/out?since=` and posts `/up`. `fold`, `stop` and
 **WHAT LEFT THE BACKEND WITH IT**: the `#predict` click, the status-line word
 list that decided a fold had failed, the download-button readback, the
 `__foldState` watch and the three tap drains - about 180 lines of CDP driving
-a page by imitation. All of it is in `web/native-bridge.js` now, where setting
+a page by imitation. All of it is in `app/native-bridge.js` now, where setting
 a control is setting a control. **CDP keeps the two jobs only it can do**:
 start the browser, and say what card it got.
 
@@ -2451,7 +2451,7 @@ been acted on. The page states it instead: `window.__foldState = {running,
 since}`, written at the top of `fold()` and in its `finally`, compared against
 a click time taken from **the page's own clock**. Two blocking folds back to
 back now answer in 11.7 s and 1.05 s. That watch lives in `runFold`
-(`web/native-bridge.js`) now, where both clocks are the same one.
+(`app/native-bridge.js`) now, where both clocks are the same one.
 
 ## The Colab setup minute, measured on a T4 - and the three ways of cutting it that do not work
 
@@ -3148,7 +3148,7 @@ that reader takes a list to mean the server dialect, and takes the server
 dialect only at version 1), so the entity conversion is not re-implemented in
 Python. The result is AF3's own per-token pLDDT, PAE, contact probabilities,
 token layout and the alignment used; the reader builds its prediction from them
-(`jaxPrediction` in web/app.js) and records it, so the scores card, the archive
+(`jaxPrediction` in app/app.js) and records it, so the scores card, the archive
 download and the saved session behave as they do for a local fold.
 
 What reaches it from the page: the model (resolved - the PLM row's ESMFold2
@@ -3288,7 +3288,7 @@ was missing was the slot:
 
 - **the page** builds one atom37 slot over the complex: each templated chain
   through `buildTemplate` at its own residue offset, the rest gap, merged by
-  `mergeAtom37Templates` (web/template-source.js). That is AlphaFold's own
+  `mergeAtom37Templates` (app/template-source.js). That is AlphaFold's own
   multimer layout - one template per chain along the residue axis - and
   `asymId` keeps two files from claiming a relative placement. One template a
   chain; a second on the same chain is refused.
@@ -3733,7 +3733,7 @@ The same Chrome binary runs a typed-array JavaScript loop in **485 ms there and
 host-side JavaScript, and the page had one fold that was mostly that.
 
 🔴 **AF2's CONTACT MAP WAS HALF OF AN AF2 FOLD ON THE PAGE.** Every pass,
-`web/app.js` asked for the pair representation back (`pairHost`, `L^2 * 128`
+`app/app.js` asked for the pair representation back (`pairHost`, `L^2 * 128`
 floats, 35 MB at 261) and ran the distogram head over it in JavaScript
 (`L^2 * 128 * 64` multiply-adds) in a `setTimeout` on the main thread - between
 the fold's own steps, so it delayed them rather than overlapping. With it
@@ -3811,7 +3811,7 @@ fold at 255 residues, 8.9 for ESMFold2, 12.0 for AF2. Most of it was repeats.
 and JSON has no references, so every object the prediction reaches twice was
 written twice: an AF2 pass holds its structure and confidences in its wrapper
 AND in `pass`, and `contactSource` is one of those passes again.
-`encodePrediction` (web/native-bridge.js) now writes a repeated object or typed
+`encodePrediction` (app/native-bridge.js) now writes a repeated object or typed
 array as `{__ref}` to its first appearance and `revivePrediction` relinks it,
 so the reader holds the same shared objects the runtime did; the reader takes
 `scores` from the prediction. **4.80 / 4.85 / 6.95 MB.** Checked end to end: a
@@ -4254,7 +4254,7 @@ ESMFold2's launch-to-result 0.94 s cold against 1.03-1.10 warmed.)
 ## 🔴 CUDA is the only Colab backend a reader's page uses (2026-10-08)
 
 The badge's backend picker is gone. Every fold a reader starts on a Colab page
-goes to the CUDA worker (`remoteBackendChoice` in web/native-bridge.js returns
+goes to the CUDA worker (`remoteBackendChoice` in app/native-bridge.js returns
 `"cuda"`, and nothing on the page can change it), and the notebook builds and
 offers CUDA on every runtime - its `cuda_backend` box is gone with the picker.
 **A runtime that cannot do CUDA refuses rather than folding somewhere slower**:
@@ -4293,8 +4293,8 @@ runtime by the page's poll (`runtimeSeen`) and the browser's DevTools endpoint
 (`browserAlive`). All of it is gone: the broker is now a server that serves the
 checkout and keeps one `python/localfold/worker.py`, numbering and holding its events for
 the reader (`/health`, `/in`, `/down`), and it names the card from
-`nvidia-smi` - 777 lines to 400. web/native-bridge.js keeps only the reader's
-half (766 to 300 lines); web/app.js loses the runtime branches, the warm-up and
+`nvidia-smi` - 777 lines to 400. app/native-bridge.js keeps only the reader's
+half (766 to 300 lines); app/app.js loses the runtime branches, the warm-up and
 the prediction-over-JSON path (a CUDA result is built on the reader by
 `cudaPrediction`, as it always was); the dev panel no longer adopts a runtime's
 rows, because nothing sends any. The notebook's setup shrinks to the repository
@@ -4466,8 +4466,8 @@ do without:
 | door | what it reads | was |
 |---|---|---|
 | `shared/input/mmseqs2-api.js` | the ColabFold result, a `.tar.gz` | threw the reader's sentence |
-| `web/zip.js` | a dropped fold archive's DEFLATE members | threw "this browser cannot read a compressed archive" |
-| `web/fold-session.js` | a saved session, gzip | returned `undefined`, so the offer row simply never appeared |
+| `app/zip.js` | a dropped fold archive's DEFLATE members | threw "this browser cannot read a compressed archive" |
+| `app/fold-session.js` | a saved session, gzip | returned `undefined`, so the offer row simply never appeared |
 
 🔴 **AND THE DECODER WAS ALREADY IN THE TREE.** The design page reads `.cif.gz`
 inputs through a hand-written DEFLATE, and there it is not a fallback at all -

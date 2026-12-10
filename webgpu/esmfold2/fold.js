@@ -116,7 +116,7 @@ export const SAMPLER_PRESETS = {
    * nothing to escape from, and a step costs the same either way: `flow-16`
    * runs TWELVE steps, one MORE than the shipped `diffusion-15`, and at 32 the
    * two run 23 each. These stay because the measurement is worth keeping and a
-   * tool may ask for one; see ESMFOLD2_COUNTS in web/esmfold2-model.js.
+   * tool may ask for one; see ESMFOLD2_COUNTS in app/esmfold2-model.js.
    */
   "flow-16": { steps: 16, maxSigma: 256, gamma0: 0, noiseScale: 0 },
   "flow-8": { steps: 8, maxSigma: 256, gamma0: 0, noiseScale: 0 },
@@ -248,7 +248,7 @@ export async function foldEsmfold2(device, options) {
   // 🔴 THE BATCH, BEFORE THE FOLD RATHER THAN AFTER IT - the same hook the AF3
   // path has, and for the same reason: the contact map arrives from the trunk
   // in TOKEN space, and only the batch says which tokens the viewer draws as
-  // one residue. See web/prediction-results.js `viewerTokens`.
+  // one residue. See app/prediction-results.js `viewerTokens`.
   options.onBatch?.(features.batch ?? features);
   const tokens = features.tokens;
   const atoms = features.atoms;

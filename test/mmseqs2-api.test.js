@@ -533,7 +533,7 @@ describe("reusing a search across folds", () => {
 
   it("keeps a one-chain result whole and a complex in parts", () => {
     // 🔴 THE TWO SHAPES ARE WHY A MONOMER IGNORED "NO ALIGNMENT" FOR A
-    // WHILE. web/app.js takes a chain's alignment off by substituting a
+    // WHILE. app/app.js takes a chain's alignment off by substituting a
     // query-only block among the per-chain ones and re-merging, and it asked
     // `searchCache.raw.chainA3ms !== undefined` first - which is FALSE for
     // every one-chain job, because that shape keeps the result whole under

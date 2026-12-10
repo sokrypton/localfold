@@ -609,7 +609,7 @@ as good a home as any.
 
 🔴 **AND `src/testing/` STAYS A ONE-FILE DIRECTORY, DELIBERATELY.** I listed it
 as an oddity. It holds a 45-line seeded generator used by `tools/`, `test/` and
-`web/dev.js` - and by nothing in `src/` at all. Moving it into `test/` would
+`app/dev.js` - and by nothing in `src/` at all. Moving it into `test/` would
 make the dev panel import from the test tree; moving it into `runtime/` would
 muddy the layer that is otherwise all GPU plumbing. A one-file directory whose
 name tells the truth is not a problem worth churning ninety files for.
@@ -884,7 +884,7 @@ paying in barriers - the 11.4x. The only thing standing between those 701 lines
 and a confident deletion was a sentence in a document, and that sentence was
 pointing at a path that no longer existed. **Both files now carry the sentence
 in their own headers**, which is where it survives a reader who never opens
-docs/DEVELOPING.md - the same repair the four held-out `web/` modules got in the
+docs/DEVELOPING.md - the same repair the four held-out `app/` modules got in the
 census below.
 
 🔴 **AND THE REAL REPAIR WAS A DIRECTORY, TAKEN LATER: THEY ARE `webgl/` NOW.**
@@ -998,7 +998,7 @@ without a knob to blame.
 | files / lines | 180 / 71,971 | 181 / 72,214 |
 
 The 243 added lines are headers and comments, including the ones explaining why
-four `web/` modules and two WebGL2 kernels have no importer. **No file was
+four `app/` modules and two WebGL2 kernels have no importer. **No file was
 deleted and no line of kernel arithmetic moved** - which is what the table above
 is the measurement of, rather than the assertion.
 
@@ -1006,7 +1006,7 @@ is the measurement of, rather than the assertion.
 
 Asked after the reorganisation, and answered by counting rather than by
 impression. **817 tracked files, 0 untracked-but-unignored**; excluding
-`web/vendor/`, `web/public/` (since removed), `tools/fixtures/` and `oracle-dumps/` - data and
+`app/vendor/`, `app/public/` (since removed), `tools/fixtures/` and `oracle-dumps/` - data and
 other projects' code - **780**.
 
 | area | files | how each one is reached |
@@ -1014,7 +1014,7 @@ other projects' code - **780**.
 | `tools/` | 334 | a command, now indexed exhaustively in `docs/TOOLS.md` |
 | `test/` | 235 | the `test/*.test.js` glob in `npm test`, `*.gpu.test.js` in `test:gpu`, `test/browser/` in `test:browser` |
 | `src/` | 181 | imported, or an entry point |
-| `web/` | 38 | loaded by a page, or imported by something that is |
+| `app/` | 38 | loaded by a page, or imported by something that is |
 | `docs/` | 14 | indexed at the bottom of CLAUDE.md, and `test/docs-indexed.test.js` now checks that both ways |
 | root | 13 | the two pages, the configs, the three markdown files |
 
@@ -1091,7 +1091,7 @@ one the page speaks. It reads both now, and a **directory** without a file on th
 end as well, which is how six documents and two tools named
 `src/reference/manifests` for a directory that no longer existed.
 
-🔴 **AND SIX `web/` MODULES ARE NOT REACHABLE FROM ANY PAGE IN THE
+🔴 **AND SIX `app/` MODULES ARE NOT REACHABLE FROM ANY PAGE IN THE
 REPOSITORY, ON PURPOSE.** Of 25 modules, 19 are reachable from `index.html` or
 `dev.html`; **five only from `single.html` and `proteinhunter.html`** -
 `main.js`, `hunter.js`, `viewer.js`, `mutate.js`, `hydrophobicity.js` - and
@@ -1152,7 +1152,7 @@ that they lived in prose in three documents. They live in
 `tools/gate-baseline.json` now, adapter-keyed and re-checked every run. **This commit cannot be the cause and
 that is checkable rather than asserted** - `git show --name-only` puts its whole
 `src/` surface at `attention-webgl2.js` and `triangle/webgl2.js`, which the
-closure above proves nothing imports, and every added line in `src/` and `web/`
+closure above proves nothing imports, and every added line in `src/` and `app/`
 is a comment.
 
 🔴 AND THE LESSON IS ABOUT THE PHRASE, NOT THE NUMBERS. "Identical to the

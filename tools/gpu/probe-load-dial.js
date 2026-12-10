@@ -8,7 +8,7 @@
  * sample and the total the store computed, beside the bytes the shards
  * actually are.
  */
-import { loadAf3Weights } from "../../web/af3-model.js";
+import { loadAf3Weights } from "../../app/af3-model.js";
 
 export async function main(device, args) {
   void device; void args;

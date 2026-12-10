@@ -1,13 +1,13 @@
 /**
- * The bond/contact/pocket/crosslink pickers (web/link-builder.js) write the same spec text the box took, and offer the
+ * The bond/contact/pocket/crosslink pickers (app/link-builder.js) write the same spec text the box took, and offer the
  * chains under the letters expandEntities resolves them to - a picker that lettered chains its own way would bond
  * something other than what it showed.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "./harness.js";
 import { chainLetter, entitiesProblem, entityProblem, expandEntities, foldModificationRows, modificationRows, rowChains }
-  from "../web/entities.js";
-import { linkParts, linkText } from "../web/link-builder.js";
+  from "../app/entities.js";
+import { linkParts, linkText } from "../app/link-builder.js";
 
 const SEQ = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE";
 
@@ -62,7 +62,7 @@ describe("the link pickers' text", () => {
 describe("the crosslinker menu's spacer arms", () => {
   it("name only crosslinkers the fold knows", async () => {
     const { CROSSLINKERS } = await import("../shared/chem/crosslinkers.js");
-    const { SPACER_ARM } = await import("../web/link-builder.js");
+    const { SPACER_ARM } = await import("../app/link-builder.js");
     for (const name of Object.keys(SPACER_ARM)) assert.ok(name in CROSSLINKERS, `${name} is not a crosslinker`);
   });
 });

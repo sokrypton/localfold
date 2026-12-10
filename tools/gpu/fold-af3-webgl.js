@@ -48,7 +48,7 @@ import { af3BatchFromA3m } from "../../shared/af3/featurise/batch.js";
 import { featuriserDialect } from "../../shared/af3/dialect.js";
 import { confidenceHead as cpuConfidenceHead } from "../../cpu/af3/confidence/confidence.js";
 import { pairformerBlock as cpuPairformerBlock } from "../../cpu/af3/trunk/pairformer.js";
-import { buildTemplate } from "../../web/template-source.js";
+import { buildTemplate } from "../../app/template-source.js";
 import { ccdUrl, parseCcdComponent } from "../../shared/af3/featurise/ccd-component.js";
 import { af3Dialect, openAf3Store } from "../../shared/af3/weights/weights.js";
 import { foldWeights } from "../../shared/af3/weights/diffusion-weights.js";
@@ -182,7 +182,7 @@ export async function main(device, args) {
   // 🔴 THE PAGE'S FEATURISATION, NOT AF3's FOR EVERY BUNDLE: this built the batch with no dialect, so the two
   // backends agreed on a batch the page never folds - and the fields only a dialect produces (boltz2's bond orders,
   // rf3's profile, protenix's unpaired rows) were never in it. `featuriserDialect` is the page's own forwarding
-  // (web/af3-model.js); `--chain-kinds=protein,dna` and `--constraints=<json>` (resolved, constraints.js) are its
+  // (app/af3-model.js); `--chain-kinds=protein,dna` and `--constraints=<json>` (resolved, constraints.js) are its
   // other two inputs a model reads.
   const chainKinds = option(args, "chain-kinds", "");
   const constraints = JSON.parse(option(args, "constraints", "[]"));

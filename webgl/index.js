@@ -7,11 +7,11 @@
  *
  * 🔴 THE PAGE SELECTS THIS BACKEND NOW, FOR SEVEN MODELS - every AF3-lineage family but OpenDDE, which re-tokenises
  * after the trunk and is refused by name before the download (`WEBGL2_FAMILIES`, held to the lineage by
- * `test/webgl2-families.test.js`). `web/model.js`'s `foldBackend` asks for WebGPU first and answers "webgl2" when there
- * is none, and `web/app.js` folds those families through `web/af3-model.js`'s `backend: "webgl2"`. The status line
+ * `test/webgl2-families.test.js`). `app/model.js`'s `foldBackend` asks for WebGPU first and answers "webgl2" when there
+ * is none, and `app/app.js` folds those families through `app/af3-model.js`'s `backend: "webgl2"`. The status line
  * ends in "· WebGL2" so a reader knows which one folded.
  *
- * `tools/build_site.py` copies this tree now (it is in DIRECTORIES): `web/af3-model.js` imports it
+ * `tools/build_site.py` copies this tree now (it is in DIRECTORIES): `app/af3-model.js` imports it
  * STATICALLY, so a dist/ without it is a page whose AF3 path does not load at all.
  */
 export { createWebGL2Context, textureShape } from "./runtime/context.js";

@@ -2,7 +2,7 @@
 
     python3 tools/archive-roundtrip.py
 
-🔴 THIS IS THE CHECK THE ARCHIVE EXISTS FOR. `web/app.js` used to say it
+🔴 THIS IS THE CHECK THE ARCHIVE EXISTS FOR. `app/app.js` used to say it
 outright: "A pasted or uploaded A3M is one text and cannot be split into blocks;
 it becomes the unpaired one." AlphaFold 3 reads the paired block first and takes
 its profile over the unpaired block ALONE, so a fold restored from its own

@@ -1350,7 +1350,7 @@ and per pair on the page, and those differ at 1e-3 while their mean does not.
 ## 🔴 THE PAGE RAN 48 OF BOLTZ2'S 64 TRUNK BLOCKS, AND IT LOOKED LIKE A DEAD MSA
 
 Reported as "boltz2 is not using the MSA - results similar to single sequence
-input". It was not the MSA. `web/af3-model.js` loaded the trunk as
+input". It was not the MSA. `app/af3-model.js` loaded the trunk as
 
 ```js
 const trunk = await trunkWeights(store, 48, 4);
@@ -1379,7 +1379,7 @@ loses first.
 
 🔴 **AND THE TOOL WRITTEN TO REPRODUCE THE PAGE COULD NOT REPRODUCE IT**, for
 two reasons that had nothing to do with the bug and everything to do with why it
-survived. `tools/gpu/fold.js` and `web/af3-model.js` each built the batch by
+survived. `tools/gpu/fold.js` and `app/af3-model.js` each built the batch by
 hand, and each dropped something the other passed:
 
 - the CLI never passed `profileMsa`/`profileDeletionMatrix`, so it profiled the
@@ -1396,14 +1396,14 @@ weights became the only thing left.
 
 **The fix is three parts, and only the first one is the bug:**
 
-1. `web/af3-model.js` passes no counts; `trunkWeights(store)` reads them.
+1. `app/af3-model.js` passes no counts; `trunkWeights(store)` reads them.
 2. `trunkWeights` RAISES on a count that disagrees with the bundle rather than
    silently handing back a prefix. A bench that means to walk a short stack
    passes `{ allowPrefix: true }` and says so at the call site.
 3. `test/trunk-depth-from-bundle.test.js` gates both halves: boltz2 is still 64
    in the pinned manifest, the families do not all agree on one depth (a rule
    that stops discriminating passes by finding nothing), and no fold path
-   anywhere under `src/`, `web/` or `tools/gpu/` passes a literal count. Verified
+   anywhere under `src/`, `app/` or `tools/gpu/` passes a literal count. Verified
    to fail with the old line put back.
 
 **Parity after it, page against CLI on one sequence and one alignment:**
@@ -3215,7 +3215,7 @@ nor sideways-scrolling and that its two buttons stack (measured 298px wide,
 buttons 260px, left 11px).
 
 🔴 **AND `?model=` HAD TWO READERS, WHICH IS WORSE THAN BEING IGNORED.**
-`applyModelFromUrl` takes it as the model row's value; `web/model.js` took it as
+`applyModelFromUrl` takes it as the model row's value; `app/model.js` took it as
 a manifest URL whenever the family was monomer, which is how a page is pointed
 at weights somewhere else. `?model=monomer` is the one spelling that reaches
 both - it selected AlphaFold 2 and then fetched `<origin>/monomer`, so the live
@@ -4891,7 +4891,7 @@ every fold tool silently dropped a convention. Verified by deleting
 the reference has and this port does not".
 
 Which is why `featuriserDialect(dialect)` exists now. `tools/gpu/fold.js`,
-`tools/gpu/fold-opendde.js` and `web/af3-model.js` each listed those fields by
+`tools/gpu/fold-opendde.js` and `app/af3-model.js` each listed those fields by
 hand - the allow-list shape CLAUDE.md records twice as having shipped a bug,
 once taking the contact overlay off the page and once running multimer weights
 on the monomer graph. Adding four conventions would have made it four places to
@@ -5392,7 +5392,7 @@ the collapsed 825-residue AF2 fold whose pLDDT *rose* to 69.31, and the only
 thing that catches it is `chain-geometry.js`.
 
 🔴 **AND `index.html` HAS `<option value="flow" selected>`.** The page's sampler
-select defaulted to Flow at the time and `web/app.js` forced diffusion for
+select defaulted to Flow at the time and `app/app.js` forced diffusion for
 OpenDDE alone, so
 a visitor choosing rosettafold3 would have got that fold. **No standing gate
 could see it**: they all go through `fold.js`, whose default is `diffusion`.
@@ -5686,7 +5686,7 @@ structure with "pLDDT 83.3" beside it and nothing else.
   "--allow-broken-geometry" advice, which is not advice for a browser - and
   re-exports the rest. A test compares the function IDENTITIES, so a second copy
   cannot appear;
-* `web/app.js` appends **"🔴 NOT A CHAIN - the backbone is broken, and pLDDT
+* `app/app.js` appends **"🔴 NOT A CHAIN - the backbone is broken, and pLDDT
   does not measure that"** to the status line.
 
 🔴 **IT WARNS RATHER THAN REFUSING, DELIBERATELY.** The structure is still
@@ -6257,7 +6257,7 @@ fourth.
 
 🔴 **AND THE TWO LISTS ARE GATED AGAINST EACH OTHER NOW**, because they live in
 different files: the `<option>`s in index.html, `AF3_COUNTS` in
-web/af3-model.js, and `web/app.js` subscripting the table with the select's
+app/af3-model.js, and `app/app.js` subscripting the table with the select's
 value. **One of app.js's two readings had a `?? table.flow` fallback and the
 other did not**, so removing a mode from one file and not the other is a "cannot
 read properties of undefined" in the middle of starting a fold - the
@@ -6320,7 +6320,7 @@ A user reported side chains "squashed - the ends are overlapping, clashing",
 and asked whether the page has a bad default. Answering it needed an instrument
 this repository did not have. `bond-geometry.js` scores only pairs that ARE
 bonded, `chain-geometry.js` stops at the backbone by design, and
-`web/fold-archive.js` leaves out AlphaFold 3's `has_clash` under its own rule
+`app/fold-archive.js` leaves out AlphaFold 3's `has_clash` under its own rule
 that a field we do not compute is left out rather than filled in. A side chain
 can have every bond at its ideal length and still be driven through its
 neighbour, and none of the three would say so.
@@ -6488,7 +6488,7 @@ draw moves the mean - so rank arms on the median and the count over 0.15 A,
 over eight seeds or more, never on three.
 
 The page: `ALPHAFOLD3_COUNTS` (20 preferred) and `diffusionScheduleFor` in
-web/af3-model.js, read once through `countsForFamily`, gated by
+app/af3-model.js, read once through `countsForFamily`, gated by
 test/sampler-options.test.js. AlphaFold 3 ONLY - boltz2 has its own schedule
 (rho 8) and the other families are unmeasured, so they keep 25 on theirs. Page
 fold, 6MRR, first visit: done at 2653-2680 ms -> **2298-2415**, pLDDT 67.4 ->
@@ -6512,7 +6512,7 @@ panel (bonds over seven systems x eight seeds; CA-RMSD over four seeds):
 seed 3, a consecutive CA-CA of 8.29 A, pLDDT 80.15 - while its own twenty-five
 on the same seed is fine. The schedule is a per-checkpoint constant exactly as
 `dialect.sampler` already is (boltz2's rho 8), and one family's win is no
-evidence for the next: `SHORT_SCHEDULE_FAMILIES` in web/af3-model.js is the list.
+evidence for the next: `SHORT_SCHEDULE_FAMILIES` in app/af3-model.js is the list.
 
 🔴 **THE TRADE IS WHERE THE CALLS SIT, AND LIGANDS PULL THE OTHER WAY.** sigma 80
 at 20 keeps the default's calls below 1 A (4) and cuts the ones above 640 A
@@ -6538,7 +6538,7 @@ over 0.15 A of 40):
 
 The high-noise calls place a chain and the low-noise calls settle a small
 molecule, so at the same twenty calls the start should follow the job:
-`SHORT_SCHEDULES` in web/af3-model.js names a protein start and a ligand start
+`SHORT_SCHEDULES` in app/af3-model.js names a protein start and a ligand start
 per family (80/40 for af3, protenix2 and openbind0; 80/80 for intellifold2),
 and the page passes `hasLigand` for a ligand or a modified residue. That brings
 protenix2 and openbind0 in: sigma 80 improves their plain folds (above) and
@@ -6689,14 +6689,14 @@ CUDA port (`--flow`, refused by name), the worker (a job still asking for it is 
   calls without Flow's failure modes, and at 8 calls folds proteins as well as 200.
 
 Removed with it: `flowOnGpu`, the `#af3-mode` select and `samplerModeFor` / `NO_FLOW_SAMPLER_FAMILIES` /
-`OPENDDE_SAMPLER_MODE` (web/af3-model.js), the CUDA gate's Flow fold and its rf3 / chai1 refusals (one refusal of
+`OPENDDE_SAMPLER_MODE` (app/af3-model.js), the CUDA gate's Flow fold and its rf3 / chai1 refusals (one refusal of
 Flow itself remains), `probe-flow-sigma-by-size.js` and `probe-one-step-sigma.js` (both questions about Flow).
 `test:modified` folds at diffusion 200 where it used Flow 16. `--mode=` on the fold tools takes only "diffusion".
 
 ## The default sampler: twenty-five exponential steps on the geometric schedule, every family (2026-10-16)
 
 `foldBatch` (webgpu/af3/fold.js `DIFFUSION_DEFAULTS`) and cuda/af3 (`DiffusionOptions` in sampler.cuh) both default to
-the exponential update on the geometric schedule with churn, and the page's one dial (`AF3_COUNTS` in web/af3-model.js)
+the exponential update on the geometric schedule with churn, and the page's one dial (`AF3_COUNTS` in app/af3-model.js)
 prefers 25 for every AF3-lineage family. Gone with it: `ALPHAFOLD3_COUNTS`, `OPENDDE_COUNTS`, `SHORT_SCHEDULES` and
 `diffusionScheduleFor` on the page, and the worker's `--sigma-max`. chai-1 kept its own sampler here, and
 took the exponential step on its own schedule a day later - "chai-1's sampler", below. `--update=euler --schedule=karras` folds the old way.

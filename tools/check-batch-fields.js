@@ -289,8 +289,8 @@ const show = (args.find((a) => a.startsWith("--show=")) ?? "").slice(7);
 const falsify = (args.find((a) => a.startsWith("--falsify=")) ?? "").slice(10);
 // a job file's inputs as the page and the native exporter read it (a SMILES conformer is async)
 async function jobInputs(file) {
-  const { jobFromJson } = await import("../web/job-json.js");
-  const { expandEntities } = await import("../web/entities.js");
+  const { jobFromJson } = await import("../app/job-json.js");
+  const { expandEntities } = await import("../app/entities.js");
   const { mergeJobAlignments } = await import("../shared/input/chains.js");
   const { smilesComponent } = await import("../shared/chem/component.js");
   const job = jobFromJson(fixture(file));

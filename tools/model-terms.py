@@ -97,7 +97,7 @@ def main():
         ws.call("Page.navigate", url="http://127.0.0.1:%d/index.html" % PORT)
         cdp.wait_for(ws, "typeof window.processFiles === 'function'"
                          " && !document.getElementById('predict').disabled",
-                     what="the bundle and web/app.js to finish loading")
+                     what="the bundle and app/app.js to finish loading")
 
         present = cdp.evaluate(ws, """(() => {
           const d = document.getElementById('model-terms');

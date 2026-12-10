@@ -42,7 +42,7 @@ const input = (name) => dump.inputs[name].data;
 // deletion_mean - are three of this file's arrays, and AF3 builds them in the
 // same featuriser call as everything else.
 // The A3M is PER CHAIN, as AF3's own input is, and is merged here exactly as
-// web/app.js merges it - so the merge is part of what this checks. A dimer whose
+// app/app.js merges it - so the merge is part of what this checks. A dimer whose
 // unpaired block is stacked block-diagonally rather than concatenated by row
 // index reaches the model at twice the depth carrying half the information, and
 // nothing downstream can tell.

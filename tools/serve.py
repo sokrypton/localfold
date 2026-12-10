@@ -4,7 +4,7 @@
     python3 tools/serve.py [port]
 
 🔴 `python3 -m http.server` SENDS NO CACHE HEADERS, AND THAT LOOKS EXACTLY LIKE
-A BROKEN FEATURE. Chrome caches `web/app.js` and every other ES module
+A BROKEN FEATURE. Chrome caches `app/app.js` and every other ES module
 heuristically, and `location.reload()` does not refetch them - so a change lands,
 the page is reloaded, nothing happens, and the code looks wrong. Three separate
 sessions have lost time to it, and `tools/fold-in-page.py` never reproduces it

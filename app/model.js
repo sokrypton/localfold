@@ -51,7 +51,7 @@ const DEFAULT_FAMILY = "monomer";
  * manifest somewhere else without editing it.
  *
  * 🔴 AND THE SAME PARAMETER NAMES A FAMILY, WHICH IS TWO READERS OF ONE
- * CONTROL. `applyModelFromUrl` in web/app.js takes `?model=` as the model row's
+ * CONTROL. `applyModelFromUrl` in app/app.js takes `?model=` as the model row's
  * value - `?model=af3`, `?model=ef2-fast-300m` - and this took it as a manifest
  * URL whenever the family was monomer. So `?model=monomer`, which is the one
  * spelling that reaches both, selected AlphaFold 2 and then fetched
@@ -99,7 +99,7 @@ export function openStore(onProgress, family = DEFAULT_FAMILY) {
       // back, for as long as they overlap. Reported as ONE total it is a single
       // bar over 116 MiB. It only shows when the base is NOT already cached,
       // which is exactly the visitor who picks model 2 first, and it is the
-      // same failure web/esmfold2-model.js records for its fold bundle and its
+      // same failure app/esmfold2-model.js records for its fold bundle and its
       // language model - the two are not shared yet because that one also has
       // to stop reporting when the load ends, its tower going on streaming
       // through the fold, which nothing here does.
@@ -114,7 +114,7 @@ export function openStore(onProgress, family = DEFAULT_FAMILY) {
       // 🔴 AND ONLY WHEN THE BASE IS ACTUALLY GOING TO BE FETCHED. `stores`
       // caches by family, so a visitor who has already folded with model_1 gets
       // that store back with no download - and seeding its size would promise
-      // 116 MiB and stop at 43. This is web/esmfold2-model.js's rule for its
+      // 116 MiB and stop at 43. This is app/esmfold2-model.js's rule for its
       // language model, from the other direction: a store that never downloads
       // has to be absent from the sum.
       if (bundle.delta !== undefined && onProgress !== undefined
@@ -215,11 +215,11 @@ let backendPromise;
  * WebGPU...") rather than inventing a second message about a backend the visitor also does not have.
  *
  * 🔴 AND IT IS NOT A FALLBACK FOR EVERY MODEL. `webgl/` holds af2, af3, bioemu2, esmc and esmfold2,
- * but the ones wired into the PAGE are the AlphaFold 3 lineage (web/af3-model.js's
- * `backend: "webgl2"` -> foldBatchWebGl2) and AlphaFold 2 (web/af2-webgl2.js, both graphs); the
+ * but the ones wired into the PAGE are the AlphaFold 3 lineage (app/af3-model.js's
+ * `backend: "webgl2"` -> foldBatchWebGl2) and AlphaFold 2 (app/af2-webgl2.js, both graphs); the
  * others have no page entry point, so `fold` refuses
  * them by name here rather than folding something else or hanging. Wiring one is a change in
- * web/app.js and a measurement against WebGPU, not a flag.
+ * app/app.js and a measurement against WebGPU, not a flag.
  *
  * Memoised: the answer cannot change inside a page, and requestAdapter is not free.
  */

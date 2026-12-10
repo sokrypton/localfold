@@ -8,7 +8,7 @@
  * instead of once moves pTM 0.3965 -> 0.4148 and pLDDT 59.974 -> 60.079, so
  * this is not a cosmetic count.
  *
- * The decision lives here rather than in web/app.js because node cannot import
+ * The decision lives here rather than in app/app.js because node cannot import
  * that file - it wants a DOM - and an untested branch in the fold path is the
  * fault docs/WEB.md keeps recording.
  */

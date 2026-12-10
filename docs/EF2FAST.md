@@ -1798,7 +1798,7 @@ on the sugar - a silent 4 A error in the representative.
 🔴 **AND AF2 AND AF3'S CONFIDENCE IS NOT AFFECTED, BUT AF3's CONTACT MAP IS.**
 The report was "this affects all models". Half of it does. No AGGREGATION is at
 risk: `distogramContactProbabilities` in shared/heads/distogram.js is per PAIR with
-no separation rule, `web/prediction-results.js` exports the matrix as it stands,
+no separation rule, `app/prediction-results.js` exports the matrix as it stands,
 and both models take their confidence from a confidence head - so ESMFold2 is
 the only one here that DERIVES a confidence from a distogram. But the THRESHOLD
 is a different question, and AF3 tokenises ligands one heavy atom at a time
@@ -1860,7 +1860,7 @@ trained for **36 layers x 1152** and **30 x 960** - so a tower is not swappable
 over one set of folding weights, and choosing ESM-C 300M loads a different fold
 bundle with it. The folding model is the same SIZE in both (171 M), so the whole
 difference is the tower: **252.1 MiB against 346.1**, a 27% saving. The model row
-shows one "EF2-fast" and `PLM_FAMILIES` in web/app.js resolves which. A third
+shows one "EF2-fast" and `PLM_FAMILIES` in app/app.js resolves which. A third
 pair is published (ESM-C 6B, 6352 M) and would be a registry entry rather than a
 branch - `companion` in `MODEL_BUNDLES` is the link, and the loader reads it.
 
@@ -3146,7 +3146,7 @@ pLDDT are different quantities, and the estimate was measured to **INVERT
 across folds** (-0.867 against AlphaFold 3's PAE - a failed fold scoring better
 than a good one), so a page that silently swapped one for the other would put
 the worse number under the better name with nothing on screen to say which
-arrived. `web/esmfold2-model.js` throws and names the re-export.
+arrived. `app/esmfold2-model.js` throws and names the re-export.
 
 🔴 **AND THE REMARK WAS A LIE FOR ONE COMMIT.** The PDB carried
 `B-FACTOR IS DISTOGRAM CERTAINTY (0-100), NOT pLDDT` and
@@ -3876,7 +3876,7 @@ and a molecule made of per-atom tokens is not - AlphaFold 3's lesson
 same at 11 and 45 (mean ~1.42 A) and a phosphoserine as well or better (bond
 ratio 0.949/0.985 -> 1.007/0.986, control 1.00).
 
-`ESMFOLD2_ATOMISED_STEPS` (web/esmfold2-model.js) is the floor: a job with a
+`ESMFOLD2_ATOMISED_STEPS` (app/esmfold2-model.js) is the floor: a job with a
 ligand or a modified residue samples at least 64 scheduled steps. The page
 applies it in `samplerPreset`, sends ESMFold2's own count to a runtime (it sent
 AlphaFold 3's table's, which the worker ignored), and python/localfold/worker.py now passes
@@ -4139,7 +4139,7 @@ passes it, and lands a backbone the denoiser shrank. Every failing arm above fai
 shorter.
 
 So the default stays Euler and a long input takes the per-atom floor, 64 scheduled (45 run): `ESMFOLD2_LONG_RESIDUES`
-(web/esmfold2-model.js), mirrored by python/localfold/worker.py and cuda/cpp/featurise/standalone.cpp and held together by
+(app/esmfold2-model.js), mirrored by python/localfold/worker.py and cuda/cpp/featurise/standalone.cpp and held together by
 test/esmfold2-atomised-steps.test.js. It costs the sampler's time only, which past that length is a few percent of a
 fold: 45 copies 785 ms of sampler (45 steps) against a 31 s trunk, the wall clock the same at 15 and 25. 45 copies
 through `cuda/ef2/fold` now: 0.6% out of band, median 3.78 (15.9% / 3.68 before).

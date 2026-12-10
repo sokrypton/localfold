@@ -1,14 +1,14 @@
 /**
- * BioEmu2's contact conditioning from the page's Contact rows (web/bioemu2-model.js bioemu2ContactsFromRows), which
+ * BioEmu2's contact conditioning from the page's Contact rows (app/bioemu2-model.js bioemu2ContactsFromRows), which
  * replaced a JSON box of its own: the rows must give exactly the Contact list the box took, name each chain by the
  * job the featuriser reads, and refuse a Pocket row, which BioEmu2 has no counterpart for.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "./harness.js";
-import { expandEntities } from "../web/entities.js";
-import { jobInputJson } from "../web/job-json.js";
-import { bioemu2ContactsFromRows } from "../web/bioemu2-model.js";
+import { expandEntities } from "../app/entities.js";
+import { jobInputJson } from "../app/job-json.js";
+import { bioemu2ContactsFromRows } from "../app/bioemu2-model.js";
 import { parseContacts } from "../shared/bioemu2/featurise.js";
 
 const SEQ_6MRR = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE";

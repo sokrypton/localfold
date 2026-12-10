@@ -2,7 +2,7 @@
  * What the saved session records, and what its README promises.
  *
  * 🔴 THE STORE ITSELF IS NOT TESTED HERE, because IndexedDB does not exist in
- * node and a fake one would assert against the fake. `web/fold-session.js`'s
+ * node and a fake one would assert against the fake. `app/fold-session.js`'s
  * I/O is gated by `tools/fold-in-page.py --session`, in a real browser against
  * a real quota. What is testable without one is every decision taken before a
  * byte is written - the row, and the three states the README can be in - and
@@ -10,8 +10,8 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "./harness.js";
-import { jobMeta } from "../web/fold-session.js";
-import { buildFoldArchive } from "../web/fold-archive.js";
+import { jobMeta } from "../app/fold-session.js";
+import { buildFoldArchive } from "../app/fold-archive.js";
 
 function prediction(chainLengths = [4, 4]) {
   const tokens = chainLengths.reduce((total, length) => total + length, 0);
@@ -76,7 +76,7 @@ describe("the job behind a saved session", () => {
    * session already carries the PAE on `frame.pae` and the contact map in
    * `frame.maps`, so a float copy here writes every pair twice - and n^2 is
    * the term that grows fastest with chain length. `matricesFromFrames` in
-   * web/app.js reads them back; what stays here is the summary, which is not
+   * app/app.js reads them back; what stays here is the summary, which is not
    * in any frame and is a handful of numbers.
    */
   /**
@@ -244,7 +244,7 @@ describe("what the README says about an alignment", () => {
  * comes back wrong with nothing thrown.
  */
 describe("the form a session puts back", () => {
-  const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const listed = [...app.slice(app.indexOf("const FOLD_CONTROLS = ["))
     .slice(0, app.slice(app.indexOf("const FOLD_CONTROLS = [")).indexOf("];"))

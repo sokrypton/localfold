@@ -15,8 +15,8 @@ That makes this a copy with an allow-list, and the allow-list is the point. It
 is written out below rather than derived, because a derived rule ("everything
 but test/") silently ships the next directory somebody adds.
 
-THE LAYOUT IS PRESERVED, exactly. The pages at the top, web/ and src/ beside
-them, because index.html says ./web/app.js and app.js says ../webgpu/af2/model/... -
+THE LAYOUT IS PRESERVED, exactly. The pages at the top, app/ and src/ beside
+them, because index.html says ./app/app.js and app.js says ../webgpu/af2/model/... -
 flattening any of that would mean rewriting import paths, and rewriting import
 paths is the build step this repository just got rid of.
 """
@@ -41,12 +41,12 @@ DOMAIN = "localfold.org"
 # WHAT A PUBLIC SITE CONTAINS. Files are copied as-is; directories are copied
 # whole, minus the ignore patterns below.
 FILES = [".nojekyll", "index.html", "dev.html"]
-# 🔴 AND `webgl` IS ON THIS LIST BECAUSE web/af3-model.js IMPORTS IT STATICALLY. Without it this
-# script assembles a dist/ whose web/af3-model.js resolves to nothing - the module never loads and
+# 🔴 AND `webgl` IS ON THIS LIST BECAUSE app/af3-model.js IMPORTS IT STATICALLY. Without it this
+# script assembles a dist/ whose app/af3-model.js resolves to nothing - the module never loads and
 # the AF3 fold path is dead for every visitor, WebGPU or not - and the only gate that can see it is
 # this script's own unresolved-import check ("1 import(s) do not resolve inside dist/"). It is also
-# what the page's WebGL2 fallback is served from (web/model.js's foldBackend).
-DIRECTORIES = ["web", "shared", "cpu", "webgpu", "webgl"]
+# what the page's WebGL2 fallback is served from (app/model.js's foldBackend).
+DIRECTORIES = ["app", "shared", "cpu", "webgpu", "webgl"]
 
 # ...and never these, wherever they appear.
 # 🔴 `.ipynb_checkpoints` IS IN HERE BECAUSE THE SITE WAS SHIPPING THEM. A
@@ -70,7 +70,7 @@ IGNORE = shutil.ignore_patterns("*.pyc", "__pycache__", ".DS_Store", "*.map",
 # `model/` for the exported weights, and an unanchored pattern matches a
 # directory of that name at ANY depth - so the `model/` directory under `src/`
 # was silently untracked, the files existed locally, the site built, and the
-# published page failed to load web/app.js with no error anyone would see.
+# published page failed to load app/app.js with no error anyone would see.
 # Copying is not enough: a build has to answer "does what I just assembled
 # actually load", and for ES modules that means every relative specifier
 # resolving to a file in dist/.
@@ -440,7 +440,7 @@ def drop_unreferenced_vendor() -> None:
     """Leave a vendored bundle out of the site when no shipped page loads it.
 
     🔴 620 KB WAS ONCE PUBLISHED FOR PAGES THAT WERE NOT IN THE SITE.
-    `py2Dmol.embed.min.js` served two pages that had been taken out, and `web/`
+    `py2Dmol.embed.min.js` served two pages that had been taken out, and `app/`
     is copied wholesale, so it shipped on every deploy to be fetched by nobody.
     Pages is capped at a gigabyte (docs/HOSTING.md).
 
@@ -456,7 +456,7 @@ def drop_unreferenced_vendor() -> None:
     subdirectory, and SOURCE.md names every bundle by definition, so reading the
     .md would make every file look referenced.
     """
-    vendor = OUT / "web" / "vendor"
+    vendor = OUT / "app" / "vendor"
     if not vendor.is_dir():
         return
     served = []

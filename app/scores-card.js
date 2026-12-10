@@ -1,7 +1,7 @@
 /**
  * The confidence card: pLDDT, pTM, ipTM and the ranking score, by element id.
  *
- * Moved out of web/app.js, index.html's driver, when a second page shared it;
+ * Moved out of app/app.js, index.html's driver, when a second page shared it;
  * that page is gone and app.js is its one caller.
  *
  * 🔴 A MISSING ELEMENT IS NOT AN ERROR. The card is optional furniture - a
@@ -51,7 +51,7 @@ export function updateScoresCard(confidence) {
  * Keep the card on whatever frame the play bar is showing.
  *
  * 🔴 py2Dmol HAS NO FRAME-CHANGE CALLBACK, so this polls - which is what
- * web/app.js already does for the same reason and at the same interval. The
+ * app/app.js already does for the same reason and at the same interval. The
  * play button runs its own loop and the slider moves under the mouse; neither
  * announces itself, and a card that only updated when the page changed the
  * frame would freeze the moment a reader touched the bar.

@@ -1,7 +1,7 @@
 /**
  * AlphaFold 3 as one more model the page can fold with.
  *
- * NO DOM IN HERE. web/app.js owns index.html's controls, its viewer and its
+ * NO DOM IN HERE. app/app.js owns index.html's controls, its viewer and its
  * status line; this is the part that knows about AF3 - which weights, which
  * featuriser, which sampler - and reports progress through callbacks. It exists
  * because AF3 shares nothing below the sequence with AlphaFold 2: a different
@@ -926,7 +926,7 @@ export async function foldAf3(options) {
       // against the rest. Written into the archive's summary_confidences.
       chainPtm: result.chainPtm,
       chainIptm: result.chainIptm,
-      // (the tokens with a frame: chain_pair_pae_min's rows, web/fold-archive.js)
+      // (the tokens with a frame: chain_pair_pae_min's rows, app/fold-archive.js)
       tokenFrame: result.tokenFrame,
       predictedAlignedError: result.scores.pae,
     },

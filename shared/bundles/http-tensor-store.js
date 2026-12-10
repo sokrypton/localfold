@@ -412,7 +412,7 @@ export class HttpTensorStore {
    *
    * This is the half that was worth dropping. The store stays, its shards stay,
    * and the next read decodes them again: no request, no dial, no network -
-   * see `releaseModel` in web/model.js, which drops the assembled weight tree
+   * see `releaseModel` in app/model.js, which drops the assembled weight tree
    * at the same time because it holds the same arrays.
    */
   releaseDecoded() {

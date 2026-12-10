@@ -1,5 +1,5 @@
 /**
- * A WebGL2 drawn on the CPU is recognised by name - the page refuses to fold on it (web/model.js `foldBackend`),
+ * A WebGL2 drawn on the CPU is recognised by name - the page refuses to fold on it (app/model.js `foldBackend`),
  * because a fold there is hundreds of times slower and reads as a hang (docs/FIREFOX.md, "Linux").
  */
 import { strict as assert } from "node:assert";

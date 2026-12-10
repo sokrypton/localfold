@@ -22,7 +22,7 @@
  * carries _scheduleSettle, ensureAnimationLoop and animate - so the redraw
  * looks scheduled rather than synchronous, and the sampler is not waiting on a
  * paint. "Looks" is doing real work in that sentence: to settle it, instrument
- * onFrame in web/app.js and read the numbers off a real fold.
+ * onFrame in app/app.js and read the numbers off a real fold.
  */
 import { featuriseProtein } from "../../shared/af3/featurise/featurise.js";
 import { toPdb, normalFrom } from "../../webgpu/af3/fold.js";
@@ -62,7 +62,7 @@ export async function main(device, args) {
   // not.
   await new Promise((resolve) => {
     const tag = document.createElement("script");
-    tag.src = "/web/vendor/py2Dmol.full.min.js";
+    tag.src = "/app/vendor/py2Dmol.full.min.js";
     tag.onload = resolve;
     tag.onerror = () => resolve();
     document.head.append(tag);

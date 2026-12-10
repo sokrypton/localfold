@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, expect, it } from "./harness.js";
-import { ESMFOLD2_ATOMISED_STEPS, ESMFOLD2_COUNTS, ESMFOLD2_LONG_RESIDUES, esmfold2StepsFor } from "../web/esmfold2-model.js";
+import { ESMFOLD2_ATOMISED_STEPS, ESMFOLD2_COUNTS, ESMFOLD2_LONG_RESIDUES, esmfold2StepsFor } from "../app/esmfold2-model.js";
 import { SAMPLER_PRESETS } from "../webgpu/esmfold2/fold.js";
 
 /**
  * ESMFold2's step floor for per-atom tokens.
  *
  * 🔴 AT ITS ELEVEN DEFAULT STEPS ESMFold2 TEARS A LIGAND - biotin's atoms 0.2-0.7 A apart, on both ports and
- * on the vendor's own model - and 45 hold it (web/esmfold2-model.js, ESMFOLD2_ATOMISED_STEPS). The page applies
+ * on the vendor's own model - and 45 hold it (app/esmfold2-model.js, ESMFOLD2_ATOMISED_STEPS). The page applies
  * the floor in samplerPreset and python/localfold/worker.py applies it to a job no page sent, from constants of its own:
  * two copies of one number, which is the drift this file exists to stop. The worker's fold is gated for real
  * by `npm run test:native` (its biotin cases); this is the CPU half.

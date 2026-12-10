@@ -108,7 +108,7 @@ export async function main(device, args) {
   // AlphaFold 2 it is no faster at all while the worst atom against the WGSL
   // fold goes 0.0353 A to 0.0904 - past that comparison's own 0.0355 A dither
   // floor. `--no-narrow-aligned-x` is the arm.
-  // (and the short-row blocked projection, the page's - web/bioemu2-webgl2.js; `--no-short-block` is the arm without)
+  // (and the short-row blocked projection, the page's - app/bioemu2-webgl2.js; `--no-short-block` is the arm without)
   const execution = webglExecution(gl, args ?? [], { narrowAlignedX: true, narrowUnblockedX: true, shortBlock: true });
   const settings = {
     steps: Number(option(args, "steps", "20")),
@@ -133,7 +133,7 @@ export async function main(device, args) {
     () => foldBioemu2OnWebGl2(execution, read, features, {
       ...settings, steps: 2, samples: bioemu2Batches(settings.samples, settings.batch).size }))).keys());
   const prepareMs = Math.round(performance.now() - prepareStart);
-  // 🔴 `--pause` IS THE PAGE'S DRIVE: web/bioemu2-webgl2.js lets go of the thread at every trunk block and denoiser
+  // 🔴 `--pause` IS THE PAGE'S DRIVE: app/bioemu2-webgl2.js lets go of the thread at every trunk block and denoiser
   // layer through `laggedPause`, where this tool runs the generators straight through. With `--pool --pool-mib=512`
   // it is the page's whole configuration, so a page-vs-tool gap can be split between the drive and the page.
   // `stepMs` is the wall time of each sampler step, from the step callback (the median is the number to read).

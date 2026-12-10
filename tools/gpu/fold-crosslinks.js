@@ -1,5 +1,5 @@
 /**
- * Crosslinks folded: the page's path for a `crosslink` row (web/entities.js expandEntities: a built-in bridge ligand
+ * Crosslinks folded: the page's path for a `crosslink` row (app/entities.js expandEntities: a built-in bridge ligand
  * bonded to its two residues) end to end on WebGPU, and whether the fold honours it.
  *
  *     node tools/gpu-chrome.mjs tools/gpu/fold-crosslinks.js [--model=/model-boltz2-int5/manifest.json] [--seed=1]
@@ -8,7 +8,7 @@
  * unhonoured one is wherever the sampler left it), and the two residues' CA-CA distance against the same job folded
  * without its crosslinks - which a spacer arm bounds (DSSO's ~10 A, a diazirine's shorter).
  */
-import { expandEntities } from "../../web/entities.js";
+import { expandEntities } from "../../app/entities.js";
 import { CROSSLINKER_COMPONENTS } from "../../shared/chem/crosslinkers.js";
 import { parseCcdComponent } from "../../shared/af3/featurise/ccd-component.js";
 import { af3BatchFromA3m } from "../../shared/af3/featurise/batch.js";

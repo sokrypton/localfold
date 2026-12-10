@@ -1874,7 +1874,7 @@ export const DIALECTS = Object.freeze({
  *
  * 🔴 BECAUSE THREE CALL SITES HAND-COPIED THEM AND A FOURTH CONVENTION WOULD
  * HAVE MADE IT FOUR PLACES TO FORGET. `tools/gpu/fold.js`,
- * `tools/gpu/fold-opendde.js` and `web/af3-model.js` each listed
+ * `tools/gpu/fold-opendde.js` and `app/af3-model.js` each listed
  * `centreRefConformers`, `paddedAtomKeys`, `qblockAtomKeys`,
  * `dropTerminalAtoms` and `dedupeSelfMsa` by name - which is the allow-list
  * shape CLAUDE.md already records twice, once for `predictA3m` dropping
@@ -2066,7 +2066,7 @@ export function singleCondPaddingWgsl(padding) {
 }
 
 
-/** The template reader's policy a dialect implies (web/template-source.js buildTemplate, template-input.js). */
+/** The template reader's policy a dialect implies (app/template-source.js buildTemplate, template-input.js). */
 export function templatePolicyFor(dialect) {
   if (dialect === undefined || dialect === null) return {};
   return { ...(dialect.templateModified ? { modified: dialect.templateModified } : {}),

@@ -1,7 +1,7 @@
 /**
  * Every name a module calls is a name that module can see.
  *
- * 🔴 THIS SHIPPED, AND ONLY THE STOP BUTTON FOUND IT. web/app.js called
+ * 🔴 THIS SHIPPED, AND ONLY THE STOP BUTTON FOUND IT. app/app.js called
  * mergeSearchedChains without importing it, so the MSA-reuse path threw
  * "mergeSearchedChains is not defined" - and that path only runs on a SECOND
  * fold of a complex, after a first search has filled the cache. Stopping a fold
@@ -32,7 +32,7 @@ function stripCommentsAndStrings(source) {
   // LIVE BUG. The regex version paired backticks strictly in order, so one
   // template inside another - `${ok ? `a` : `b`}` - put the rest of the file
   // out of step: stretches of real CODE read as string content and were blanked.
-  // web/app.js had such a template at line 3172, and at line 3418 it called
+  // app/app.js had such a template at line 3172, and at line 3418 it called
   // `chainGeometryVerdict` without importing it. The regex stripper removed the
   // call, this check passed, and every AlphaFold 2 fold on the live page ended in
   // "chainGeometryVerdict is not defined". It hid real calls in
@@ -194,12 +194,12 @@ describe("module references", () => {
   it("calls no exported name the file cannot see", () => {
     const sources = new Map();
     for (const path of [...walk("shared"), ...walk("cpu"), ...walk("webgpu"), ...walk("webgl"),
-                        ...walk("web")]) {
+                        ...walk("app")]) {
       sources.set(path, stripCommentsAndStrings(readFileSync(path, "utf8")));
     }
     const projectExports = new Set();
     for (const [path, source] of sources) {
-      if (path.startsWith("web")) continue;
+      if (path.startsWith("app") || path.startsWith("web")) continue;
       for (const name of exportedNames(source)) projectExports.add(name);
     }
 

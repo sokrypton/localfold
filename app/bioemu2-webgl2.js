@@ -1,7 +1,7 @@
 /**
  * BioEmu2 on the page without WebGPU: the WebGL2 fold (webgl/bioemu2/model/fold.js) behind the call webgpu/bioemu2/fold.js's
  * `foldBioemu2` has - `(read, features, {samples, steps, seed, mode, passes, onSamples, onContacts, onProgress, signal})`
- * returning `{samples, contact, stopped, ...}` - so web/app.js's BioEmu2 path chooses a driver and changes nothing else.
+ * returning `{samples, contact, stopped, ...}` - so app/app.js's BioEmu2 path chooses a driver and changes nothing else.
  *
  * 🔴 THE FOLD ITSELF IS NOT NEW. `tools/gpu/fold-bioemu2-webgl.js` folds it end to end (6MRR at 68 tokens, 20 steps:
  * rmsd 1.595, TM 0.9083, CA-CA 3.853) and the stage gates hold each stage to the WGSL one, in the configuration here -

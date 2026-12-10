@@ -3,7 +3,7 @@
  *
  * The same batch and the same host weights in, the same result out - positions, `scores` (pLDDT
  * per atom slot, PAE, the tm-adjusted PAE), mean pLDDT, pTM, ipTM and the per-chain and
- * per-interface scores, the trunk's contact map, the backbone geometry - so web/af3-model.js
+ * per-interface scores, the trunk's contact map, the backbone geometry - so app/af3-model.js
  * `foldAf3` builds its PDB and confidence from either backend the same way. The fold is
  * `foldAf3Async`: it waits on a fence between trunk blocks and denoiser calls, so the page keeps
  * painting, and stops there when `signal` aborts.
@@ -228,7 +228,7 @@ export function foldMsa(batch, dialect, options = {}) {
  *
  * 🔴 THE PAGE DOWNLOADS THE WEIGHTS BESIDE THE MMseqs2 SEARCH AND USED TO UPLOAD THEM AFTER IT. The search is seconds of
  * waiting on a server with the GPU idle, and on Safari 16.3 the upload - decoding the int5 bundle, narrowing to float16,
- * texSubImage2D - is ~1.6 s of a first fold that otherwise waits on nothing. web/app.js starts this when the download
+ * texSubImage2D - is ~1.6 s of a first fold that otherwise waits on nothing. app/app.js starts this when the download
  * lands and the backend is known to be WebGL2.
  */
 export function preloadWebGl2Weights(weights) {
@@ -253,7 +253,7 @@ export async function releaseWebGl2Weights() {
 
 /**
  * @param {object} batch the featurised batch
- * @param {object} weights web/af3-model.js `loadAf3Weights`'s tree
+ * @param {object} weights app/af3-model.js `loadAf3Weights`'s tree
  * @param {{steps: number, recycles?: number, seed?: number, templateSlots?: object[],
  *   signal?: AbortSignal, onStep?: (frame: {step: number, denoised: Float32Array}) => void,
  *   onStage?: (name: string, detail: object) => void}} options

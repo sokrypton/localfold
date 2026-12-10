@@ -114,7 +114,7 @@ are ports of work done there since.
 
 The viewer, the sequence strip, the contact-map panel and the session format
 are **[py2Dmol](https://github.com/sokrypton/py2Dmol)**, vendored into
-`web/vendor/`: everything on this page that draws a structure is its code
+`app/vendor/`: everything on this page that draws a structure is its code
 running its own way.
 
 The models beyond AlphaFold 2 reach the browser through

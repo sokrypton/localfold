@@ -16,7 +16,7 @@ import { superpose, modelAlphaCarbons } from "./superpose.js";
 import { af3BatchFromA3m } from "../../shared/af3/featurise/batch.js";
 import { loadTrunkOracle, trunkOracleComparer } from "./trunk-oracle.js";
 import { batchFromDump } from "./fold.js";
-import { buildTemplate } from "../../web/template-source.js";
+import { buildTemplate } from "../../app/template-source.js";
 import { foldBatch, toPdb, backboneGeometry, warmTrunkPipelines }
   from "../../webgpu/af3/fold.js";
 import { structuralLayout } from "../../shared/af3/featurise/structural-tokens.js";
@@ -104,7 +104,7 @@ export async function main(device, args) {
   // alignment path through this family had no CLI to be checked against - and
   // that is exactly the gap boltz2's truncated trunk lived in for a day.
   // `--a3m=` takes one path per chain, and the batch is built by the same
-  // function web/af3-model.js builds it with.
+  // function app/af3-model.js builds it with.
   const a3mSpec = option(args, "a3m", "");
   const alignment = a3mSpec === "" ? null : {
     unpaired: (await Promise.all(a3mSpec.split(",").map(async (path) => {

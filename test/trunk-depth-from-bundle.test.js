@@ -2,7 +2,7 @@
  * Does anything still TYPE IN how deep a trunk is?
  *
  * 🔴 THIS IS THE GATE FOR A BUG THAT PRODUCED A PLAUSIBLE STRUCTURE AND NO
- * ERROR. `web/af3-model.js` loaded `trunkWeights(store, 48, 4)` with both
+ * ERROR. `app/af3-model.js` loaded `trunkWeights(store, 48, 4)` with both
  * counts written out - right for four of the five AF3-lineage families and
  * wrong for boltz2, whose trunk pairformer is SIXTY-FOUR blocks. A stack is one
  * stacked tensor, so asking for 48 of 64 reads the first 48 slices, runs them,
@@ -76,7 +76,7 @@ describe("a trunk's depth is the bundle's", () => {
     // now, but a bench legitimately walks a prefix and passes `allowPrefix` -
     // so the rule is that a LITERAL never reaches it, from anywhere. A count
     // read from the store or from a flag is fine; `48` is not.
-    const roots = ["../shared/", "../cpu/", "../webgpu/", "../web/", "../tools/gpu/"];
+    const roots = ["../shared/", "../cpu/", "../webgpu/", "../app/", "../tools/gpu/"];
     const offenders = [];
     let scanned = 0;
     const walk = (dir) => {

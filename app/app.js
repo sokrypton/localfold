@@ -463,7 +463,7 @@ function reportModelFromUrl(attempt = 0) {
  *
  * What went with the cover: `shownFamily`, `foldingFamily`, `resultIsFrom`,
  * `resultIsStale`, `syncPendingResult`, `RESULT_REGION`, `firstFrameIsOurs`
- * and `.result-pending` in web/localfold.css. What went with the session:
+ * and `.result-pending` in app/localfold.css. What went with the session:
  * `startNewSession` itself.
  */
 
@@ -619,7 +619,7 @@ const isAf3Family = (family) => AF3_FAMILIES.includes(family) || NATIVE_AF3_FAMI
 /**
  * The models only a native port folds: biohub's released ESMFold2-Fast and ESMFold2, on ESM-C 6B (2.5 GB as 3-bit
  * codes, more than a page holds), from local exports - offered when `localfold serve` says it has them
- * (web/native-bridge.js), refused by name on this page's own WebGPU. Both take ligands, modified residues and nucleic
+ * (app/native-bridge.js), refused by name on this page's own WebGPU. Both take ligands, modified residues and nucleic
  * chains as the single-sequence tier does; ESMFold2 also reads an alignment, so it keeps the MSA row.
  */
 // (and their 2.1 releases, ESMFold2.1-Fast and ESMFold2.1: the same weights with a retrained confidence head, which no
@@ -905,7 +905,7 @@ let uploadedA3m = "";
  * 🔴 KEPT SEPARATELY FROM `uploadedA3m` BECAUSE THEY ARE NOT THE SAME THING. A
  * bare a3m is one text with no record of which rows were paired; an archive
  * carries the blocks apart, which is the whole reason the archive exists. See
- * msasFromArchive in web/fold-archive.js.
+ * msasFromArchive in app/fold-archive.js.
  */
 let uploadedMsas;
 let predictionCount = 0;
@@ -1147,7 +1147,7 @@ function describeBudget(error) {
  *
  * 🔴 NEVER HIDES IT. The bar is a permanent part of the status block, because
  * laying it out only while a fold runs moved everything below it twice a run -
- * see the note in web/localfold.css. `null` means idle, which is a look, not a
+ * see the note in app/localfold.css. `null` means idle, which is a look, not a
  * removal; a fraction fills it; "waiting" sweeps for the stretches that have
  * nothing to count.
  */
@@ -3072,7 +3072,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
   // overwrite each other, and the message that loses is the one about the
   // server that might be queuing for a minute. The download reports itself on
   // the right instead, dial and label both.
-  // (the device asked for first, so an Apple GPU's kernel races run under the weights' download: web/model.js)
+  // (the device asked for first, so an Apple GPU's kernel races run under the weights' download: app/model.js)
   // 🔴 AND `foldBackend` IS WHAT ASKS, because on a browser with no WebGPU there is no device to
   // await: it resolves "webgl2" and this path hands foldAf3 a `backend` instead. Started rather
   // than awaited here for the same reason the device was - the races and the download overlap.
@@ -3281,7 +3281,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
   // 🔴 AND EACH FRAME NOW CARRIES ITS OWN. They used to all take the finished
   // structure's pLDDT, which is a constant colour on a moving structure; each
   // is now scored on how well it agrees with the trunk's distogram, calibrated
-  // to this fold's own pLDDT. See the note in web/af3-model.js: it is a picture
+  // to this fold's own pLDDT. See the note in app/af3-model.js: it is a picture
   // of a structure resolving and not a per-residue claim, and the FINISHED
   // structure below still carries the real pLDDT.
   if (viewer !== undefined && viewerObject !== undefined && result.framePdbs.length > 0) {
@@ -3592,7 +3592,7 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
       throw new Error(`${modelName} folds one component per ligand; ${entry.codes.join("-")} is a chain of`
         + ` ${entry.codes.length} - fold it with an AlphaFold 3-lineage model`);
     }
-    // A structure rather than a code; see the note in web/af3-model.js.
+    // A structure rather than a code; see the note in app/af3-model.js.
     if (typeof entry !== "string") {
       status(`${modelName} · building ${entry.code ?? "ligand"}`);
       ligands.push(await smilesComponent(entry.smiles, { code: entry.code ?? "LIG" }));
@@ -3611,7 +3611,7 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     ligands.push(parseCcdComponent(await response.text()));
   }
   // 🔴 AND A MODIFIED RESIDUE'S COMPONENT FROM THE SAME PLACE, for the reason
-  // web/af3-model.js gives: the featuriser is synchronous, and this is the one
+  // app/af3-model.js gives: the featuriser is synchronous, and this is the one
   // piece of a batch that cannot be computed from the sequence.
   const modifyWith = [];
   for (const modification of modifications) {
@@ -4103,7 +4103,7 @@ function bioemu2Physicality(featurised, samples) {
  * structure is the first sample.
  */
 /**
- * py2Dmol's scatter plot, for a BioEmu2 ensemble's PCA (web/bioemu2-ensemble.js). The plot is the
+ * py2Dmol's scatter plot, for a BioEmu2 ensemble's PCA (app/bioemu2-ensemble.js). The plot is the
  * viewer's own: one point a frame from `frame.scatter`, the current frame highlighted, a click
  * jumps to it, and its slots give it a Scatter tab beside the maps for any object whose frames
  * carry points. index.html supplies #scatterCanvas; this refreshes it, and `ask` puts it in the
@@ -4195,7 +4195,7 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
   throwIfAborted(signal);
   const loaded = await modelLoad;
   throwIfAborted(signal);
-  // 🔴 WITHOUT WebGPU THE WebGL2 FOLD (web/bioemu2-webgl2.js), called as foldBioemu2 is and taking no device; it
+  // 🔴 WITHOUT WebGPU THE WebGL2 FOLD (app/bioemu2-webgl2.js), called as foldBioemu2 is and taking no device; it
   // refuses a propagation by name, as the gate above does before the download
   const webgl2 = backend === "webgl2";
   const device = webgl2 ? null : await getDevice();
@@ -4422,7 +4422,7 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
  *
  * THE SAME SERVER KEEPS ONE WORKER, python/localfold/worker.py, and that is what
  * folds - with metal/ on a Mac, cuda/ on an NVIDIA card: this page posts the job,
- * the worker's events come back through web/native-bridge.js, and this page draws them.
+ * the worker's events come back through app/native-bridge.js, and this page draws them.
  *
  * Absent the parameter this returns null and nothing anywhere changes: the
  * website folds where it always did, in the reader's own browser.
@@ -4639,7 +4639,7 @@ async function followRemoteFold({ since, label, signal }) {
       }
       else if (said.kind === "contacts") showContacts(said.payload);
       else if (said.kind === "scores") showScores(said.payload);
-      // ...and the worker's own timing of each step, as it ends, into the timing report (web/dev-log.js)
+      // ...and the worker's own timing of each step, as it ends, into the timing report (app/dev-log.js)
       else if (said.kind === "dev") devPhase(said.payload?.phase, said.payload?.ms, said.payload?.sub === true,
         said.payload?.at);
       // 🔴 AND THE LAG IS RECORDED RATHER THAN ARGUED ABOUT. Each event
@@ -4720,7 +4720,7 @@ async function followRemoteFold({ since, label, signal }) {
     // 🔴 THE RESULT DRAWN WHERE THE FRAMES ARE. The native ports superpose each streamed frame onto the first and
     // return the structure in the model's own frame - the same atoms as the last frame once fitted, 4-60 A away as
     // drawn - so the trajectory jumped on its last frame. The final frame is the result moved onto the last streamed
-    // one (web/pdb-superpose.js); the downloads keep the result as the model wrote it.
+    // one (app/pdb-superpose.js); the downloads keep the result as the model wrote it.
     const settled = superposePdbOnto(result.pdb, framePdbs[framePdbs.length - 1]);
     for (const [index, text] of [...framePdbs.slice(1, -1), settled].entries()) {
       try {
@@ -5056,8 +5056,8 @@ async function fold(event) {
                             templates: request.templates ?? [], family, signal });
       return;
     }
-    // 🔴 WITHOUT WebGPU THE PAGE FOLDS IN WebGL2: THE AF3 LINEAGE (web/af3-model.js), ALPHAFOLD 2,
-    // BOTH GRAPHS AND EVERY MODEL (web/af2-webgl2.js), AND BioEmu2 (web/bioemu2-webgl2.js). `webgl/` holds esmc and
+    // 🔴 WITHOUT WebGPU THE PAGE FOLDS IN WebGL2: THE AF3 LINEAGE (app/af3-model.js), ALPHAFOLD 2,
+    // BOTH GRAPHS AND EVERY MODEL (app/af2-webgl2.js), AND BioEmu2 (app/bioemu2-webgl2.js). `webgl/` holds esmc and
     // esmfold2 as well, but no page path takes a backend for them, so every other family is refused BY NAME - which is this page's rule at
     // every other such seam (a template on a template-free model, a bond on a model that reads
     // none): a family that cannot run must say so, never fold something else and never hang.
@@ -5067,7 +5067,7 @@ async function fold(event) {
     // after the trunk, which webgl/ has not ported; refusing it HERE is what keeps a visitor from
     // downloading half a gigabyte of parameters before finding out.
     const af2Graph = graphOf(family) === "monomer" || graphOf(family) === "multimer";
-    // ...and BioEmu2 (web/bioemu2-webgl2.js), its Structure and Equilibrium modes - not Propagate, whose companion
+    // ...and BioEmu2 (app/bioemu2-webgl2.js), its Structure and Equilibrium modes - not Propagate, whose companion
     // frame the WebGL2 sampler does not carry; refused here too, before its 450 MB download
     const bioemu2 = BIOEMU2_FAMILIES.includes(family);
     if (backend === "webgl2" && !WEBGL2_FAMILIES.includes(family) && !af2Graph && !bioemu2) {
@@ -5091,7 +5091,7 @@ async function fold(event) {
     }
     // ...and on the WebGL2 path the two families that keep weights resident in their own contexts let them go
     // (the AF3 lineage's ~800 MB, AlphaFold 2's), so a BioEmu2 fold after either does not run beside them; BioEmu2's
-    // own context holds nothing between folds (web/bioemu2-webgl2.js)
+    // own context holds nothing between folds (app/bioemu2-webgl2.js)
     if (lastFoldedFamily !== undefined && lastFoldedFamily !== family && backend === "webgl2") {
       // (within a lineage each driver replaces its own weights on the next upload)
       if (!isAf3Family(family)) await releaseWebGl2Weights();
@@ -5400,7 +5400,7 @@ async function fold(event) {
       return;
     }
 
-    // ...and without WebGPU the WebGL2 driver (web/af2-webgl2.js), which takes no device.
+    // ...and without WebGPU the WebGL2 driver (app/af2-webgl2.js), which takes no device.
     const af2WebGl2 = backend === "webgl2";
     status(af2WebGl2 ? "Starting WebGL2" : "Starting WebGPU");
     const device = af2WebGl2 ? null : await getDevice();
@@ -5663,7 +5663,7 @@ async function fold(event) {
         // passes. The two alternate, and a line that swaps between two different
         // sentences is unreadable: it reads as flicker rather than as progress.
         // The percentage is the only thing there that moves smoothly, so it is
-        // the only thing there. See the same note in web/af3-model.js.
+        // the only thing there. See the same note in app/af3-model.js.
         //
         // 🔴 THE NUMBERS ARE NOT LOST, they are in the place that is meant to
         // hold them: the scores card, which is a panel rather than a line and
@@ -5722,7 +5722,7 @@ async function fold(event) {
         // offset by the models already done.
         const done = (modelIndex + runEstimator.fraction()) / sweep.length;
         progress(done);
-        // See the note on `say` in web/af3-model.js: the percentage, and nothing
+        // See the note on `say` in app/af3-model.js: the percentage, and nothing
         // beside it that moves on its own.
         const percent = Math.min(100, Math.round(100 * done));
         status(`Folding · ${percent}%`
@@ -6542,7 +6542,7 @@ element("msa-file").addEventListener("change", (event) => {
  * (*.cif, *.pdb, *.ent) found."** and leaves every row as it was.
  *
  * 🔴 AND THE WRONG MESSAGE WAS THE PROBLEM, NOT THE LOSS. The page has had a
- * reader for that exact file since web/job-json.js existed - nine of
+ * reader for that exact file since app/job-json.js existed - nine of
  * DeepMind's fourteen examples load - and the one error a reader saw sent them
  * looking for a structure problem in a file that has no structures in it and
  * never should have. The door that did work was the alignment upload box,
@@ -6650,7 +6650,7 @@ element("download-pdb").addEventListener("click", () => {
 // 🔴 EVERYTHING THE FOLD USED AND PRODUCED, NOT JUST THE SCORES. What this
 // replaces wrote pLDDT, PAE and pTM into one JSON and dropped the rest on the
 // floor - the alignment, the templates, the request - so a fold could not be
-// reproduced or handed on once the tab was closed. See web/fold-archive.js for
+// reproduced or handed on once the tab was closed. See app/fold-archive.js for
 // the layout and why it is the AlphaFold 3 server's.
 /**
  * The archive for a prediction, with or without the alignment it used.
@@ -6682,7 +6682,7 @@ function archiveFor(pred, { includeAlignment = true } = {}) {
   // question the archive asks is "is there an a3m to put in `msas/`", and that
   // is answerable by looking. A restored session whose alignment was dropped
   // for space still lands in the third state, correctly - see
-  // web/fold-archive.js.
+  // app/fold-archive.js.
   const holds = includeAlignment && holdsAlignment(pred.msas);
   return buildFoldArchive({
     stem: pred.stem,
@@ -6821,7 +6821,7 @@ async function rememberSession(pred) {
       inputs: pred.inputs,
       msaOrigin: pred.msaOrigin,
       // 🔴 THE ALIGNMENT, so a restored fold can be REPRODUCED rather than only
-      // looked at. See the note in web/fold-session.js for why it is affordable
+      // looked at. See the note in app/fold-session.js for why it is affordable
       // now and was not before, and why it is the one field allowed to go.
       msas: pred.msas,
     });
@@ -7232,7 +7232,7 @@ void offerSession();
 /**
  * 🔴 AND ON A READER'S PAGE (`?backend=native`) THE BADGE that says where Fold
  * runs and offers the way back. Otherwise `installNativeBridge` returns
- * immediately and nothing here runs. See web/native-bridge.js.
+ * immediately and nothing here runs. See app/native-bridge.js.
  */
 installNativeBridge();
 // ...and if one is already under way on the runtime, follow it from here.
@@ -7247,7 +7247,7 @@ syncDownloads();
 document.addEventListener("py2dmol-frame-change", syncDownloads);
 
 // 🔴 THE BRIDGE SAYS WHEN THE RUNTIME HAS BEEN STOPPED, on an event rather
-// than by calling in: web/native-bridge.js is imported BY this file, so a call
+// than by calling in: app/native-bridge.js is imported BY this file, so a call
 // the other way would be a cycle. One listener, and the page is a viewer.
 document.addEventListener("localfold-runtime-stopped", (event) => {
   retireFolding(event.detail?.why ?? "the fold service has been stopped");

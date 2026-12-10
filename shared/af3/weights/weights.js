@@ -1079,7 +1079,7 @@ export async function trunkWeights(store, pairformerBlocks, msaBlocks, options =
   // default to AlphaFold 3's 48 and 4 and take whatever a caller typed, and a
   // stack is ONE stacked tensor - so asking for 48 blocks of boltz2's 64 loads
   // the first 48 slices, runs them, and returns a trunk that never finished.
-  // Nothing fails. web/af3-model.js had `trunkWeights(store, 48, 4)` typed in
+  // Nothing fails. app/af3-model.js had `trunkWeights(store, 48, 4)` typed in
   // and boltz2 folded its 128-row alignment to pLDDT 72.4 against the 96.1 the
   // same batch reaches with all 64, which reads as "the MSA is not being used"
   // and is a truncated trunk. Absent, the depths are read; present, they are

@@ -16,7 +16,7 @@
  *     STRINGS, a chain is `proteinChain: {sequence, count}`, and a template is
  *     the single flag `useStructureTemplate: true` with no way to say WHICH.
  *     This is what the archive writes, because the archive is the server's file
- *     for file - see web/fold-archive.js.
+ *     for file - see app/fold-archive.js.
  *   - the OPEN-SOURCE dialect, no `dialect` key, `version` 1-3: seeds are
  *     INTEGERS, a chain is `protein: {id: "A", sequence}` where `id` may be a
  *     LIST meaning copies, and it can carry the alignment and the template

@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VENDOR = ROOT / "web" / "vendor"
+VENDOR = ROOT / "app" / "vendor"
 
 # vendored name -> path within the upstream checkout, and whether the upstream
 # build has to run first to produce it.

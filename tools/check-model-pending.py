@@ -403,7 +403,7 @@ try:
     # it - measured, the restore then put nothing on screen and the leg
     # passed having asked nothing.
     sessionWritten = cdp.evaluate(reader_ws, """(async () => {
-      const store = await import('/web/fold-session.js');
+      const store = await import('/app/fold-session.js');
       const state = window.buildViewerState?.();
       if (!state) return 'no buildViewerState';
       state.localfold = { stem: 'restored_fold', model: 'AlphaFold 3',

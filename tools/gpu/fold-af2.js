@@ -53,7 +53,7 @@ import { featureStats, resetFeatureStats } from "../../shared/input/a3m-features
 import { chainResidues, identityMap, templateSlotAtom37 }
   from "../../shared/af3/featurise/template-input.js";
 import { superpose } from "./superpose.js";
-import { predictionToPdb } from "../../web/prediction-results.js";
+import { predictionToPdb } from "../../app/prediction-results.js";
 import { DeltaTensorStore } from "../../shared/bundles/delta-tensor-store.js";
 import { MODEL_BUNDLES, graphFamily } from "../../shared/bundles/manifests/index.js";
 
@@ -251,7 +251,7 @@ export async function main(device, args) {
     throw new RangeError("extra-rows must be a positive integer");
   }
 
-  // ...the LOCAL bundle, by directory rather than through web/model.js's
+  // ...the LOCAL bundle, by directory rather than through app/model.js's
   // loadModel: that resolves the monomer family to its remote base, and this
   // machine should not pull 227 MB to run a regression.
   const { loadManifest } = await import("../../shared/bundles/manifests/index.js");
@@ -306,7 +306,7 @@ export async function main(device, args) {
   store.prefetch();
   const fixture = AlphaFoldFixture.fromStore(store);
   const loadStart = performance.now();
-  // ...the same split web/model.js makes: multimer's embedder runs its template
+  // ...the same split app/model.js makes: multimer's embedder runs its template
   // track every recycle, the monomer's is the query-only residual.
   //
   // 🔴 AND THE GRAPH COMES FROM THE BUNDLE, NOT FROM `--family`. A delta names
@@ -379,7 +379,7 @@ export async function main(device, args) {
   if (chains.reduce((sum, value) => sum + value, 0) !== sequence.length) {
     throw new RangeError(`--chains sums to ${chains.reduce((a, b) => a + b, 0)}, not ${sequence.length}`);
   }
-  // The regime web/app.js passes for multimer, verbatim - it is not defaults,
+  // The regime app/app.js passes for multimer, verbatim - it is not defaults,
   // and dropping it once ran multimer WEIGHTS on the monomer graph.
   const regime = multimer
     ? { outerProductMeanFirst: true, positionScale: 20, chainAware: true, chainSequences: chains }
@@ -586,7 +586,7 @@ export async function main(device, args) {
   }
 
   const round = (value, places = 4) => Number(value.toFixed(places));
-  // `--pdb`: the structure as the page writes it (web/prediction-results.js), for a scorer outside this
+  // `--pdb`: the structure as the page writes it (app/prediction-results.js), for a scorer outside this
   // process - cuda/af2/parity scores this arm with DockQ against ColabFold's and the CUDA port's
   const pdb = args.includes("--pdb")
     ? predictionToPdb(sequence, final.structure, final.confidence.plddt, chains) : undefined;

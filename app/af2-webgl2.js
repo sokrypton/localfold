@@ -1,7 +1,7 @@
 /**
  * AlphaFold 2 on the page without WebGPU: the WebGL2 fold (webgl/af2/model/fold.js) behind the interface the page's
  * WebGPU drivers have - `predictA3m(a3m, weights, featureTables, options, paeBreaks, onRecycle, onProgress)` returning
- * `{recycles, final, resumable}` - so web/app.js's AlphaFold 2 path chooses a driver and changes nothing else.
+ * `{recycles, final, resumable}` - so app/app.js's AlphaFold 2 path chooses a driver and changes nothing else.
  *
  * 🔴 THE FOLD ITSELF IS NOT NEW. `tools/gpu/fold-af2-webgl.js` holds it to the WGSL fold on both graphs (the monomer
  * 0.0565 A at the worst atom against a 0.0355 A floor, pLDDT 57.937 against 57.938; the multimer 0.0005 A), in the same
@@ -50,7 +50,7 @@ function uploadedFor(weights, graph) {
   if (resident?.weights === weights) return resident.uploaded;
   if (resident !== null) releaseAf2Weights(execution, resident.uploaded);
   resident = null;
-  // web/model.js's tree names the distogram head `distogram`; the WebGL2 upload names it `distogramHead`
+  // app/model.js's tree names the distogram head `distogram`; the WebGL2 upload names it `distogramHead`
   const uploaded = uploadAf2Weights(execution, { ...weights, distogramHead: weights.distogram ?? null }, graph);
   resident = { weights, uploaded };
   return uploaded;

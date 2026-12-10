@@ -30,7 +30,7 @@ import { describe, it } from "node:test";
 
 import { af3Source } from "./helpers/af3-source.js";
 import { featuriseProtein } from "../shared/af3/featurise/featurise.js";
-import { paeMatrix } from "../web/prediction-results.js";
+import { paeMatrix } from "../app/prediction-results.js";
 import { toPdb } from "../webgpu/af3/fold.js";
 import { ELEMENT_SYMBOLS, ligandChain } from "../shared/af3/featurise/ccd-component.js";
 
@@ -222,7 +222,7 @@ describe("a ligand's PAE reaches the viewer", () => {
       "the ligand's atoms are not contiguous to the end");
   });
 
-  it("and web/app.js asks for all of them", () => {
+  it("and app/app.js asks for all of them", () => {
     // 🔴 THE CHECK BELOW WAS NOT ENOUGH ON ITS OWN. It calls paeMatrix with the
     // full stride and proves the function keeps what it is given - and the bug
     // was never in the function, it was in what the CALLER asked for. Restoring
@@ -230,7 +230,7 @@ describe("a ligand's PAE reaches the viewer", () => {
     //
     // `paeSize` is a closure inside foldWithAf3 and cannot be called from here,
     // so it is read, the same way the trunk input's bondMatrix key is.
-    const source = readSource("web/app.js");
+    const source = readSource("app/app.js");
     const at = source.indexOf("const paeSize =");
     assert.ok(at >= 0, "paeSize is gone - this check now reads nothing");
     const line = source.slice(at, source.indexOf("\n", at));
@@ -249,7 +249,7 @@ describe("a ligand's PAE reaches the viewer", () => {
     for (let i = 0; i < n; i += 1) {
       for (let j = 0; j < n; j += 1) values[i * n + j] = i * 100 + j;
     }
-    // what web/app.js now asks for
+    // what app/app.js now asks for
     const size = Math.round(Math.sqrt(values.length));
     assert.equal(size, n);
     const rows = paeMatrix(values, size);
@@ -288,7 +288,7 @@ describe("a ligand's PAE reaches the viewer", () => {
  * CLAUDE.md's allow-list trap, fourth time at this seam.
  */
 describe("a modified residue reaches ESMFold2", () => {
-  const app = readSource("web/app.js");
+  const app = readSource("app/app.js");
   const from = app.indexOf("async function foldWithEsmfold2(");
   // 🔴 TO THE END OF THE FUNCTION, NOT TO THE FOLD CALL. The entities literal
   // is an ARGUMENT of `foldEsmfold2(...)`, so a slice that stops at the call

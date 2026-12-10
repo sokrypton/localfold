@@ -1,5 +1,5 @@
 import { describe, expect, it } from "./harness.js";
-import { looksLikeZip, readZip, writeZip } from "../web/zip.js";
+import { looksLikeZip, readZip, writeZip } from "../app/zip.js";
 
 // A member big enough that deflate has something to do, and repetitive in the
 // way an a3m is - long runs of gaps - so the compressed arm is exercised rather

@@ -64,7 +64,7 @@ export class AlphaFoldMonomerGpu {
     // 🔴 FORWARD THE WHOLE OPTIONS OBJECT, for the reason webgpu/af2/multimer/model.js
     // gives at the same seam and this one had to learn separately. The
     // hand-copied allow-list here went stale the moment `pairHost` was added:
-    // web/app.js asks for it through this method for the distogram contact
+    // app/app.js asks for it through this method for the distogram contact
     // overlay, the list dropped it, `recycle.pair` came back undefined, and
     // `attachContactMap` returns early on exactly that - so the overlay
     // silently disappeared from the shipped page and nothing raised.
@@ -409,7 +409,7 @@ export class AlphaFoldMonomerGpu {
         // confidence heads that take it - 0.82 s of a 19.7 s fold for a copy of
         // something already on the GPU. Both take a device tensor now.
         //
-        // The one caller that needs the host copy is `web/app.js`, for the
+        // The one caller that needs the host copy is `app/app.js`, for the
         // distogram contact overlay, and it asks: `pairHost: true`. The same
         // shape as `resumable`.
         const wantsPairHost = recycleOptions.pairHost === true;
@@ -509,7 +509,7 @@ export class AlphaFoldMonomerGpu {
       // CPU, and previousPositions is re-uploaded from it.
       //
       // 🔴 AND IT IS 781 MB AT 825 RESIDUES THAT MOST FOLDS NEVER READ. The MSA
-      // and the pair representation come back to the host so `web/app.js` can
+      // and the pair representation come back to the host so `app/app.js` can
       // CONTINUE a fold at more recycles - one cache, one caller - and every
       // other fold pays a device-to-host copy of both plus the JavaScript arrays
       // to hold them. At 0 recycles that is the whole of the cost and none of

@@ -2,7 +2,7 @@
  * What featuriseBioemu2 needs from outside a job: the CCD components it names,
  * each SMILES ligand's template, and each protein chain's alignment.
  *
- * One copy for the page (web/bioemu2-model.js) and the fold tool
+ * One copy for the page (app/bioemu2-model.js) and the fold tool
  * (tools/gpu/fold-bioemu2.js), so the two cannot hand the featuriser different
  * inputs for the same job.
  */

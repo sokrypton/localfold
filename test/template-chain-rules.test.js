@@ -4,7 +4,7 @@
 // (templateResolvedOnly, templateUncoveredChainGap) until each is held to its own featuriser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { residuesFromCif } from "../web/template-source.js";
+import { residuesFromCif } from "../app/template-source.js";
 import { parseCIFPolySeq } from "../shared/input/mmcif-atoms.js";
 import { slotCodes, GAP_RESTYPE } from "../webgl/af3/trunk/template.js";
 import { ALPHAFOLD3, BOLTZ2, templatePolicyFor } from "../shared/af3/dialect.js";

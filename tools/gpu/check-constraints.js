@@ -12,8 +12,8 @@
  * The cases are af3-any-model's constraint harness cases (dev/oracles/vendor_native_parity.py there), as job files:
  * tools/fixtures/constraints/*.json.
  */
-import { jobFromJson } from "../../web/job-json.js";
-import { expandEntities } from "../../web/entities.js";
+import { jobFromJson } from "../../app/job-json.js";
+import { expandEntities } from "../../app/entities.js";
 import { mergeJobAlignments } from "../../shared/input/chains.js";
 import { smilesComponent } from "../../shared/chem/component.js";
 import { parseCcdComponent, ligandChain } from "../../shared/af3/featurise/ccd-component.js";

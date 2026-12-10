@@ -119,7 +119,7 @@ export function reader(bundle) {
   // tower streams its 36 blocks and asks for a shard when it reaches one, so
   // its fetches were effectively serial: measured, 522 ms of a 934 ms tower
   // pass was `await pending` - the NEXT block's weights, i.e. the download.
-  // web/esmfold2-model.js has called `towerStore.prefetch()` since it was
+  // app/esmfold2-model.js has called `towerStore.prefetch()` since it was
   // written, so that 522 ms was a property of this tool and not of a fold, and
   // a tool whose shape differs from the page's is a tool measuring the wrong
   // thing. See the note on --bundle above, which is the same mistake.
@@ -346,7 +346,7 @@ export async function main(device, args = []) {
   // 🔴 ONE BUILDER FOR THREE CALL SITES. This literal was written out three
   // times, and a key absent from one of them is a key thrown away on whichever
   // path took it - which is exactly how `modifications` went missing in
-  // web/app.js. CLAUDE.md's allow-list trap; forward the object.
+  // app/app.js. CLAUDE.md's allow-list trap; forward the object.
   const entitiesFor = () =>
     (kinds === "" && ligands.length === 0 && modifications.length === 0)
       ? sequence
@@ -363,7 +363,7 @@ export async function main(device, args = []) {
   const smilesNames = nameSmilesLigands(smilesList);
   for (const [i, text] of smilesList.entries()) ligands.push(await smilesComponent(text, { code: smilesNames[i] }));
   // ...and a modified residue's component from the same place, for the reason
-  // web/af3-model.js gives: the featuriser is synchronous, so a CODE has to
+  // app/af3-model.js gives: the featuriser is synchronous, so a CODE has to
   // become ATOMS before it is called.
   const conformers = modifySpec === "" ? null
     : await (await fetch("/tools/oracle/reference-conformers.json")).json();

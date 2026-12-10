@@ -1,7 +1,7 @@
 /*
  * What LocalFold adds to py2Dmol's page, and nothing more.
  *
- * 🔴 NOT web/style.css. That one dresses LocalFold's own standalone pages: it
+ * 🔴 NOT app/style.css. That one dresses LocalFold's own standalone pages: it
  * sets `body { background: #07110f }` and restyles `textarea, input, select`
  * globally for a dark theme. Loaded over py2Dmol's light application it wins on
  * both - the page keeps its own layout while every text box turns black - which
@@ -446,12 +446,12 @@
 }
 
 /* `display: contents` and not a rewrite of the markup: the header and the grid
-   are still their own elements, still where web/app.js looks for them, and
+   are still their own elements, still where app/app.js looks for them, and
    their children are the row's items. */
 .scores-card-grid { display: contents; }
 
 /* 🔴 AND THE TWO CELLS THAT COME AND GO ARE SHOWN FROM JAVASCRIPT, so the
-   display value lives in two places. web/app.js wrote `display = "block"` for
+   display value lives in two places. app/app.js wrote `display = "block"` for
    ipTM and Ranking - correct for a stacked cell and, once the cell is a flex
    row, an inline style that beats this rule and puts those two labels back
    above their values while pLDDT and pTM stayed beside theirs. It writes
@@ -517,7 +517,7 @@
    so the menu takes the width the sequence would have had. */
 /* A ligand takes no template, so its row keeps five tracks. */
 .entity-row-ligand { grid-template-columns: auto auto minmax(0, 1fr) 9ch auto; }
-/* A bond, contact, pocket or crosslink row is picked rather than typed (web/link-builder.js): chain menus, residue
+/* A bond, contact, pocket or crosslink row is picked rather than typed (app/link-builder.js): chain menus, residue
    numbers, an atom and a distance, wrapping inside the one field cell when the row is narrow. */
 .entity-link {
   display: flex;
@@ -812,7 +812,7 @@
    THE NARROW LAYOUT
    ----------------------------------------------------------------------------
    What this file adds to py2Dmol's own narrow block, which is at the foot of
-   web/vendor/py2Dmol.app.css and does the shell: `.page-width` goes fluid, the
+   app/vendor/py2Dmol.app.css and does the shell: `.page-width` goes fluid, the
    viewer and panel columns stack, the canvas becomes a square that follows its
    container. Everything below is LocalFold's own controls, which that file has
    never heard of.
@@ -1176,11 +1176,11 @@
    list of which parts it covered. One fold at a time, each its own session,
    means a switch starts a NEW session and the page is simply empty: there
    is nothing stale to cover and no state to describe. See startNewSession
-   in web/app.js. */
+   in app/app.js. */
 
 /* WHERE FOLD RUNS, AND WHETHER IT IS STILL THERE.
    Only ever on a page opened from the notebook's link (?backend=native), and
-   built by web/native-bridge.js rather than marked up, so a page that folds in
+   built by app/native-bridge.js rather than marked up, so a page that folds in
    this browser carries nothing of it. The dot is the pulse: green while the
    runtime page is collecting its commands, amber once it has stopped - which
    is the same twenty seconds after which a fold in flight gives up. */

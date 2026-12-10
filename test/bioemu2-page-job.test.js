@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "./harness.js";
-import { jobInputJson } from "../web/job-json.js";
+import { jobInputJson } from "../app/job-json.js";
 import { bioemu2JobFromAf3Json, featuriseBioemu2 } from "../shared/bioemu2/featurise.js";
 import { splitA3mByChains } from "../shared/bioemu2/inputs.js";
 
@@ -9,7 +9,7 @@ import { splitA3mByChains } from "../shared/bioemu2/inputs.js";
  * carry the job's chain ids. The page's `expandEntities` puts every polymer
  * before every ligand and letters them itself, so an adapter through it would
  * reorder a job whose ligand row comes first and rename its chains. The page
- * (web/bioemu2-model.js) goes through `jobInputJson` over the ROWS, in row
+ * (app/bioemu2-model.js) goes through `jobInputJson` over the ROWS, in row
  * order with their own ids; this holds it there.
  */
 const ccd = (code) => readFileSync(new URL(`../tools/fixtures/ccd/${code}.cif`, import.meta.url), "utf8");

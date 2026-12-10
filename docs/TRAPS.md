@@ -71,7 +71,7 @@ sessions before the server existed.
 
 🔴 **A PLAIN RELOAD SERVES CACHED ES MODULES, AND THAT LOOKS EXACTLY LIKE A
 BROKEN FEATURE.** `python3 -m http.server` sends no cache headers, so Chrome
-caches `web/app.js`, `webgpu/af3/fold.js` and every other module heuristically -
+caches `app/app.js`, `webgpu/af3/fold.js` and every other module heuristically -
 and `location.reload()` does not refetch them. A change lands, the page is
 reloaded, nothing happens, and the code looks wrong. Ask the page what it
 actually loaded rather than what is on disk:
@@ -129,7 +129,7 @@ takes `--profile <path>`, so the `=` is the discriminator. A kill that cannot
 kill is a gate asserting against its own missing instrument.
 
 🔴 **AND THE PAGE AND THE CLI BUILT THE BATCH BY HAND, EACH DROPPING SOMETHING
-THE OTHER PASSED.** `web/af3-model.js` and `tools/gpu/fold.js` both called
+THE OTHER PASSED.** `app/af3-model.js` and `tools/gpu/fold.js` both called
 `af3MsaFromA3m` and then `featuriseProtein`, and the CLI passed no
 `profileMsa` (profiling the 127 CROPPED rows where the page profiles all 8076 -
 a different feature, and it feeds `target_feat` too) and no seeded row choice
@@ -243,7 +243,7 @@ grep and it is in docs/AF2.md.
 🔴 **AND AN ALLOW-LIST OF OPTIONS IS A LIST THAT GOES STALE.** Twice now, at the
 same seam in two files. `predictA3m` hand-copied five named options through to
 `predict`; when `pairHost` was added for the distogram overlay the list dropped
-it, so `web/app.js` asked for the host pair representation, got `undefined`, and
+it, so `app/app.js` asked for the host pair representation, got `undefined`, and
 **the contact overlay silently vanished from the shipped page** - while the one
 probe that scores that head had been broken by the same commit in the same way.
 `webgpu/af2/multimer/model.js` had already been through this (it dropped the whole

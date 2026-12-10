@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "./harness.js";
 import { alignSequentially, distanceFeatures, ensembleContacts, ensemblePca, orderAlongPc1, pca2, representativeAtoms }
-  from "../web/bioemu2-ensemble.js";
+  from "../app/bioemu2-ensemble.js";
 import { bioemu2Batches } from "../webgpu/bioemu2/fold.js";
 
 // a straight chain of `n` atoms along x, with atom i at i * spacing; `bend` lifts the last atom

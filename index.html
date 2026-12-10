@@ -28,8 +28,8 @@ AI Context: STANDALONE WEB APP ENTRY POINT
         media="print" onload="this.media = 'all'"
         xintegrity="sha512-SnH5WK+bZxgPHs44uWIX+LLMDJd4gYm4zQ6UvE6j3v/3Tf7U7T2Y9p6gJzU0bW5V6f6G6X6b6W6w6+g6w=="
         crossorigin="anonymous" referrerpolicy="no-referrer" />
-    <link rel="stylesheet" href="./web/vendor/py2Dmol.app.css">
-    <link rel="stylesheet" href="./web/localfold.css">
+    <link rel="stylesheet" href="./app/vendor/py2Dmol.app.css">
+    <link rel="stylesheet" href="./app/localfold.css">
     <!-- WHAT THE STATUS LINE SAYS WITH NOTHING LOADED. py2Dmol's default names
          two controls this page does not have. Set here rather than in the
          module, because the app writes this message on load and again on every
@@ -77,7 +77,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                 <i class="fa-solid fa-plus"></i>
                 <span>Add entity</span>
               </button>
-              <!-- 🔴 DISABLED UNTIL web/app.js HAS BOUND ITS HANDLER, which is
+              <!-- 🔴 DISABLED UNTIL app/app.js HAS BOUND ITS HANDLER, which is
                    later than it looks. py2Dmol.full.min.js is 765 KB of
                    blocking classic script and app.js is a module, so it runs
                    only after that has downloaded, parsed and executed - and the
@@ -116,12 +116,12 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    It replaces the single colon-separated textarea because the
                    colon notation cannot express a ligand at all - there is no
                    sequence to write HEM as. The rows are built by
-                   web/entity-ui.js; this is only where they go.
+                   app/entity-ui.js; this is only where they go.
 
-                   🔴 DNA AND RNA ARE AF3-ONLY, and web/app.js refuses AF2 for
+                   🔴 DNA AND RNA ARE AF3-ONLY, and app/app.js refuses AF2 for
                    a nucleic chain rather than leaving a fold that looks like it
                    worked: AF2 has no alphabet for one. The type list is in
-                   web/entities.js. A nucleotide is ONE token per residue,
+                   app/entities.js. A nucleotide is ONE token per residue,
                    unlike a ligand or a modified residue. -->
               <div class="entity-list">
                 <div id="entity-rows"></div>
@@ -342,7 +342,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
               </div>
 
 
-              <!-- AF3'S OWN, AFTER THE SHARED ONES. web/app.js shows it with
+              <!-- AF3'S OWN, AFTER THE SHARED ONES. app/app.js shows it with
                    the model rather than leaving a control on screen that is
                    quietly ignored. One sampler, so no sampler select: Flow was
                    removed (docs/AF3.md, "Flow removed"). -->
@@ -407,20 +407,20 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    which misrepresents the model to everybody who does not know
                    to change it. The remote call is named in the option text and
                    in the footer badge, which switches to "MSA via colabfold.com"
-                   for this mode; PRIVACY_NOTE in web/app.js is the other half of
+                   for this mode; PRIVACY_NOTE in app/app.js is the other half of
                    this decision and the two must not drift. -->
               <!-- 🔴 THE SAME SLOT AS THE MSA ROW, WHICH IS HIDDEN WHEN THIS
                    SHOWS. This model has no alignment; what it has instead is a
                    protein language model, and turning that off is its
                    equivalent of folding from a single sequence. It is a
                    SEPARATE control rather than a third option on the MSA row
-                   because web/app.js reads that row's values as alignment
+                   because app/app.js reads that row's values as alignment
                    modes - see the note there about renaming them. -->
               <!-- 🔴 THE VARIANT ROW: which ESMFold2 checkpoint, named by what
                    differs - Fast or Full, and the ESM-C tower it folds from.
                    The two 6B ones are biohub's released models and fold on a
                    native backend only (`localfold serve`), shown when it says
-                   it has them (web/native-bridge.js). The MSA row stays beside
+                   it has them (app/native-bridge.js). The MSA row stays beside
                    it for the 6B two, which can read an alignment beside ESM-C (the
                    released Fast as profile features, Full through its encoder):
                    it starts at "ESM-C only" and a search or an upload is the
@@ -442,7 +442,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
               <div class="fetch-option-group" id="msaModeGroup">
                 <span class="fetch-option-title">MSA</span>
                 <select id="msa-mode">
-                  <!-- 🔴 THE LABELS MOVED AND THE VALUES DID NOT. web/app.js
+                  <!-- 🔴 THE LABELS MOVED AND THE VALUES DID NOT. app/app.js
                        reads "none" and "search" - and translates "none" to
                        "single" for the driver - so renaming a value here
                        silently changes which alignment a fold gets. -->
@@ -452,14 +452,14 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                   <option value="upload">Upload file</option>
                   <!-- 🔴 AN ACTION IN A LIST OF STATES, AND IT NEVER STAYS
                        SELECTED. The page has read an AlphaFold 3 job JSON
-                       since web/job-json.js existed and the only door was
+                       since app/job-json.js existed and the only door was
                        "Upload file" above, which is a control about
                        ALIGNMENTS - so loading a job meant setting an
                        alignment dial to hand over a file that is not an
                        alignment, and nothing on the page said so. This says
                        so. But a job is not an MSA mode: leaving it selected
                        would make `msaMode()` answer with something that is
-                       not an answer, and the fold would run on it. web/app.js
+                       not an answer, and the fold would run on it. app/app.js
                        stashes the mode it replaced and puts it back the
                        moment the file is read - or the job sets its own,
                        when the file asks for no alignment. -->
@@ -514,7 +514,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
 
                  🔴 AND `#loadAsFramesCheckbox` IS ON OUR OWN FOLD PATH.
                  `processFiles` - which `window.py2dmolLoadFiles` calls, which
-                 is how web/app.js puts a prediction on screen - reads
+                 is how app/app.js puts a prediction on screen - reads
                  `p.checked` with NO guard. Measured by deleting it: the fold
                  still computes and the status line still reads "Done in 1.2 s
                  · pLDDT 64.2 · pTM 0.338", and the structure never arrives -
@@ -908,7 +908,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
 
                     <!-- A BioEmu2 ENSEMBLE'S PCA, on py2Dmol's own scatter plot: one point a
                          sample, the frame on screen highlighted, a click jumps to it. Hidden
-                         until a fold's frames carry points (showEnsembleScatter in web/app.js). -->
+                         until a fold's frames carry points (showEnsembleScatter in app/app.js). -->
                     <div id="scatterContainer" class="container-box" style="display: none; position: relative;">
                         <canvas id="scatterCanvas" style="cursor: pointer;"></canvas>
                     </div>
@@ -982,7 +982,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
 
                     <!-- 🔴 THE CONFIDENCE TRACE'S BOX, WHICH IS HALF OF TURNING IT
                          ON. py2Dmol's panel finds its own DOM and does nothing
-                         at all until this exists - so the call in web/app.js's
+                         at all until this exists - so the call in app/app.js's
                          revealViewer is inert without it, silently, because a
                          panel with no container returns null rather than
                          throwing. The other half is the vendored bundle: the
@@ -1146,7 +1146,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
             </div>
             <!-- 🔴 TRACKS THE ALIGNMENT MODE. It read "No data is uploaded to a
                  server", which stopped being true when remote MSA search became
-                 the default. web/app.js rewrites it from syncMode(). -->
+                 the default. app/app.js rewrites it from syncMode(). -->
             <!-- `flex: 0 0 auto` and one unbroken line is 300px of text that refuses
                  to shrink, which is most of a phone. Wrapping cannot help an item
                  wider than the line - it needs permission to shrink so the text
@@ -1307,9 +1307,9 @@ AI Context: STANDALONE WEB APP ENTRY POINT
          worker importScripts *itself*, found through document.currentScript.src,
          which inlining leaves empty. Its TM-align half is generated from
          foldjs/lib/tmalign.js - see tests/vendor_tmalign.mjs. -->
-    <script src="./web/vendor/py2Dmol.align.js"></script>
-    <script src="./web/vendor/py2Dmol.full.min.js"></script>
-    <script type="module" src="./web/app.js"></script>
+    <script src="./app/vendor/py2Dmol.align.js"></script>
+    <script src="./app/vendor/py2Dmol.full.min.js"></script>
+    <script type="module" src="./app/app.js"></script>
     <!-- 🔴 AND IF THAT MODULE NEVER RUNS, SAY SO. A module that throws while
          loading - a bad import, a 404 on one file of the graph - fails quietly:
          the page renders, the controls are all there, and nothing works. With

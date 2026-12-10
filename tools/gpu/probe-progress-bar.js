@@ -18,10 +18,10 @@
  * and will stall, NEGATIVE means it is behind and will jump at the end.
  *
  * 🔴 IT NEEDS THE WHOLE PAGE PATH, NOT foldBatch. The bands that are wrong are
- * the ones web/af3-model.js adds on top of the GPU work, so this drives
+ * the ones app/af3-model.js adds on top of the GPU work, so this drives
  * foldAf3 exactly as index.html does.
  */
-import { foldAf3, loadAf3Weights } from "../../web/af3-model.js";
+import { foldAf3, loadAf3Weights } from "../../app/af3-model.js";
 
 const option = (args, name, fallback) => {
   const prefix = `--${name}=`;
@@ -40,7 +40,7 @@ async function timeOne(device, weights, { sequence, calls, recycles, mode }) {
   const result = await foldAf3({
     sequence, mode, calls, recycles, seed: 3, device, weights,
     // 🔴 A HANDLER, EVEN AN EMPTY ONE, OR THE FRAME WORK IS NOT MEASURED.
-    // web/af3-model.js writes `options.onFrame?.(fittedPdb(...), shown)`, and
+    // app/af3-model.js writes `options.onFrame?.(fittedPdb(...), shown)`, and
     // an optional call does not evaluate its arguments - so without this the
     // superposition and the PDB text are skipped and a per-call figure comes
     // back that the page never sees.

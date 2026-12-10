@@ -9,7 +9,7 @@
  * and the same token layout. It is the parameters that differ, not the graph.
  *
  * These are read out of the source rather than run, because the alternative is
- * a browser: web/app.js is a DOM module with top-level side effects and cannot
+ * a browser: app/app.js is a DOM module with top-level side effects and cannot
  * be imported here at all. The end-to-end proof is tools/model-terms.py and a
  * ligand fold driven through the page.
  */
@@ -20,7 +20,7 @@ import { describe, it } from "node:test";
 import { AF3_FAMILIES, FOLDING_FAMILIES, MODEL_BUNDLES }
   from "../shared/bundles/manifests/index.js";
 
-const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 
 describe("the AlphaFold 3 families", () => {
@@ -40,7 +40,7 @@ describe("the AlphaFold 3 families", () => {
   // 🔴 AND REACHABLE IS NOT THE SAME AS "IN THE MODEL ROW", SINCE EF2-fast SHIPS
   // AS TWO CHECKPOINTS UNDER ONE ENTRY. They differ only in the language model
   // they were trained against, so the PLM row picks between them and the model
-  // row shows one name - see PLM_FAMILIES in web/app.js. What must stay true is
+  // row shows one name - see PLM_FAMILIES in app/app.js. What must stay true is
   // that every folding family is reachable from SOMEWHERE, or it is a bundle
   // the site publishes and nobody can fold with.
   // 🔴 ONE READER OF THE MODEL ROW, OR TWO ANSWERS. EF2-fast's checkpoints share
@@ -65,7 +65,7 @@ describe("the AlphaFold 3 families", () => {
   });
 
   it("makes each of them reachable from a control", () => {
-    const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+    const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
     const variants = app.slice(app.indexOf("const PLM_FAMILIES = {"));
     const table = variants.slice(0, variants.indexOf("};"));
     // 🔴 AND A THIRD CONTROL NOW, WHICH IS AlphaFold 2's MODEL NUMBER. Its five
@@ -91,9 +91,9 @@ describe("the AlphaFold 3 families", () => {
   // ...and every family a control names has to exist, which is the other
   // direction: a dropdown offering a family with no bundle fails at load.
   it("names no family it does not have", () => {
-    const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+    const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
     // ...a family a NATIVE port folds counts, where the page declares it so: biohub's released ESMFold2-Fast is the
-    // ESM-C 6B choice on this row, and no WebGPU bundle exists for it (web/native-bridge.js shows it from /health)
+    // ESM-C 6B choice on this row, and no WebGPU bundle exists for it (app/native-bridge.js shows it from /health)
     const nativeOnly = [...(app.match(/const NATIVE_ONLY_FAMILIES = \[([^\]]*)\]/)?.[1] ?? "")
       .matchAll(/"([\w.-]+)"/g)].map((m) => m[1]);
     const variants = app.slice(app.indexOf("const PLM_FAMILIES = {"));
@@ -369,12 +369,12 @@ describe("the licence dialog", () => {
 
 describe("what ?model= means", () => {
   // 🔴 ONE PARAMETER, TWO READERS. applyModelFromUrl takes `?model=` as the
-  // model row's value; web/model.js took it as a manifest URL whenever the
+  // model row's value; app/model.js took it as a manifest URL whenever the
   // family was monomer. `?model=monomer` is the one spelling that reaches both,
   // and it selected AlphaFold 2 and then fetched `<origin>/monomer` - so the
   // live page said "failed to load model manifest: 404" for a model it folds
   // perfectly well from the dropdown. Found by folding it on the deployed site.
-  const model = readFileSync(new URL("../web/model.js", import.meta.url), "utf8");
+  const model = readFileSync(new URL("../app/model.js", import.meta.url), "utf8");
 
   it("treats a bare family name as a family, not a manifest URL", () => {
     const open = model.slice(model.indexOf("export function openStore"));

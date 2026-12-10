@@ -45,7 +45,7 @@ import { foldWeights } from "../../shared/af3/weights/diffusion-weights.js";
 import { assertChainGeometry } from "./chain-geometry.js";
 import { superpose, scoreSlice, modelAlphaCarbons, chainAssignments }
   from "./superpose.js";
-import { buildTemplate } from "../../web/template-source.js";
+import { buildTemplate } from "../../app/template-source.js";
 import { mergeTemplateSlots } from "../../shared/af3/featurise/template-input.js";
 import { multichainMaskFor, coverageOf } from "../../shared/af3/featurise/template-features.js";
 
@@ -122,7 +122,7 @@ export async function main(device, args) {
       return response.text();
     })();
     // Residue -> token, and the residues of each chain, off the batch itself -
-    // the same construction web/af3-model.js uses, because a chain after a
+    // the same construction app/af3-model.js uses, because a chain after a
     // modified residue does not start where a residue count says.
     const tokenOfResidue = new Int32Array(batch.sequence.length).fill(-1);
     for (let token = batch.tokens - 1; token >= 0; token -= 1) {

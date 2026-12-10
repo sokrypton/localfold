@@ -336,7 +336,7 @@ function installNativeStatus() {
   });
 }
 
-/** The badge, on a reader's page. Called once, by web/app.js. */
+/** The badge, on a reader's page. Called once, by app/app.js. */
 export function installNativeBridge() {
   if (nativeRole() === "reader") installNativeStatus();
 }

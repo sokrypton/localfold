@@ -825,7 +825,7 @@ shader.
 ## Two more phases that were pure overhead
 
 🔴 **781 MB OF CONTINUATION STATE THAT MOST FOLDS NEVER READ.** The trunk's MSA
-and pair representation were copied to the host so `web/app.js` can continue a
+and pair representation were copied to the host so `app/app.js` can continue a
 fold at more recycles - one cache, one caller - and every other caller paid for
 it. `resumable: true` now asks for it. **1.26 s -> 0.**
 
@@ -1329,7 +1329,7 @@ of five options to `predict`, and `pairHost` was not on it:
   resume: options.resume, resumable: options.resumable }        // and nothing else
 ```
 
-`web/app.js` asks for `pairHost: true` **through `predictA3m`**. The list dropped
+`app/app.js` asks for `pairHost: true` **through `predictA3m`**. The list dropped
 it, `recycle.pair` came back undefined, and `attachContactMap` begins
 
 ```js
@@ -1841,14 +1841,14 @@ not what it asked about - so the guard costs the search path nothing and
 protects the two paths a reader controls.
 
 The decision is `foldsAsSingleSequence` in shared/input/a3m.js rather than inline
-in web/app.js, because node cannot import that file - it wants a DOM - and
+in app/app.js, because node cannot import that file - it wants a DOM - and
 `test/a3m-distinct-sequences.test.js` covers the query-mismatch case, the
 complex's concatenated query, insertions, and gaps.
 
 🔴 **THERE IS NO SPEEDUP IN IT, WHICH IS WORTH SAYING.** `elapsedMilliseconds`
 over the three arms above: **855, 840, 843** - the same. A homolog-free search
 already yields a two-row alignment, `maxExtra` collapses to `max(1, 0) = 1`
-either way, and web/app.js already funnels single-sequence mode through the
+either way, and app/app.js already funnels single-sequence mode through the
 same `predictA3m` with a one-row A3M (`alignment === null ? ">query\n..."`).
 The change is correctness and honesty, not time.
 
@@ -2912,7 +2912,7 @@ Reported from the page: **"Cannot read properties of undefined (reading
 'embeddingBias') for af2-multi"**, model 2, where model 1 folded fine - after
 downloading 116 MiB.
 
-`web/app.js` decided which driver folds with
+`app/app.js` decided which driver folds with
 
 ```js
 const multimer = family === "multimer";
@@ -2921,7 +2921,7 @@ const multimer = family === "multimer";
 and `chosenFamily` had already resolved the model row plus the number into
 `multimer-2`, so the test was false and a MULTIMER bundle folded through
 `AlphaFoldMonomerGpu`. That driver's template stage is the query-only residual,
-which `web/model.js` deliberately does not load for a multimer graph
+which `app/model.js` deliberately does not load for a multimer graph
 (`templateWeights = multimer ? undefined : ...`), so `QueryOnlyTemplateGpu`
 was handed `undefined` and died reading `embeddingBias` off it. The message
 names a weight, the fault is a driver, and nothing in between says so.
@@ -2930,8 +2930,8 @@ names a weight, the fault is a driver, and nothing in between says so.
 
 | where | what it decided | what `monomer-3` or `multimer-2` got |
 |---|---|---|
-| `web/app.js` fold path | which driver | the monomer graph on multimer weights - the crash |
-| `web/app.js` `rankOf` | best pass | a complex ranked by mean pLDDT, not the multimer score |
+| `app/app.js` fold path | which driver | the monomer graph on multimer weights - the crash |
+| `app/app.js` `rankOf` | best pass | a complex ranked by mean pLDDT, not the multimer score |
 | `mmseqs2-api.js` `planSearchReuse` | must the search be paired | `monomer-3` re-running the one request this page makes off the machine |
 | `mmseqs2-api.js` `mergeSearchedChains`/`generateMmseqs2ComplexMsa` | paired rows | **the AF2 monomer handed paired rows** - a silently worse fold |
 
@@ -2946,14 +2946,14 @@ name.
 `shared/bundles/manifests/index.js` resolves a delta to its base. Everything decided
 by the GRAPH goes through it - the driver, the pairing, the ranking; everything
 decided by the WEIGHTS keeps the resolved name - the shard cache key, the
-download stem, the label. `web/model.js`'s `?model=` override is the one test
+download stem, the label. `app/model.js`'s `?model=` override is the one test
 that is legitimately on the name and not the graph (it names a path to load
 INSTEAD of a bundle, and pointing it at `monomer-3` would fetch model_1's export
 and call it model_3), so it compares against `DEFAULT_FAMILY` and says so.
 
 Three gates, each watched failing on the shipped code:
 `test/graph-family-resolution.test.js` is structural - no `family === "monomer"`
-in `src/` or `web/`, over the code with the comments stripped, and it asserts it
+in `src/` or `app/`, over the code with the comments stripped, and it asserts it
 can still find one in a string so that stripping cannot quietly empty it - and
 `test/mmseqs2-api.test.js` gained the behaviour half, written over every delta in
 the registry rather than the eight that exist today.
@@ -2996,7 +2996,7 @@ the pinned remote:
 | All 5, holding every model's weights | 13.7 s | 10 | **3409 MiB** |
 
 🔴 **AND THAT LAST ROW IS WHY A SWEEP RELEASES AS IT GOES.** Both weight caches
-in web/model.js are permanent by design - switch model and switch back and
+in app/model.js are permanent by design - switch model and switch back and
 nothing is re-downloaded - which is right when one model is loaded at a time and
 is 3.4 GB when five are, against Chrome's own ~4 GB ceiling. A 68-residue fold
 would have worked and a real protein would have run out of TAB rather than out
@@ -3322,7 +3322,7 @@ repeat's 168, `pipelineSpanMs` **676** over 73 pipelines with 25 ever in flight
 AF3 path resolves a gate the moment its store is OPEN - the manifest is compiled
 into the page, so every shape is known before a byte arrives - and
 `warmAf3Pipelines` compiles against it while the shards stream
-(`web/af3-model.js:278`, `storeGate(family).resolve(store)`). AF2 warms inside
+(`app/af3-model.js:278`, `storeGate(family).resolve(store)`). AF2 warms inside
 the driver at recycle 0, which is after the last shard.
 
 🔴 **AND THE OBSTACLE IS THAT AF2's WARM READS WEIGHTS, NOT SHAPES.**
@@ -3485,7 +3485,7 @@ the first thing all day that makes a fold shorter.
 **AlphaFold stops recycling when the structure stops moving, and this page never
 did.** The driver has taken a tolerance since it was written -
 `shouldStopAfterRecycle` compares consecutive passes' alpha carbons - and
-`recycleTolerance()` in web/app.js read a `#tolerance` element **that does not
+`recycleTolerance()` in app/app.js read a `#tolerance` element **that does not
 exist in index.html**, so it returned 0 for every fold ever run here. No tool
 passed one either: `fold-af2.js` had no `--tolerance` flag, so the arm that
 decides whether a fold needs its last recycle had never been exercised at all.

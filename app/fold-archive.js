@@ -134,7 +134,7 @@ export function tokenIdentifiers(chainLengths, tokens, given) {
 }
 
 /**
- * 🔴 THE REQUEST FILE'S FORMAT LIVES IN web/job-json.js, WITH ITS READER. It
+ * 🔴 THE REQUEST FILE'S FORMAT LIVES IN app/job-json.js, WITH ITS READER. It
  * was written here and read nowhere, which is how the templates and then the
  * modifications came to reach the fold and not the file. Re-exported because
  * the archive is what everything asks for its request, and the archive is
@@ -592,7 +592,7 @@ export function buildFoldArchive({
   // saved back came out called "af3_1". The fix was a `jobName` beside the
   // stem, and that was half a fix: the object in the picker, the .pdb button
   // and every member here still said "af3_1" while one field of one file said
-  // otherwise. `foldStem` in web/app.js resolves ONE name from the page's name
+  // otherwise. `foldStem` in app/app.js resolves ONE name from the page's name
   // box - falling back to a pasted FASTA header, then to the model - and the
   // stem IS that name, so there is nothing left here to disagree with.
   files.set(`${name}_job_request.json`, jobRequestJson({

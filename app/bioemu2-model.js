@@ -2,14 +2,14 @@
  * BioEmu2 on the page: its bundle, its network kept between folds, and its job.
  *
  * 🔴 THE JOB GOES THROUGH THE ARCHIVE'S OWN WRITER. The page's entity rows
- * become an AlphaFold 3 job with `jobInputJson` (web/job-json.js) - the same
+ * become an AlphaFold 3 job with `jobInputJson` (app/job-json.js) - the same
  * function that writes a fold's request into its archive - and that job becomes
  * BioEmu2's features with shared/bioemu2/featurise.js, which is held field for
  * field to af3-any-model's port. A second conversion here would be a second
  * place for a ligand or a modification to be read differently.
  *
  * 🔴 AND THE NETWORK IS KEPT, WITH ITS WEIGHTS ON THE DEVICE, until the page
- * folds with another model (web/app.js calls releaseBioemu2 beside
+ * folds with another model (app/app.js calls releaseBioemu2 beside
  * releaseAllWeights). Re-uploading 815 MiB of float16 weights per fold is the
  * cost residency exists to avoid.
  */
@@ -71,7 +71,7 @@ export function releaseBioemu2(device) {
 }
 
 /**
- * The page's Contact rows (web/entities.js `constraints`, each end an asym, a residue and maybe an atom) as BioEmu2's
+ * The page's Contact rows (app/entities.js `constraints`, each end an asym, a residue and maybe an atom) as BioEmu2's
  * own Contact list - `{token1: {asym_id, res_id, atom_name?}, token2, max_distance}`, which parseContacts reads.
  *
  * 🔴 ONE INPUT FOR A CONTACT, THE ROW. BioEmu2 had a JSON box of its own, added before the Contact row existed, and

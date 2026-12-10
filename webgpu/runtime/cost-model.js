@@ -2,7 +2,7 @@
  * How long the pieces of a fold take, relative to each other.
  *
  * 🔴 THE PROGRESS BAR USED TO GUESS, AND THE GUESS DID NOT MENTION LENGTH.
- * web/af3-model.js split the bar with constants measured once on a 59-residue
+ * app/af3-model.js split the bar with constants measured once on a 59-residue
  * chain: a trunk pass was "3.7 s" and a denoiser call "0.85", so the trunk was
  * always 4.35 calls' worth of work. Measured, that ratio is 3.1 at 59 tokens
  * and 15.3 at 256, because the trunk grows as L squared and the sampler barely

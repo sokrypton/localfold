@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
  * thing.
  */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const AREAS = ["shared", "cpu", "webgpu", "webgl", "tools", "test", "web"];
+const AREAS = ["shared", "cpu", "webgpu", "webgl", "tools", "test", "app"];
 const SKIP = new Set(["node_modules", ".git", ".ipynb_checkpoints"]);
 
 /**
@@ -114,7 +114,7 @@ test("every relative import resolves to a file that exists", () => {
  * and it is mechanically checkable.
  *
  * Two exclusions, both deliberate:
- *   - `web/vendor/` is somebody else's code, and its references to THEIR tests
+ *   - `app/vendor/` is somebody else's code, and its references to THEIR tests
  *     (test/tmalign_*.mjs) are correct in their repository and not ours to edit.
  *   - a path preceded by `/` is part of a longer one - `../py2Dmol/src/app/
  *     session.js` is a file in a DIFFERENT checkout, and the first version of

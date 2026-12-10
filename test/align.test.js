@@ -1,5 +1,5 @@
 import { describe, expect, it } from "./harness.js";
-import { alignPositions, correspondence } from "../web/align.js";
+import { alignPositions, correspondence } from "../app/align.js";
 
 describe("pairing residues between two sequences", () => {
   it("pairs position for position when nothing was inserted or deleted", () => {

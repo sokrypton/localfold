@@ -72,7 +72,7 @@ export class AlphaFoldUnifiedGpu {
     // harmless.
     // The nearest-centre search on the device; see the monomer's note.
     // 🔴 THE MULTIMER'S CLUSTERING FOLLOWS ITS WEIGHTS. outerProductMeanFirst is set exactly when multimer
-    // weights run on this graph (the regime web/app.js and the tools pass), and those weights were trained on
+    // weights run on this graph (the regime app/app.js and the tools pass), and those weights were trained on
     // AF-Multimer's cluster profile - tied rows split, the centre weighed 1/L - where a monomer's are not;
     // shared/input/a3m-features.js has both. Derived here, once, rather than added to every regime literal.
     const features = await makeA3mFeaturesFor(

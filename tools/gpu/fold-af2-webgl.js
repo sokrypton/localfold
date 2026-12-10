@@ -93,7 +93,7 @@ export async function main(device, args) {
   const [embedding, template, templateEmbedding, extraStack, mainStack, structure, confidence,
     geometry, featureTables, paeBreaks] = await Promise.all([
     fixture.embeddingWeights(),
-    // ...the same split web/model.js makes: the multimer's embedder runs its own
+    // ...the same split app/model.js makes: the multimer's embedder runs its own
     // nine-projection template term and has no monomer template stack at all.
     // 🔴 UNDEFINED, NOT NULL. The unified WGSL driver tests `weights.template`
     // for undefined and hands a null straight to `QueryOnlyTemplateGpu`, which

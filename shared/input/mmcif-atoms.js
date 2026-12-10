@@ -1,7 +1,7 @@
 /**
  * The `_atom_site` loop of an mmCIF file, read into one record per atom.
  *
- * The page's one mmCIF reader: web/template-source.js parses an uploaded or
+ * The page's one mmCIF reader: app/template-source.js parses an uploaded or
  * fetched template with it. Only the first model is kept, and a field the file
  * does not carry falls back to its label_* twin or a neutral default.
  *
@@ -94,7 +94,7 @@ export function parseCIFAtoms(text) {
 /**
  * `_entity_poly_seq`: each entity's whole sequence, unresolved residues included - {entity: [[num, monId]]}, the first
  * monomer where a position is heterogeneous. AlphaFold 3's template reader takes this sequence, not only the residues the
- * structure has atoms for (web/template-source.js residuesFromCif, policy.wholeSequence); cpp templates.h parseCifPolySeq
+ * structure has atoms for (app/template-source.js residuesFromCif, policy.wholeSequence); cpp templates.h parseCifPolySeq
  * is its twin.
  * @returns {Map<string, Array<[number, string]>>}
  */

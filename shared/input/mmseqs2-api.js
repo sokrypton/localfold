@@ -228,7 +228,7 @@ export function extractMmseqs2PairedA3ms(tarBytes, queryCount) {
  * chain would shift every residue after the first gap. Reconciling the two
  * needs the entry's SEQRES, which is a third parse of the mmCIF for a gain
  * that only shows up on remote homologs - and pdb70's top hits are not that.
- * web/template-source.js aligns the query to the resolved sequence instead,
+ * app/template-source.js aligns the query to the resolved sequence instead,
  * and the coverage line says what it got.
  *
  * The fields are carried anyway, because choosing WHICH hits to use is what
@@ -658,7 +658,7 @@ export async function generateMmseqs2ComplexMsa(sequenceValues, options = {}) {
  * fold a complex with no paired rows - which looks like a worse prediction
  * rather than like a bug.
  *
- * 🔴 THIS LIVES HERE, NOT IN web/app.js, BECAUSE IT IS WHERE A CRASH CAME FROM.
+ * 🔴 THIS LIVES HERE, NOT IN app/app.js, BECAUSE IT IS WHERE A CRASH CAME FROM.
  * The reuse branch calls mergeSearchedChains, app.js did not import it, and the
  * path needs a filled cache AND more than one chain - so no first fold reaches
  * it and nothing in a DOM-free test could. As a pure function of the cache, the

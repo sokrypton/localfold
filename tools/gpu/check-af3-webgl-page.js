@@ -1,5 +1,5 @@
 /**
- * The page's fold (web/af3-model.js `foldAf3`) on its WebGL2 backend against its WebGPU one: the
+ * The page's fold (app/af3-model.js `foldAf3`) on its WebGL2 backend against its WebGPU one: the
  * same sequence, seed and schedule through `backend: "webgl2"` and through `foldBatch`, compared
  * on what a refold reports - Cα RMSD between the two structures, mean pLDDT, pTM, ipTM and per-chain
  * pTM - with the local bundle (no download).
@@ -8,7 +8,7 @@
  *       [--sequence=AAAA:BBBB]
  */
 import { MODEL_BUNDLES } from "../../shared/bundles/manifests/index.js";
-import { foldAf3, loadAf3Weights } from "../../web/af3-model.js";
+import { foldAf3, loadAf3Weights } from "../../app/af3-model.js";
 import { foldBatch } from "../../webgpu/af3/fold.js";
 
 const option = (args, name, fallback) =>

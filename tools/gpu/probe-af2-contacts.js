@@ -118,7 +118,7 @@ export async function main(device, args) {
     // 🔴 `pairHost: true` OR THERE IS NO PAIR REPRESENTATION TO SCORE. It stays
     // on the device now - 348 MB at 825 residues that the structure module and
     // the confidence heads no longer round-trip - and this is the same request
-    // web/app.js makes for the contact overlay.
+    // app/app.js makes for the contact overlay.
     { recycles, randomSeed: 0, maxMsaSequences: rows, maxExtraSequences: extraRows,
       chainLengths: [sequence.length], pairHost: true, contacts: distogram },
     paeBreaks,

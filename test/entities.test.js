@@ -9,7 +9,7 @@
 import { describe, expect, it } from "./harness.js";
 import {
   entitiesFromText, entitiesProblem, entityProblem, expandEntities, newEntity, parseBond, templateAsked, templateKind, templateProblem,
-} from "../web/entities.js";
+} from "../app/entities.js";
 
 const protein = (value, copies = 1) => ({ type: "protein", value, copies });
 const ligand = (value, copies = 1) => ({ type: "ligand", value, copies });

@@ -756,7 +756,7 @@ export function* foldAf3Steps(execution, call) {
     pseudoBetaGather: uploadGather(batch.tokenAtomsToPseudoBeta, "af3.batch.t2pb"),
   };
 
-  // 🔴 THE PAGE'S PROGRESS SPEAKS WebGPU's STAGE NAMES (web/af3-model.js): `target-feat-start`, `trunk-stage`,
+  // 🔴 THE PAGE'S PROGRESS SPEAKS WebGPU's STAGE NAMES (app/af3-model.js): `target-feat-start`, `trunk-stage`,
   // `pairformer-block-done`, `recycle-done` with the pass's contact map, `trunk-done`. This fold reported its own
   // (`recycle`, `embed`, `trunk`, ...) and the page heard none of them, so a WebGL2 fold showed no trunk progress and
   // no contact map until the end. Both sets are reported now; the tools read the old names.

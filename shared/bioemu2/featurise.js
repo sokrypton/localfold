@@ -708,7 +708,7 @@ export function bioemu2JobFromAf3Json(json, { a3mGiven = false, pairedA3mGiven =
   return { chains, bondedAtomPairs };
 }
 
-/** A..Z, then AA, AB, ... - a fresh chain id, as the page letters chains (web/entities.js chainLetter). */
+/** A..Z, then AA, AB, ... - a fresh chain id, as the page letters chains (app/entities.js chainLetter). */
 function chainLetterAt(index) {
   let out = "";
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
@@ -719,7 +719,7 @@ function chainLetterAt(index) {
  * af3x's `crosslinks`, which BioEmu2 reads as what they are: each pair a ligand chain of the crosslinker's reacted
  * bridge (its built-in component, XL-<name>) after every other chain, bonded to its two residues through
  * `bondedAtomPairs` - the one place this featuriser takes a bond, which `token_bonds` carries to the model. The ends
- * are the AlphaFold 3-lineage path's (web/entities.js expandEntities): an NHS-ester end to K NZ / S OG / T OG1 / Y OH
+ * are the AlphaFold 3-lineage path's (app/entities.js expandEntities): an NHS-ester end to K NZ / S OG / T OG1 / Y OH
  * or residue 1's N, a diazirine end to the residue's last side-chain atom. The bridge's id is the first letter no
  * chain has. (cuda/cpp/featurise/bioemu2_features.h is the twin.)
  */

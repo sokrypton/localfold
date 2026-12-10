@@ -2,16 +2,16 @@
 
 The fallback backend, for the browsers and machines that have no WebGPU. `webgpu/` is the page's
 backend and needs Chrome/Edge 113+ or Safari 26+ - which the page says in those words
-(`web/design.js`: "WebGPU unavailable — this page needs Chrome or Edge 113+, or Safari 26+, to
+(`app/design.js`: "WebGPU unavailable — this page needs Chrome or Edge 113+, or Safari 26+, to
 fold"). WebGL2 has been in Safari since 15 and in Chrome since 56, so it reaches machines and
 operating systems that the WebGPU path refuses outright.
 
 🔴 **THE PAGE SELECTS THIS BACKEND NOW, FOR af3, openbind0 AND intellifold2** - `foldBackend`
-in web/model.js, `WEBGL2_FAMILIES` in shared/bundles/manifests/index.js, measured through
+in app/model.js, `WEBGL2_FAMILIES` in shared/bundles/manifests/index.js, measured through
 `tools/fold-in-page.py --no-webgpu` (AlphaFold 3 pLDDT 68.0 in 11 s against WebGPU's 68.2 in 1 s).
 The four fused-template bundles and opendde are refused by name before the download; see
 webgl/index.js. **AlphaFold 2 folds here - both graphs - and the PAGE selects it too** (2026-11-17,
-web/af2-webgl2.js: the WebGL2 fold behind the WebGPU drivers' `predictA3m`, its pTM, ipTM and chain scores reduced by
+app/af2-webgl2.js: the WebGL2 fold behind the WebGPU drivers' `predictA3m`, its pTM, ipTM and chain scores reduced by
 the same `tmScoresFromTerm`). Through `tools/fold-in-page.py --no-webgpu --remote-weights` on an M2, one recycle,
 single sequence: the monomer pLDDT 64.2 / pTM 0.338 in 4.3 s against WebGPU's 64.2 / 0.337 in 0.9 s; the multimer
 (two chains of 6MRR) 65.5 / 0.514 / ipTM 0.462 in 5.8 s against 65.5 / 0.514 / 0.461 in 1.9 s; "All 5" in 20.4 s. It
@@ -3737,7 +3737,7 @@ diffusion step reuses through the trunk-to-diffusion change, or a limit scaled t
 
 ### The page heard nothing from a WebGL2 fold until it ended (fixed)
 
-The page's progress line and its per-recycle contact map are driven by WebGPU's stage names (web/af3-model.js):
+The page's progress line and its per-recycle contact map are driven by WebGPU's stage names (app/af3-model.js):
 `target-feat-start`, `trunk-stage` (embedder, template, msa-stack, pairformer, distogram), `pairformer-block-done`,
 `recycle-done` carrying the pass's contact map, `trunk-done`. The WebGL2 fold reported its own names - `recycle`,
 `embed`, `trunk` - so a reader saw "Trunk · 0%" for the whole trunk and no contact map until the fold returned
@@ -3817,7 +3817,7 @@ The page's default AlphaFold 2 example (59 residues, an MMseqs2 search, 3 recycl
 pTM 0.346 either way, and its progress **every 1%** where it stood at 25% steps for ~2.5 s each.
 
 - **The texture pool** (`pooling` with `AF3_POOL_LIMIT_BYTES`, the 2026-11-08 change that took Safari's second AF3
-  fold 25 -> 14 s): web/af2-webgl2.js built its context without it, so each of a fold's ~17,000 draws created and
+  fold 25 -> 14 s): app/af2-webgl2.js built its context without it, so each of a fold's ~17,000 draws created and
   deleted its output texture - a round trip through the browser's GPU process every time. Per KERNEL Safari was not
   the slow one (its `--profile` sum 45.7 s against Chrome's 60.3 for the same fold); per DRAW it was, 1.75 ms against
   1.04. `fold-af2-webgl.js --a3m=/tools/fixtures/test.a3m --recycles=3`: Safari 29.0 -> 12.3-12.8 s, Chrome 17.4 ->
@@ -4018,7 +4018,7 @@ outgoing one, from the transposed read.
 
 ## 🔴 2026-11-17: BioEmu2 on the page in WebGL2
 
-The page folds BioEmu2 without WebGPU now (`web/bioemu2-webgl2.js`, beside `web/af2-webgl2.js`): the same call shape
+The page folds BioEmu2 without WebGPU now (`app/bioemu2-webgl2.js`, beside `app/af2-webgl2.js`): the same call shape
 and result as webgpu/bioemu2/fold.js's `foldBioemu2` - `samples` in the page's order, `contact`, `stopped` - so
 `foldWithBioemu2` chooses a driver and nothing else. Structure and Equilibrium fold; **Propagate is refused by name**
 (the WebGL2 sampler carries no companion frame), at the gate before the download and again in the adapter. The page

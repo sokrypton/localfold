@@ -3,9 +3,9 @@ import { describe, expect, it } from "./harness.js";
 import {
   buildFoldArchive, fullDataJson, jobRequestJson, msasFromArchive, templatesFromArchive,
   summaryConfidencesJson, tokenIdentifiers,
-} from "../web/fold-archive.js";
-import { safeJobName } from "../web/prediction-results.js";
-import { readZip, writeZip } from "../web/zip.js";
+} from "../app/fold-archive.js";
+import { safeJobName } from "../app/prediction-results.js";
+import { readZip, writeZip } from "../app/zip.js";
 import { mergeSearchedChains } from "../shared/input/mmseqs2-api.js";
 
 // Two residues per chain, one atom each, so the atom arrays are checkable by eye.
@@ -333,7 +333,7 @@ describe("the fold archive", () => {
   });
 
   // 🔴 A LIGAND IS A CHAIN THE SCORES COUNT AND `chainLengths` DOES NOT.
-  // `chainLengths` is the POLYMER chains - web/app.js builds it as
+  // `chainLengths` is the POLYMER chains - app/app.js builds it as
   // `chains.map((chain) => chain.length)` - while the confidence scores are
   // keyed by asym id, and AF3 gives a ligand its own. So a protein folded with
   // GOL has one chain length and two asym ids, `asymOrder` finds the counts
@@ -549,7 +549,7 @@ describe("where a fold's contact map lives", () => {
   // while the panel on screen showed it. This is the guard on the unification,
   // because nothing else would notice a fourth path arriving with a fourth
   // convention.
-  const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 
   // 🔴 ANCHORED ON THE BUILDER, NOT ON THE BUTTON. This used to slice from
   // `element("download-all")` to `downloadBlob`, which held the whole
@@ -593,7 +593,7 @@ describe("where a fold's contact map lives", () => {
  * `calmodulin_4calcium.json` came back out of the page called `af3_1`. The
  * first fix passed a `jobName` beside the stem, which was half of one: the
  * viewer object, the .pdb button and every member here still said `af3_1`
- * while one field of one file said otherwise. `foldStem` in web/app.js now
+ * while one field of one file said otherwise. `foldStem` in app/app.js now
  * resolves a single name - the page's name box, then a pasted FASTA header,
  * then the model - and hands it down as `stem`, so what this file has to
  * guarantee is only that the request agrees with the members.

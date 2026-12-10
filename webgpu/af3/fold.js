@@ -653,7 +653,7 @@ async function foldHolding(device, batch, weights, options, held) {
   // 🔴 IT IS THE CALLER'S JOB TO KNOW THE TRUNK IS STILL THE RIGHT ONE. Nothing
   // here can tell whether the batch it was given matches the trunk it was
   // handed; a stale one produces a structure for a different sequence, with a
-  // confidence head that agrees with it. web/app.js keys the cache on
+  // confidence head that agrees with it. app/app.js keys the cache on
   // everything the trunk reads.
   // 🔴 THE PRECISION KNOBS TRAVEL WITH THE FOLD so a bench can measure both
   // arms without editing a source file - which is the only way to compare them
@@ -1057,7 +1057,7 @@ async function foldHolding(device, batch, weights, options, held) {
       asymId: batch.asymId,
       // 🔴 THE SLOTS ARE OVER TOKENS, NOT RESIDUES, and a fold with a ligand or
       // a modified residue has more of the first than the second. They are
-      // built against `tokens` by web/template-source.js for that reason;
+      // built against `tokens` by app/template-source.js for that reason;
       // handing over a residue-indexed array would put a template's geometry
       // one place to the left of everything after the first ligand.
       templateSlots: options.templateSlots,

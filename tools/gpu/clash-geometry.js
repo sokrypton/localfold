@@ -2,7 +2,7 @@
  * Do a fold's atoms overlap each other? The question bonds cannot answer.
  *
  * 🔴 NOTHING IN THIS REPOSITORY MEASURED THIS, AND THE ARCHIVE SAYS SO OUT
- * LOUD. `web/fold-archive.js` omits AlphaFold 3's `has_clash` field under its
+ * LOUD. `app/fold-archive.js` omits AlphaFold 3's `has_clash` field under its
  * own rule that "a field we do not compute is left out, not filled in" - which
  * was honest and left a whole failure mode unwatched. A side chain can have
  * every bond at its ideal length, every angle right, and still be driven

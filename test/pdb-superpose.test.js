@@ -1,9 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { superposePdbOnto } from "../web/pdb-superpose.js";
+import { superposePdbOnto } from "../app/pdb-superpose.js";
 
-// 🔴 A NATIVE FOLD'S RESULT IS DRAWN MOVED ONTO ITS LAST STREAMED FRAME (web/app.js followRemoteFold), so this is what
+// 🔴 A NATIVE FOLD'S RESULT IS DRAWN MOVED ONTO ITS LAST STREAMED FRAME (app/app.js followRemoteFold), so this is what
 // keeps the picture from jumping when the result lands: a structure moved by a known rotation and translation must
 // come back onto its original, every atom, and the text outside the coordinates must not change.
 const crystal = readFileSync(new URL("../tools/fixtures/6mrr-crystal.pdb", import.meta.url), "utf8");

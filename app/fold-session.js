@@ -108,7 +108,7 @@ export function jobMeta({ stem, model, prediction, sequence, settings, entities,
     // and the numbers the fold RESOLVED - and `entities` is the job's shape
     // rather than the page's controls. This is what the controls held, so
     // pressing Fold after a restore does what pressing it before the reload
-    // would have done. See formInputs/applyInputs in web/app.js.
+    // would have done. See formInputs/applyInputs in app/app.js.
     inputs,
     msaOrigin,
     // 🔴 THE ALIGNMENT TRAVELS NOW, AND IT USED NOT TO. It was left out because

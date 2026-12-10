@@ -35,10 +35,10 @@ node`, driven from the reader's side over HTTP.
 
 - ~~**The page's own fold path after the extractions.**~~ **VERIFIED on the
   A100**, one sequence per family through `tools/fold-in-page.py`, which drives
-  the page's own controls. Nine of ten fold; see the table below. `web/app.js`
+  the page's own controls. Nine of ten fold; see the table below. `app/app.js`
   losing ~1,000 lines did not break the page's fold path.
 - **AlphaFold 2 in the runtime.** Refused by name. Its compute/display split is
-  designed and not written; the seam is in `web/af2-model.js`.
+  designed and not written; the seam is in `app/af2-model.js`.
 - ~~**The notebook end to end on a fresh runtime.**~~ **RUN, on a fresh Colab
   T4, and it found a bug that fired on every WARM re-run.** See below.
 - 🔴 **AND THE QUESTION NOBODY HAD ASKED IS THE ANSWER: the node runtime folds
@@ -151,9 +151,9 @@ the object every surface reads; no DOM, no viewer, no downloads in any of them.
 
 | graph | orchestration | assembly |
 |---|---|---|
-| AF3, 7 families | `foldAf3` - `web/af3-model.js` | `predictionFromAf3` |
-| ESMFold2, 2 | `foldEsmfold2Job` - `web/esmfold2-model.js` | `predictionFromEsmfold2` |
-| AlphaFold 2 | `foldWithAf2` - still a PAGE function in `web/app.js` | `predictionFromAf2` - `web/af2-model.js` |
+| AF3, 7 families | `foldAf3` - `app/af3-model.js` | `predictionFromAf3` |
+| ESMFold2, 2 | `foldEsmfold2Job` - `app/esmfold2-model.js` | `predictionFromEsmfold2` |
+| AlphaFold 2 | `foldWithAf2` - still a PAGE function in `app/app.js` | `predictionFromAf2` - `app/af2-model.js` |
 
 `fold(event)` went from 895 lines to 336: it dispatches now rather than
 containing a model.
@@ -254,7 +254,7 @@ runtime.
 
 🔴 **AND THE CONTROL SAYS WHICH HALF OF THIS IS THIS BRANCH'S. IT IS THE BIG
 HALF.** `git diff origin/main..dawn` over the Colab surface:
-`web/native-bridge.js` is **IDENTICAL**, `foldOnBackend` in web/app.js is
+`app/native-bridge.js` is **IDENTICAL**, `foldOnBackend` in app/app.js is
 **identical in the part that matters** - the same five-field request, the same
 `templates` parameter accepted and never forwarded - `tools/colab_runtime.mjs`
 is **new**, and `python/localfold/server.py` on main **has no `--runtime` flag at all**:
@@ -300,7 +300,7 @@ Same T4, same 58-mer, AF3 at 4 steps, the arms node refused:
 🔴 **AND THE SEARCH ARM TOOK TWO TRIES TO READ, BOTH TIMES THE PROBE'S FAULT.**
 First it was sent `msa: "mmseqs2"` and came back `unknown alignment mode` - the
 select's values are `none`, `search`, `paste`, `upload` and `mmseqs2` is the
-LABEL, which web/native-bridge.js's own comment warns about one line above where
+LABEL, which app/native-bridge.js's own comment warns about one line above where
 it sets the control. Then with `search` it folded and the status line read
 **"single sequence"** - which looked like the search being dropped and is
 `singleSequenceIfOnlyQuery` working correctly, because the 58-mer under test was
@@ -322,7 +322,7 @@ derived from one of them.
 
 🔴 **AND A PROBE THAT SENT `msa: "mmseqs2"` GOT `unknown alignment mode` AND
 THAT WAS THE PROBE.** The select's values are `none`, `search`, `paste`,
-`upload`; `mmseqs2` is the LABEL. web/native-bridge.js's own comment warns that
+`upload`; `mmseqs2` is the LABEL. app/native-bridge.js's own comment warns that
 a select silently refuses a value it has no option for, one line above where it
 sets this one.
 

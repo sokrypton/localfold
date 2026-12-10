@@ -58,7 +58,7 @@
  * where probe-flow-sigma-by-size.js (removed with Flow) found it landing.
  */
 import { generateMmseqs2ComplexMsa } from "../../shared/input/mmseqs2-api.js";
-import { foldAf3, loadAf3Weights } from "../../web/af3-model.js";
+import { foldAf3, loadAf3Weights } from "../../app/af3-model.js";
 
 const option = (args, name, fallback) => {
   const prefix = `--${name}=`;
@@ -91,7 +91,7 @@ export async function main(device, args) {
   // 🔴 THE BLOCKS, NOT THE MERGED TEXT. AF3's `msa` is the paired block
   // followed by the unpaired one, and it computes the profile over the second -
   // so handing it the merged a3m as one string loses the boundary the model
-  // reads. web/app.js passes `blocks` for the same reason.
+  // reads. app/app.js passes `blocks` for the same reason.
   const alignment = search.blocks ?? { unpaired: search.a3m };
   console.log("[msa] merged depth", search.pairedDepth, "paired rows");
   const weights = await loadAf3Weights(() => {});

@@ -5,7 +5,7 @@
  * ARE THREE SUCH DOORS ON THE PAGE. The API landed in Safari 16.4, so on an
  * older Mac every one of them threw: an MMseqs2 result is a `.tar.gz`
  * (shared/input/mmseqs2-api.js), a fold archive's members are raw DEFLATE
- * (web/zip.js), and a saved session is gzip (web/fold-session.js). A reader
+ * (app/zip.js), and a saved session is gzip (app/fold-session.js). A reader
  * there was told "This browser cannot decompress the MMseqs2 result", which
  * reads as the page not working rather than as one missing API - and a
  * decoder was already in the tree. test/inflate-fallback.test.js holds it to

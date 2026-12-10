@@ -461,7 +461,7 @@ export class EsmcTowerGpu {
       //
       // 🔴 AND A CEILING IS ANSWERED BY SIZE, NOT BY REFUSING OUTRIGHT. The
       // page is the caller that matters and it ALWAYS sets a budget - `null`
-      // in web/model.js means "guess one from navigator.deviceMemory" - so a
+      // in app/model.js means "guess one from navigator.deviceMemory" - so a
       // rule of "no budget, no residency" would give this to a bench and to
       // nobody else. What the weights actually cost is known here: ten tensors
       // a block, the four big ones being qkv, attn_out, fc1 and fc2, in halves.
@@ -572,7 +572,7 @@ export class EsmcTowerGpu {
         // adds are decoded with the division folded into each group's scale
         // and zero (planBlockUpload's `multiplier`), where it was refused here -
         // which sent ESM-C 300M (30 layers, 1 / 0.9129) to the host path, or
-        // would have, had its manifest not said 1.0 (web/esmfold2-model.js).
+        // would have, had its manifest not said 1.0 (app/esmfold2-model.js).
         const sources = weights?.sources;
         const uploadNarrow = async (name, leaf, make, multiplier = 1) => {
           // 🔴 RESIDENT MEANS THE CODES, NOT THE HALVES. A kept block holds its

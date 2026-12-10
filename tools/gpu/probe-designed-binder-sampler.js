@@ -81,7 +81,7 @@
  * 1|2, 1|3 are the four binder interfaces.
  */
 import { generateMmseqs2ComplexMsa } from "../../shared/input/mmseqs2-api.js";
-import { foldAf3, loadAf3Weights } from "../../web/af3-model.js";
+import { foldAf3, loadAf3Weights } from "../../app/af3-model.js";
 
 const option = (args, name, fallback) => {
   const prefix = `--${name}=`;

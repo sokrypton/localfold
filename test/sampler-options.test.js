@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import * as af3Model from "../web/af3-model.js";
+import * as af3Model from "../app/af3-model.js";
 
 /**
  * ONE SAMPLER AND ONE DIAL. Flow was removed (docs/AF3.md, "Flow removed") and every AF3-lineage family folds the
@@ -10,11 +10,11 @@ import * as af3Model from "../web/af3-model.js";
  * table or a schedule left behind is a control that does nothing, or a second copy of a choice that can disagree.
  */
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const html = read("../index.html"), app = read("../web/app.js");
+const html = read("../index.html"), app = read("../app/app.js");
 
 test("one sampler: no select on the page, one row in the table", () => {
   assert.ok(!html.includes('id="af3-mode"'), "index.html still offers a sampler select");
-  assert.ok(!/af3-mode(?!l)/.test(app), "web/app.js still reads the sampler select");
+  assert.ok(!/af3-mode(?!l)/.test(app), "app/app.js still reads the sampler select");
   assert.deepEqual(Object.keys(af3Model.AF3_COUNTS), ["diffusion"]);
 });
 
@@ -23,12 +23,12 @@ test("one dial for every family, preferring twenty-five", () => {
   assert.ok(af3Model.AF3_COUNTS.diffusion.values.includes(25));
   for (const gone of ["OPENDDE_COUNTS", "ALPHAFOLD3_COUNTS", "SHORT_SCHEDULES", "countsForFamily",
                       "diffusionScheduleFor"]) {
-    assert.equal(af3Model[gone], undefined, `web/af3-model.js still exports ${gone}`);
+    assert.equal(af3Model[gone], undefined, `app/af3-model.js still exports ${gone}`);
   }
 });
 
 test("the page sends steps, never a schedule start", () => {
-  assert.ok(!/sigmaMax/.test(app), "web/app.js still resolves a schedule start");
+  assert.ok(!/sigmaMax/.test(app), "app/app.js still resolves a schedule start");
 });
 
 test("the fold's default is the exponential update on the geometric schedule", () => {

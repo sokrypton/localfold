@@ -4,11 +4,11 @@
 
 🔴 IT EXISTS BECAUSE THE PANEL IS VENDORED AND THE FORMAT IS OURS. py2Dmol
 draws any map now, not just a PAE, and it reads them off `frame.maps` as
-`{data: Uint8Array, n, vmin, vmax}` - a shape web/app.js writes by hand in
+`{data: Uint8Array, n, vmin, vmax}` - a shape app/app.js writes by hand in
 contactMapFor(). Nothing in the CPU suite can check that: the encoder is in a
 DOM module and the reader is inside a 787 KB bundle. So this loads the real
 page, hands it a structure the way a fold does, attaches the two maps the way
-web/app.js does, and reads the tab strip back.
+app/app.js does, and reads the tab strip back.
 
 🔴 AND IT IS A VENDOR-BUMP TRIPWIRE, WHICH ALREADY CAUGHT ONE. The panel was
 called the PAE panel until recently and its markup ids moved. Keeping the old
@@ -27,7 +27,7 @@ a slot. This check looked for tabs inside the container, found none, and the
 click arm then passed by clicking nothing; it reads the slot's strip, and an
 arm with no tabs to act on is a failure rather than a pass.
 
-🔴 THE FILE READER IS `readAsync`, NOT `text`. web/app.js hands py2Dmol virtual
+🔴 THE FILE READER IS `readAsync`, NOT `text`. app/app.js hands py2Dmol virtual
 files as `{name, readAsync}`, and a file with the wrong reader loads without
 error and produces no object at all: `objectsData` comes back empty and the
 viewer looks idle. That cost a debugging round here.
@@ -81,7 +81,7 @@ def main():
         ws.call("Page.navigate", url="http://127.0.0.1:%d/index.html" % PORT)
         cdp.wait_for(ws, "typeof window.processFiles === 'function'"
                          " && !document.getElementById('predict').disabled",
-                     what="the bundle and web/app.js to finish loading")
+                     what="the bundle and app/app.js to finish loading")
 
         cdp.evaluate(ws, """
           window.__loaded = false;
@@ -92,7 +92,7 @@ def main():
         cdp.wait_for(ws, "window.__loaded === true", what="the structure to load")
         time.sleep(0.8)
 
-        # Both maps, written exactly as web/app.js writes them: the contact map
+        # Both maps, written exactly as app/app.js writes them: the contact map
         # as bytes under `frame.maps`, the PAE through the legacy field the
         # panel still folds in under its own key.
         attached = cdp.evaluate(ws, """(() => {
@@ -249,7 +249,7 @@ def main():
           const v = reg[Object.keys(reg)[0]] && reg[Object.keys(reg)[0]].renderer;
           const name = v.currentObjectName;
           // objectsData, because `v.objects` does not exist - see
-          // refreshHeatmap in web/app.js.
+          // refreshHeatmap in app/app.js.
           const object = v.objectsData[name];
           const frame = v.objectsData[name].frames[0];
           const n = frame.pae_n;

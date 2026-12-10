@@ -22,7 +22,7 @@ function field(value, width, decimals) {
  * The chain ids this writer gives a complex, in order.
  *
  * Exported because the heatmap needs the same ones BEFORE there is a structure
- * to read them off: see the trunk's contact map in web/app.js.
+ * to read them off: see the trunk's contact map in app/app.js.
  */
 export const CHAIN_IDS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -337,7 +337,7 @@ export function paeMatrix(values, length) {
   // to its polymer block and dropped every ligand row - reported as the PAE
   // missing the ligand part. It was never necessary: py2Dmol carries one
   // position per ligand heavy atom too, in the same order, so the token matrix
-  // indexes exactly what is drawn (see the note at `paeSize` in web/app.js).
+  // indexes exactly what is drawn (see the note at `paeSize` in app/app.js).
   // The parameter stays because the AlphaFold 2 path passes a residue count
   // that happens to equal the stride, and because a caller that genuinely
   // wants a block should be able to say so.

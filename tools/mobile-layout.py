@@ -276,7 +276,7 @@ def measure(ws, w, h, shot=None):
     ws.call("Page.navigate", url="http://127.0.0.1:%d/_mobile.html" % PORT)
     # 🔴 `typeof processFiles === "function"` IS NOT "the page is ready". The
     # bundle defines it while initializeApp is still running and before
-    # web/app.js - a module, so it waits for the 780 KB classic script above it
+    # app/app.js - a module, so it waits for the 780 KB classic script above it
     # - has run at all. Called in that window, processFiles resolves having
     # loaded NOTHING: no error, an empty viewer, and every wait below then times
     # out naming the strip that was never going to be built. #predict ships
@@ -284,7 +284,7 @@ def measure(ws, w, h, shot=None):
     # which is the last thing to happen on this page.
     wait_for(ws, "typeof window.processFiles === 'function'"
                  " && !document.getElementById('predict').disabled",
-             what="the bundle and web/app.js to finish loading")
+             what="the bundle and app/app.js to finish loading")
     # 🔴 TWO STRUCTURES, OR THE PLAY BAR IS NOT ON THE PAGE. #controlsContainer
     # is display:none with a single model, so a probe that loads one file
     # measures every row except the one the recycle walker lives in.

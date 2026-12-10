@@ -55,7 +55,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
   // 🔴 WHAT THE CHOSEN MODEL CANNOT TAKE, ASKED THE SAME WAY: the page knows the model, so it answers - a sentence
   // saying why for a row type the model does not read, null for one it does. A type it refuses is left out of the
   // menu of a row that does not hold it, and a row that already holds it stays, greyed, with the sentence on it:
-  // dropping the row would lose what was typed, and the fold still refuses it by name (web/app.js).
+  // dropping the row would lose what was typed, and the fold still refuses it by name (app/app.js).
   const rowRefusal = options.rowRefusal ?? (() => null);
 
   /**
@@ -247,7 +247,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         section.append(heading);
 
         // 🔴 THE SOURCE IS A MENU, BECAUSE "WHICH DATABASE" IS NOT A GUESS.
-        // See TEMPLATE_KINDS in web/entities.js for why the single free-text
+        // See TEMPLATE_KINDS in app/entities.js for why the single free-text
         // box that guessed by length was the wrong shape. Choosing the kind
         // first also means the field under it can say what it wants - a PDB
         // entry and a UniProt accession look nothing alike - and that the two
@@ -829,7 +829,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
     // cell and one set of metrics.
     let field = value;
     // 🔴 A BOND, CONTACT, POCKET OR CROSSLINK IS PICKED, NOT TYPED: chain menus, residue numbers, an atom and a
-    // distance, which write the same spec text the box took (web/link-builder.js). Nobody remembers `A12:SG - B1:C25`.
+    // distance, which write the same spec text the box took (app/link-builder.js). Nobody remembers `A12:SG - B1:C25`.
     if (LINK_TYPES.includes(entity.type)) {
       field = buildLinkField(entity, () => entities, () => {
         notify();

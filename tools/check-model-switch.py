@@ -10,7 +10,7 @@ store it has loaded. Four models in one page held all four - 677, 1281, 2171,
 2874 MiB live on an A100 - and the fourth fold died in WebGPU validation
 ("Invalid Buffer ... due to a previous error"); on a Colab L4 the device was
 lost outright. `releaseAllWeights` on a change of family is the fix
-(web/app.js).
+(app/app.js).
 
 What this asserts, after each fold of 6MRR by each model in turn:
   - the fold FINISHED (the status line is not an error), and
@@ -37,7 +37,7 @@ MODELS = ["openbind0", "af3", "boltz2", "protenix2", "intellifold2", "rosettafol
 LIMIT_MIB = 2048
 SEQUENCE = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE"
 SNAPSHOT = """(async () => {
-  const { getDevice } = await import('/web/model.js');
+  const { getDevice } = await import('/app/model.js');
   const { memorySnapshot } = await import('/webgpu/runtime/device-memory.js');
   const s = memorySnapshot(await getDevice());
   const status = document.getElementById('status-message');

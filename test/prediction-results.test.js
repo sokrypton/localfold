@@ -1,6 +1,6 @@
 import { describe, expect, it } from "./harness.js";
 import { confidenceJson, contactMapFor, matrixForViewer, modifiedPositions, predictionToPdb,
-  recyclesToPdb, safeJobName, viewerTokens } from "../web/prediction-results.js";
+  recyclesToPdb, safeJobName, viewerTokens } from "../app/prediction-results.js";
 import { featuriseProtein } from "../shared/af3/featurise/featurise.js";
 import { toPdb } from "../webgpu/af3/fold.js";
 

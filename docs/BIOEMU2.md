@@ -308,7 +308,7 @@ continuing - so up to five samples is exactly the old single call, same draws, a
 run's first ten. Each batch reaches the page as it lands (`onSamples`) and joins the play bar; a Stop part-way
 returns the finished batches (`stopped: true`) and the status line reads "10 of 25 samples (stopped)".
 
-`web/bioemu2-ensemble.js` turns the ensemble into a distribution: each token's CA (or C1', else its first atom),
+`app/bioemu2-ensemble.js` turns the ensemble into a distribution: each token's CA (or C1', else its first atom),
 the PCA of the samples' pairwise distances between them (no superposition, so a rotated sample is the same point;
 through the n x n Gram matrix, strided past 300 atoms), and the fraction of samples with a pair inside 8 A, which
 replaces the distogram as every frame's contact map. The PCA is py2Dmol's own scatter plot - `frame.scatter` a

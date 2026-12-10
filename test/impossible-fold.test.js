@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 
-import { isImpossibleFold } from "../web/impossible-fold.js";
+import { isImpossibleFold } from "../app/impossible-fold.js";
 
 const atom = (x, y, z, record = "ATOM  ") => `${record}    1  CA  ALA A   1    `
   + `${String(x).padStart(8)}${String(y).padStart(8)}${String(z).padStart(8)}  1.00 90.00           C`;

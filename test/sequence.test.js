@@ -2,7 +2,7 @@ import { describe, expect, it } from "./harness.js";
 import {
   cleanSequence, cleanSequenceMap, complexSequenceProblem, extractFastaHeader,
   sequenceChains, sequenceProblem,
-} from "../web/sequence.js";
+} from "../app/sequence.js";
 
 describe("cleaning a pasted sequence", () => {
   it("leaves a plain sequence alone", () => {

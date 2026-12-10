@@ -326,7 +326,7 @@ reader whose AF3-lineage WebGL2 fold evicts - any fold past ~180 residues, on an
 Firefox for Linux draws WebGL on Mesa's **llvmpipe** when it has no usable GPU driver (it is the only renderer
 Firefox reaches under this box's Xvfb, whatever EGL/GLX vendor it is pointed at). There a 4-block, 8-step AF3 prefix
 - 1.3 s on the GPU - ran past ten minutes at one core and was stopped; the page's fold is twelve times that work.
-To a reader that is a hang. `foldBackend` (web/model.js) now refuses it with the renderer's name and what to do
+To a reader that is a hang. `foldBackend` (app/model.js) now refuses it with the renderer's name and what to do
 (`webgl2SoftwareRenderer`; `test/webgl2-software-renderer.test.js` holds the match against real renderer strings -
 Firefox's sanitised "llvmpipe, or similar", Chrome's ANGLE names, SwiftShader - and against GPUs, an AMD name
 that mentions LLVM included). Chrome on Mesa's llvmpipe (`LOCALFOLD_GPU_ANGLE=gl`) gets the same sentence; it

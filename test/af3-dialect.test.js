@@ -368,7 +368,7 @@ it("the atomised-token conventions are the four the references show", () => {
 
 // 🔴 AND THE FEATURISER'S VIEW OF A DIALECT IS ONE OBJECT, NOT A LIST THREE
 // CALL SITES COPY. `featuriserDialect` exists because tools/gpu/fold.js,
-// tools/gpu/fold-opendde.js and web/af3-model.js each named the fields by hand,
+// tools/gpu/fold-opendde.js and app/af3-model.js each named the fields by hand,
 // which is the allow-list shape CLAUDE.md records twice as having shipped a
 // bug. This asserts it carries every featuriser convention the table has, so
 // adding one to the table cannot leave a caller behind.

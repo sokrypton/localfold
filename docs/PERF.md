@@ -2440,7 +2440,7 @@ So the compiler is busy for three quarters of the wall or more, and
 IntelliFold-2's 612 MB take nearly as long again at ~10 MB/s. None of it
 depends on the SEQUENCE - only on the model - and a Colab runtime sat idle while
 the reader chose one and typed. The reader now sends `warm` when the model
-changes (web/app.js `warmRemoteModel`; only after `/health` says the runtime has
+changes (app/app.js `warmRemoteModel`; only after `/health` says the runtime has
 a real GPU, so a TPU's SwiftShader is never asked), and the runtime starts that
 model's weights and its trunk's pipelines (`window.__warmModel`); the loaders
 keep their promises, so the fold takes what is under way. Same T4, fold pressed

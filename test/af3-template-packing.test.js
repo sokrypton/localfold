@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "./harness.js";
-import { packTemplateSlots } from "../web/af3-model.js";
+import { packTemplateSlots } from "../app/af3-model.js";
 
 const DENSE = 24;
 // a slot covering `tokens` (a list of token indices) out of `total`, its aatype set to `tag`

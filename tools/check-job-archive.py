@@ -3,7 +3,7 @@
     python3 tools/check-job-archive.py --job=<input>.json --archive=<fold>.zip
 
 🔴 THIS IS DELIBERATELY NOT `fold-in-page.py --job-round-trip`. That one reads
-the archive back through `web/job-json.js` - the same module that wrote it - and
+the archive back through `app/job-json.js` - the same module that wrote it - and
 compares entity lists. A writer and a reader that share a mistake agree
 perfectly: the SMILES bug docs/SMILES.md records was exactly that shape, a
 benzene written as a CCD code and read back as one, round-tripping in silence

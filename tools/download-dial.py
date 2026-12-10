@@ -17,7 +17,7 @@ DECREASES, and more than one TOTAL - the second is the subtler half, because the
 arc snaps back when the denominator grows even though the numerator did not.
 
 🔴 AND IT IS WATCHED FAILING. With `mine = onProgress` put back in
-web/model.js - both stores on one callback - it reports **273 backwards steps
+app/model.js - both stores on one callback - it reports **273 backwards steps
 across totals of 43 and 73 MiB**, and ends at "43 / 43" because the smaller
 download finishes last and overwrites. Fixed, it is one total from the first
 update to the last.

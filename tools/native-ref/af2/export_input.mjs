@@ -65,7 +65,7 @@ if (bundleDir !== "") {
 }
 
 let sequence = option("sequence", "").trim().toUpperCase();
-// --job=<AF3 job.json>: the page's own reader (web/job-json.js, web/entities.js), as cuda/af3's and
+// --job=<AF3 job.json>: the page's own reader (app/job-json.js, app/entities.js), as cuda/af3's and
 // cuda/ef2's exporters read one. AlphaFold 2 folds protein chains and nothing else, so anything else
 // in the job is refused by name rather than dropped
 // The templates the job carries inline (a protein chain's `templates`, each with its mapping), lifted
@@ -74,8 +74,8 @@ const jobTemplates = [];
 let jobSeed = 0;                       // (the job's first modelSeed, unless --seed names one: colabfold-cpp 2c72d3a)
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
-  const { jobFromJson, liftJobTemplates } = await import("../../../web/job-json.js");
-  const { expandEntities } = await import("../../../web/entities.js");
+  const { jobFromJson, liftJobTemplates } = await import("../../../app/job-json.js");
+  const { expandEntities } = await import("../../../app/entities.js");
   const raw = JSON.parse(readFileSync(option("job", ""), "utf8"));
   jobTemplates.push(...liftJobTemplates(raw));
   const job = jobFromJson(JSON.stringify(raw));
@@ -90,7 +90,7 @@ if (option("job", "") !== "") {
   const { applyConstraints } = await import("../../../shared/af3/featurise/constraints.js");
   applyConstraints({}, request.constraints, null, "AlphaFold 2");
   jobSeed = job.seed ?? 0;
-  // the page's rule (web/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
+  // the page's rule (app/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
   // --a3m or --search names an alignment instead
   if (job.alignments !== undefined && option("a3m", "") === "" && !args.includes("--search")) {
     throw new Error("the job's own alignments are AlphaFold 3's - fold it with cf-af3, or name an alignment with --a3m or --search");
@@ -123,7 +123,7 @@ if (args.includes("--search")) {
   writeFileSync(`${out}/search.a3m`, a3m);       // (what the search returned, for whoever shows the alignment)
 } else {
   // --a3m=<one per chain, comma-separated> [--paired-a3m=<the same>]: an archive's per-chain alignments,
-  // merged as the page merges them (web/app.js: mergeSearchedChains, the search path's own function)
+  // merged as the page merges them (app/app.js: mergeSearchedChains, the search path's own function)
   const paths = a3mPath.split(",").filter(Boolean);
   if (paths.length > 1 || option("paired-a3m", "") !== "") {
     if (paths.length !== chains.length) throw new Error(`${paths.length} alignments for ${chains.length} chains`);
@@ -204,7 +204,7 @@ features.forEach((f, k) => {
   flt(`f${k}/extra_msa_mask`, f.extraMsaMask);
 });
 // --template=<structure>:<chain>[@<query chain>][+...],... : one slot each, built as the page builds AF2's
-// (web/app.js): every part aligned to its chain by the page's buildTemplate in the atom37 layout - PDB or
+// (app/app.js): every part aligned to its chain by the page's buildTemplate in the atom37 layout - PDB or
 // mmCIF - the multimer's at its chain's residue offset, parts merged by mergeAtom37Templates. A part with
 // no "@" takes the next query chain, so `1brs.pdb:A+D` is A onto chain 0 and D onto chain 1.
 const templateSpecs = option("template", "").split(",").filter(Boolean);
@@ -225,7 +225,7 @@ if (jobTemplates.length > 0 && (templateSpecs.length > 0 || searchChains.length 
   throw new Error("the job carries its templates; --template and --template-search-chains would add others to its slot");
 }
 if (templateSpecs.length > 0 || searchChains.length > 0 || jobTemplates.length > 0) {
-  const { buildTemplate, mergeAtom37Templates } = await import("../../../web/template-source.js");
+  const { buildTemplate, mergeAtom37Templates } = await import("../../../app/template-source.js");
   const chains = sequence.split(":").filter(Boolean);
   const offsets = chains.map((_, at) => chains.slice(0, at).reduce((n, c) => n + c.length, 0));
   const searchParts = [];

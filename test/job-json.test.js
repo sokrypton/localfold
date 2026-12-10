@@ -9,7 +9,7 @@
  * OUT, with every field-by-field test passing.
  */
 import { describe, expect, it } from "./harness.js";
-import { jobFromJson, jobInputJson, jobRequestJson } from "../web/job-json.js";
+import { jobFromJson, jobInputJson, jobRequestJson } from "../app/job-json.js";
 
 const server = (sequences, extra = {}) => JSON.stringify([{
   name: "j", modelSeeds: ["7"], sequences,
@@ -81,7 +81,7 @@ describe("what AlphaFold 3's own parser does with the server's files", () => {
   // 🔴 AN ION IS ITS OWN ENTRY. `Ligand.from_alphafoldserver_dict` takes
   // `ligand` or `ion` alike, and reading only the first refused every server
   // job with a magnesium in it - which is half of what the ligand menu here is
-  // for. See COMMON_IONS in web/entities.js.
+  // for. See COMMON_IONS in app/entities.js.
   it("reads an ion entry as a ligand", () => {
     const job = jobFromJson(server([
       { proteinChain: { sequence: "ACDEFGHIK", count: 1 } },
@@ -406,7 +406,7 @@ describe("what it refuses, and what it names", () => {
     ["userCCDPath", server([{ proteinChain: { sequence: "ACDEFGHIK", count: 1 } }],
                            { userCCDPath: "/tmp/ccd.cif" })],
     // 🔴 `smiles` IS ACCEPTED NOW AND THE REFUSAL MOVED TO THE AMBIGUOUS CASE.
-    // A ligand naming itself both ways cannot be resolved: see web/job-json.js.
+    // A ligand naming itself both ways cannot be resolved: see app/job-json.js.
     ["names itself twice", open([{ ligand: { id: "B", smiles: "CCO",
                                              ccdCodes: ["ATP"] } }])],
     ["ring closure", open([{ ligand: { id: "B", smiles: "C1CC" } }])],

@@ -2,7 +2,7 @@
 // is 1 for every atom present); the native reader (templates.h) and this one agree
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { residuesFromCif } from "../web/template-source.js";
+import { residuesFromCif } from "../app/template-source.js";
 
 const CIF = `data_zero_occupancy
 loop_

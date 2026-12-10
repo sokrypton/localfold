@@ -28,7 +28,7 @@ import { applyConstraints } from "./constraints.js";
  *
  * So every `--a3m` gate was measuring a fold the site does not run, and the one
  * bug that only the page had - boltz2's trunk truncated to 48 of its 64 blocks
- * by a hardcoded depth in web/af3-model.js - could not be reproduced by the
+ * by a hardcoded depth in app/af3-model.js - could not be reproduced by the
  * tool written to reproduce the page. Both call this now, so a divergence is a
  * change to this function rather than an omission in one caller.
  *

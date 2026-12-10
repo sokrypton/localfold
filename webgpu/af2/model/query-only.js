@@ -42,7 +42,7 @@ import { makeQueryOnlyFeatures } from "../../../shared/input/query-only-features
  * confidence, and recycling.
  *
  * 🔴 NO LONGER ON THE PAGE'S PATH. A single sequence is an alignment of depth
- * one, and web/app.js folds it as such through the A3M driver. This existed
+ * one, and app/app.js folds it as such through the A3M driver. This existed
  * because the extra-MSA stack has nothing to attend over with one sequence and
  * can run its pair-only block instead - but measured, interleaved over five
  * reps at 59 residues, that is 1.12s against the general path's 0.59s. It is

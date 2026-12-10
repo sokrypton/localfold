@@ -476,7 +476,7 @@ IS FOR AlphaFold 3.** On 6MRR at sixteen steps, two seeds each:
 | **diffusion-16** | **0.9044, 0.9169** | 1.498, 1.399 | 16.1 s |
 | flow-16 | 0.8307, 0.8601 | 1.828, 1.641 | 16.1 s |
 
-🔴 STALE, AND CORRECTED IN web/af3-model.js: the page's diffusion preset is 25,
+🔴 STALE, AND CORRECTED IN app/af3-model.js: the page's diffusion preset is 25,
 not 200, so the ratio is 16 against 25 rather than a twelfth, and AlphaFold 3 no
 longer prefers flow - diffusion is ahead of it on every target measured, though
 narrowly (1QYS 0.918 against 0.936-0.999). 🔴 THE STRONGER REASON THIS LINE USED

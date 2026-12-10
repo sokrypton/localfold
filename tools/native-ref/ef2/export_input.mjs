@@ -31,7 +31,7 @@ if (!out || out.startsWith("--") || (sequence === "" && option("job", "") === ""
 // what the page folds besides one protein chain, resolved as cuda/af3's exporter and the page do:
 // --kinds (one per ":"-chain: protein, dna, rna), --ligands (CCD codes, from the RCSB), --smiles
 // (built by shared/chem), --modify (CODE@position[@chain], chain index from 0), or an AF3 job file read
-// by the page's own reader (web/job-json.js, web/entities.js: its ligands, glycans, modified residues
+// by the page's own reader (app/job-json.js, app/entities.js: its ligands, glycans, modified residues
 // and bases, declared bonds and userCCD)
 const { ccdUrl, parseCcdComponent, ligandChain } = await import("../../../shared/af3/featurise/ccd-component.js");
 const { nameSmilesLigands, smilesComponent } = await import("../../../shared/chem/component.js");
@@ -39,11 +39,11 @@ let kinds = option("kinds", ""), jobRequest = null;
 const userComponents = new Map();
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
-  const { jobFromJson } = await import("../../../web/job-json.js");
-  const { expandEntities } = await import("../../../web/entities.js");
+  const { jobFromJson } = await import("../../../app/job-json.js");
+  const { expandEntities } = await import("../../../app/entities.js");
   const job = jobFromJson(readFileSync(option("job", ""), "utf8"));
   for (const note of job.notes) console.log(`job: ${note}`);
-  // the page's rule (web/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
+  // the page's rule (app/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
   // --a3m names an alignment instead
   if (job.alignments !== undefined && option("a3m", "") === "") {
     throw new Error("the job's own alignments are AlphaFold 3's - fold it with cf-af3, or name an alignment with --a3m");

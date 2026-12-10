@@ -154,7 +154,7 @@ inference run, and is what these numbers were taken through.
 `"templates": []` explicitly, or `validate_fold_input` refuses it with "Protein
 chain 1 is missing unpaired MSA" — an empty string is "fold with no alignment"
 and an absent field is "go and search", which is the same distinction
-`web/job-json.js` documents on the reading side.
+`app/job-json.js` documents on the reading side.
 
 ## What is already excluded, on this port's side
 

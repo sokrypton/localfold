@@ -154,7 +154,7 @@ function residueCount(structure) {
  * `to`, moved onto `from`.
  *
  * @param {object} pairing [optional] which residue of `to` answers to which of
- *   `from`, as the two index lists web/align.js produces. Only "i with i" while
+ *   `from`, as the two index lists app/align.js produces. Only "i with i" while
  *   the sequences are the same length: an insertion or a deletion shifts every
  *   position after it, and fitting index for index across a shift swings the
  *   whole structure round trying to reconcile a tail with the wrong part of the

@@ -5,8 +5,8 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "./harness.js";
-import { jobFromJson, jobInputJson } from "../web/job-json.js";
-import { entityProblem, expandEntities, parsePocket, parseContact } from "../web/entities.js";
+import { jobFromJson, jobInputJson } from "../app/job-json.js";
+import { entityProblem, expandEntities, parsePocket, parseContact } from "../app/entities.js";
 import { mergeJobAlignments } from "../shared/input/chains.js";
 import { smilesComponent } from "../shared/chem/component.js";
 import { parseCcdComponent, ligandChain } from "../shared/af3/featurise/ccd-component.js";

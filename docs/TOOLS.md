@@ -87,7 +87,7 @@ Each exports `async function main(device, args)` and is run as
 - **`check-af3-transition.js`** - AF3's transition block: GPU against cpu/af3/trunk/pairformer.js.
 - **`check-af3-triangle.js`** - AF3 triangle multiplication: GPU against cpu/af3/trunk/pairformer.js.
 - **`check-af3-trunk.js`** - AF3's whole trunk on the GPU, against cpu/af3/trunk/trunk.js.
-- **`check-af3-webgl-page.js`** - The page's fold (web/af3-model.js `foldAf3`) on its WebGL2 backend against its WebGPU one: the same sequence, seed and schedule through `backend: "webgl2"` and through `foldBatch`, compared on what a refold reports - Cα RMSD between the two structures, mean pLDDT, pTM, ipTM and per-chain pTM - with the local bundle (no download).
+- **`check-af3-webgl-page.js`** - The page's fold (app/af3-model.js `foldAf3`) on its WebGL2 backend against its WebGPU one: the same sequence, seed and schedule through `backend: "webgl2"` and through `foldBatch`, compared on what a refold reports - Cα RMSD between the two structures, mean pLDDT, pTM, ipTM and per-chain pTM - with the local bundle (no download).
 - **`check-attention-packing.js`** - What does packing the attention KEY cost, and what does packing the VALUE?
 - **`check-attention-project-matrix.js`** - Does AF2's matrix q/k/v/gate projection compute the vector one's answer?
 - **`check-attention-variants.js`** - Every flash-attention variant against the same input, on this device.
@@ -196,7 +196,7 @@ Each exports `async function main(device, args)` and is run as
 - **`fold-bioemu2-webgl.js`** - A whole BioEmu2 fold in WebGL2: an AlphaFold 3 job in, a structure out.
 - **`fold-bioemu2.js`** - A whole BioEmu2 fold on the GPU: an AlphaFold 3 job in, samples out.
 - **`fold-complex.js`** - Fold a MULTI-CHAIN target and score every chain in ONE frame.
-- **`fold-crosslinks.js`** - Crosslinks folded: the page's path for a `crosslink` row (web/entities.js expandEntities: a built-in bridge ligand bonded to its two residues) end to end on WebGPU, and whether the fold honours it.
+- **`fold-crosslinks.js`** - Crosslinks folded: the page's path for a `crosslink` row (app/entities.js expandEntities: a built-in bridge ligand bonded to its two residues) end to end on WebGPU, and whether the fold honours it.
 - **`fold-esmfold2-webgl.js`** - Fold ESMFold2 in WebGL2, from the two real weight bundles.
 - **`fold-esmfold2.js`** - A whole ESMFold2 fold on the GPU: a sequence in, a structure out.
 - **`fold-opendde.js`** - OpenDDE, sequence in and a structure out.

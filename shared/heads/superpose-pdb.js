@@ -10,7 +10,7 @@
  *     and played back they read as a structure being thrown around a room.
  *   * `addFrame` superposes a frame onto the one before it only when the two
  *     have the SAME NUMBER OF POSITIONS - the note above superposeOnto() in
- *     web/morph.js says so - and a redesigned chain has different side chains,
+ *     app/morph.js says so - and a redesigned chain has different side chains,
  *     so the atom count changes every cycle. This is the same problem a point
  *     mutation has on the fold page, one step further along.
  *
@@ -194,7 +194,7 @@ export function superposePdb(superpose, pdb, reference, options = {}) {
  * diffusion trajectory starts as noise: at step 1 the "target chain" is a
  * cloud, so fitting on its alpha carbons fits on nothing and lands the frame
  * somewhere arbitrary. The frames of one cycle are ALREADY in a common
- * reference frame - fittedPdb in web/af3-model.js puts them there before they
+ * reference frame - fittedPdb in app/af3-model.js puts them there before they
  * leave the fold - so the whole cycle needs one rigid move, derived from the
  * only frame that has a real structure in it.
  *

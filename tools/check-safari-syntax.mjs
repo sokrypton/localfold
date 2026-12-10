@@ -19,7 +19,7 @@ if (!existsSync(JSC)) {
   process.exit(0);
 }
 const files = [
-  ...execFileSync("git", ["ls-files", "web/*.js", "web/*.mjs", "shared/*.js", "webgpu/*.js"], { encoding: "utf8" })
+  ...execFileSync("git", ["ls-files", "app/*.js", "app/*.mjs", "shared/*.js", "webgpu/*.js"], { encoding: "utf8" })
     .split("\n").filter((f) => f && !/\.test\./.test(f)),
 ];
 const script = join(mkdtempSync(join(tmpdir(), "safari-syntax-")), "check.js");

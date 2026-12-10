@@ -1,5 +1,5 @@
 import { describe, expect, it } from "./harness.js";
-import { alphaCarbons, anchoredStart, morphFrames } from "../web/morph.js";
+import { alphaCarbons, anchoredStart, morphFrames } from "../app/morph.js";
 
 const CA = 1;
 const CB = 3;

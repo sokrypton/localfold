@@ -2,7 +2,7 @@ import { deflateRawSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "./harness.js";
 import { gunzip, inflateRaw } from "../shared/input/inflate.js";
 import { extractMmseqs2A3m, generateMmseqs2Msa } from "../shared/input/mmseqs2-api.js";
-import { readZip, writeZip } from "../web/zip.js";
+import { readZip, writeZip } from "../app/zip.js";
 
 /**
  * Every path that decompresses on the page works without `DecompressionStream`.
@@ -15,7 +15,7 @@ import { readZip, writeZip } from "../web/zip.js";
  *
  * 🔴 AND THE ARM IS FORCED, BECAUSE IT RUNS NOWHERE ELSE. Node has the API and
  * so does every browser this repository is measured in, so the fallback is
- * reached only where nothing runs - the same reason web/zip.js's stored arm is
+ * reached only where nothing runs - the same reason app/zip.js's stored arm is
  * forced in test/zip.test.js. The bar is the PLATFORM's own answer: not that
  * the fallback returns something plausible, but that it returns the same bytes
  * the browser with the API would have returned.

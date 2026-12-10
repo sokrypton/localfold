@@ -13,7 +13,7 @@ target - each one the Metal gate's own number (metal/af3/gate.py), never a widen
 python/localfold/worker.py over its own stdin protocol, one process for every case as the broker runs it,
 each job shaped as the page sends one (AlphaFold 3 JSON from the entity rows, the rows themselves, the
 form's controls), each fold scored against its deposited structure (<native>/af3/score.py) and held to a
-bar, and every result held to the fields the page ingests (web/app.js, cudaPrediction): a PDB, a pLDDT a
+bar, and every result held to the fields the page ingests (app/app.js, cudaPrediction): a PDB, a pLDDT a
 token, a PAE of tokens^2, the token layout, the chains. test:bridge's CUDA arm is a stub and proves the
 broker's routing; this is the half that proves the worker folds.
 
@@ -60,7 +60,7 @@ def chain_sequence(pdb, chain):
 
 
 def job(sequences, ligands=(), modifications=None, seed=1):
-    """AlphaFold 3 JSON as web/job-json.js writes it for these rows."""
+    """AlphaFold 3 JSON as app/job-json.js writes it for these rows."""
     entries, ids = [], iter("ABCDEFGHIJ")
     for index, sequence in enumerate(sequences):
         protein = {"id": next(ids), "sequence": sequence}
@@ -186,7 +186,7 @@ def cases(offline):
          "samePdbAs": "esmfold2 6mrr"}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.0, 68, None),
         ("esmfold2 300M 6mrr", {"family": "ef2-fast-300m", "controls": controls(**{"model-family": "ef2"}),
          "entities": [protein(S6)], "job": job([S6])}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.5, 68, None),
-        # the page's steps (web/app.js samplerPlan), which the page resolves and sends: an empty step dial is
+        # the page's steps (app/app.js samplerPlan), which the page resolves and sends: an empty step dial is
         # the dial's preferred count there and the model's own 200 here
         ("af3 6mrr, the page's steps", {"family": "af3", "controls": controls(**{"af3-count": ""}),
          "schedule": {"steps": 25}, "entities": [protein(S6)], "job": job([S6])},
@@ -251,7 +251,7 @@ def cases(offline):
          ("previous", "A"), 3.0, 68, None),
         ("bioemu2 6mrr equilibrium, contacts", {"family": "bioemu2",
          "controls": be2(**{"bioemu2-mode": "equilibrium", "bioemu2-samples": "2"}),
-         # (the page sends its Contact rows converted, as the job's bioemu2Contacts: web/bioemu2-model.js)
+         # (the page sends its Contact rows converted, as the job's bioemu2Contacts: app/bioemu2-model.js)
          "entities": [protein(S6)], "job": j6, "samples": 2,
          "bioemu2Contacts": json.load(open(f"{FIX}/bioemu2/contacts.json"))}, ("chain", "A"), None, 68, None),
         # 🔴 AND A SECOND FOLD OF THE SAME LENGTH IS THE FIRST FOLD: the resident server once kept a triangle mask by its
@@ -478,7 +478,7 @@ def page_arm(bad):
                                                  pae: fs.filter((f) => f.pae).length }; })(),
                        gpu: window.__readerGpu,
                        // the last frame against the one before it, as drawn (raw: no fitting) - the result lands where
-                       // the frames are, or the picture jumps (web/pdb-superpose.js)
+                       // the frames are, or the picture jumps (app/pdb-superpose.js)
                        jump: (() => { const v = Object.values(window.py2dmol_viewers ?? {})[0]?.renderer;
                                       const fs = v?.objectsData?.[v?.currentObjectName]?.frames ?? [];
                                       if (fs.length < 2) return null;
@@ -641,7 +641,7 @@ def main():
             problems.append(f"pLDDT {c.get('meanPlddt')} / pTM {c.get('ptm')}")
         if "status" not in kinds or kinds.count("progress") < 2:
             problems.append(f"events {kinds}")
-        # the chain-level scores the archive's summary is written from (web/fold-archive.js): a chain pTM for each
+        # the chain-level scores the archive's summary is written from (app/fold-archive.js): a chain pTM for each
         # chain and a score for every pair. The worker dropped them, so no native fold's archive had any
         chain_count = len(set((result.get("tokens") or {}).get("chainIds") or []))
         if not c.get("chainPtm") or (chain_count > 1 and len(c.get("chainPairIptm") or {}) < 1):

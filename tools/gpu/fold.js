@@ -110,7 +110,7 @@ export async function main(device, args) {
 
   // 🔴 AN MSA, WHICH THE BROWSER PATH HAS AND THIS DID NOT. --a3m takes one
   // path per CHAIN, comma-separated, and --paired-a3m the same for the paired
-  // block; both are merged exactly as web/app.js merges them for AF3, so a
+  // block; both are merged exactly as app/app.js merges them for AF3, so a
   // fold run here is the fold the page runs. Without this the CLI could only
   // ever reproduce a single-sequence prediction, which is not the case worth
   // debugging on a complex.
