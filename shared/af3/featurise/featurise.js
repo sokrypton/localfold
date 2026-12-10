@@ -164,7 +164,9 @@ export function atomGathers({ tokens, dense, realAtoms, pseudoBetaSlot,
   // every one of them a valid neighbour of residue 0. That is the released
   // AF3 bug OpenFold3 trained around, and it cannot occur here at any size
   // now, so `maskPaddedKeys` has nothing left to switch off.
-  const keys = Math.min(KEYS, atomCount);
+  // (a CENTRED window is 128 wide however few the atoms, as boltz's and rf3's own code: shrunk to the atom count it
+  // hid neighbours, and left no keys at all at 11 atoms or fewer - colabfold-cpp dbd3565)
+  const keys = paddedKeys ? KEYS : Math.min(KEYS, atomCount);
   const queriesToKeys = gather(subsets * keys);
   const tokensToQueries = gather(subsets * QUERIES);
   const tokensToKeys = gather(subsets * keys);
