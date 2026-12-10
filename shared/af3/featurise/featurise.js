@@ -354,6 +354,27 @@ export function featuriseProtein(sequence, options = {}) {
                                 ...parseCcdComponent(STANDARD_COMPONENTS[code]), standard: true });
     }
   }
+  // ...and rf3 atomises an UNKNOWN amino acid, as it does every residue outside the twenty: six atom tokens of the
+  // CCD's UNK (N, CA, C, O, CB, CG), where one four-atom token came out with distorted bonds (colabfold-cpp eba2149;
+  // rc-foundry rf3/data/pipelines.py:334-339)
+  if (options.atomizeLigandBonded === true) {
+    const unknown = {
+      code: "UNK", parent: null, glycan: false, oneLetter: null, standard: true,
+      atoms: UNK_CCD_CONFORMER.internal.map(([, name, element, charge, x, y, z]) =>
+        ({ name, element, charge, leaving: false, stereo: false, x, y, z })),
+      bonds: [[0, 1, 1], [1, 2, 1], [2, 3, 2], [1, 4, 1], [4, 5, 1]].map(([from, to, order]) => ({ from, to, order })),
+      graph: { names: [], elements: [], leaving: [], bonds: [] },
+    };
+    chains.forEach((chain, chainIndex) => {
+      if (chainKinds[chainIndex] !== "protein") return;
+      for (let at = 0; at < chain.length; at += 1) {
+        const key = `${chainIndex}:${at + 1}`;
+        if (standardCode("protein", chain[at]) === null && !modificationOf.has(key)) {
+          modificationOf.set(key, { chain: chainIndex, position: at + 1, ...unknown });
+        }
+      }
+    });
+  }
   // Which chain each residue came from, so a reader can ask what its letters
   // mean without re-deriving the split.
   const chainOfResidue = [];
@@ -459,8 +480,26 @@ export function featuriseProtein(sequence, options = {}) {
   // not run.
   // ...over RESIDUES, not tokens: chain identity is a property of the residue,
   // and every token of a modified one repeats it.
+  // 🔴 WHICH CHAINS ARE ONE ENTITY IS EACH LAB'S RULE, NOT THE LETTERS ALONE: a protein and its phosphorylated form,
+  // or DNA and RNA spelt alike, are two entities - "residues" compares the kind and each modification, "kind" the kind
+  // (boltz2, intellifold2), "letters" the letters alone (openbind0) (colabfold-cpp f452061)
+  const entityKey = options.entityKey ?? "residues";
+  const entityKeys = [];
+  {
+    let residue = 0;
+    chains.forEach((chain, chainIndex) => {
+      let key = entityKey === "letters" ? "" : `${chainKinds[chainIndex]}:`;
+      for (let at = 0; at < chain.length; at += 1) {
+        const { modification } = residues[residue + at];
+        key += entityKey === "residues" && modification !== null && modification.standard !== true
+          ? `(${modification.code})` : chain[at];
+      }
+      entityKeys.push(key);
+      residue += chain.length;
+    });
+  }
   const identity = residueCount === 0
-    ? null : chainIdentity(residueCount, chainLengths, chains);
+    ? null : chainIdentity(residueCount, chainLengths, entityKeys);
   const withinChain = residueCount === 0
     ? null : residueIndexPerChain(residueCount, chainLengths);
   // 🔴 THE LAST RESIDUE OF EVERY CHAIN TAKES AN OXT, not the last token of the
@@ -540,12 +579,15 @@ export function featuriseProtein(sequence, options = {}) {
       residueOfToken[token] = residue;
 
       const atoms = kind === "protein"
-        // (an unknown amino acid as the CCD's UNK where the dialect says - openbind0)
-        ? (options.ccdUnknownResidue === true && (code === "X" || !RESIDUE_TYPES.includes(code))
+        // (an unknown amino acid as the CCD's UNK where the dialect says - openbind0, chai1, the Protenix family -
+        // or as UNK without its CG - boltz2, intellifold2: colabfold-cpp bd31f6c)
+        ? ((options.ccdUnknownResidue === true || options.ccdUnknownResidue === "cb")
+            && (code === "X" || !RESIDUE_TYPES.includes(code))
           ? (isCTerminal ? UNK_CCD_CONFORMER.cTerminal : UNK_CCD_CONFORMER.internal)
           : conformerFor(code, isCTerminal))
         : (nucleicConformerFor(kind, code, isCTerminal) ?? conformerFor("X", false));
       for (const [slot, name, element, charge, x, y, z] of atoms) {
+        if (options.ccdUnknownResidue === "cb" && aatype[token] === UNK_AATYPE && name === "CG") continue;
         const flat = token * DENSE + slot;
         refMask[flat] = 1;
         refElement[flat] = element;
@@ -1690,6 +1732,9 @@ export function featuriseProtein(sequence, options = {}) {
   }
   const overrideConformer = (token, table) => {
     if (share.get(`${asymId[token]}:${residueIndex[token]}`) > 1) return;
+    // (boltz2's one-token modified residue reads UNK or N but keeps its own conformer, whole: overwritten with the
+    // unknown residue's coordinates its bonds were up to 7 A long - colabfold-cpp a9d9cbb)
+    if (residueOfToken[token] >= 0 && residues[residueOfToken[token]].modification !== null) return;
     const entry = table[POLYMER_TYPE_NAMES[aatype[token]]];
     if (entry === undefined) return;
     for (let slot = 0; slot < DENSE; slot += 1) {
@@ -1956,8 +2001,8 @@ export function featuriseProtein(sequence, options = {}) {
         const whole = residue.modification;
         // (a standard residue rf3 atomised for its ligand bond keeps its own table: standard-components.js carries no
         // stereo column - a glycosylated Asn's CA)
-        const standard = whole.standard === true ? CHIRAL_KEYS[standardCode(residue.kind, residue.code)] : undefined;
-        if (standard !== undefined) { for (const key of standard) emit(key, where); return; }
+        // (by the component's own code, which an atomised unknown amino acid's UNK is too - colabfold-cpp eba2149)
+        if (whole.standard === true) { for (const key of CHIRAL_KEYS[whole.code] ?? []) emit(key, where); return; }
         for (const key of chiralKeysOf(whole.atoms, whole.bonds)) emit(key.map((k) => whole.atoms[k].name), where);
         return;
       }

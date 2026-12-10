@@ -460,7 +460,8 @@ if (extraSlotParts.length > 0) {
 // dihedral each - as the page's fold does (webgpu/af3/fold.js)
 if (dialect.chiralCentres === true) {
   const { chiralCentres } = await import(`${repo}/shared/af3/featurise/template-features.js`);
-  const chirals = chiralCentres(batch.aatype, batch.predDenseAtomMask, batch.tokens, batch.dense);
+  const chirals = chiralCentres(batch.aatype, batch.predDenseAtomMask, batch.tokens, batch.dense,
+                                batch.chiralKeys ?? null, batch.refPos ?? null);
   add("chiral.centers", Int32Array.from(chirals.centers));
   add("chiral.angles", Float32Array.from(chirals.angles));
   add("chiral.count", chirals.count);

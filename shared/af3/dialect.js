@@ -306,6 +306,9 @@ export const ALPHAFOLD3 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "residues",
   qblockAtomKeys: false,
   paddedAtomKeys: false,
   diffusionNoResidual: false,
@@ -480,6 +483,9 @@ export const OPENBIND0 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: "both",   // (of3: a link only between two atomised residues)
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "letters",
   qblockAtomKeys: false,
   paddedAtomKeys: false,
   diffusionNoResidual: false,
@@ -590,7 +596,7 @@ export const OPENDDE = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  ccdUnknownResidue: true,
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
@@ -712,6 +718,9 @@ export const OPENDDE = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "residues",
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: false,
@@ -849,6 +858,9 @@ export const PROTENIX2 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "residues",
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: false,
@@ -902,7 +914,7 @@ export const PROTENIX2 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  ccdUnknownResidue: true,
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: true,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
@@ -1066,6 +1078,9 @@ export const BOLTZ2 = Object.freeze({
   // entries, one ref_space_uid, 6.924 A across the residue - so the token
   // count is the whole of it. See docs/BOLTZ2_PTM.md.
   modifiedAsOneToken: true,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "kind",
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   // ...and boltz2 CLIPS AND PADS, which reaches the same window: upstream
@@ -1151,7 +1166,7 @@ export const BOLTZ2 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  ccdUnknownResidue: "cb",
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
@@ -1280,7 +1295,7 @@ export const INTELLIFOLD2 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  ccdUnknownResidue: "cb",
   declaredBondFeature: false,
   chaiConformers: false,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
@@ -1355,6 +1370,9 @@ export const INTELLIFOLD2 = Object.freeze({
   atomizedUnknownMsa: false,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "kind",
   qblockAtomKeys: true,
   paddedAtomKeys: false,
   diffusionNoResidual: false,
@@ -1595,6 +1613,9 @@ export const ROSETTAFOLD3 = Object.freeze({
   atomizedUnknownMsa: true,
   atomizedBackboneBonds: true,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "residues",
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: true,
@@ -1657,7 +1678,7 @@ export const CHAI1 = Object.freeze({
   templateGapWhereNoAtoms: false,
   templateResolvedOnly: true,
   templateUncoveredChainGap: true,
-  ccdUnknownResidue: false,
+  ccdUnknownResidue: true,
   declaredBondFeature: true,
   chaiConformers: true,
   protenixConformers: false,   // (protenix-conformers.js: its CCD cache's one conformer a residue type)
@@ -1727,6 +1748,9 @@ export const CHAI1 = Object.freeze({
   atomizedUnknownMsa: true,
   atomizedBackboneBonds: false,
   modifiedAsOneToken: false,
+  // which chains are copies of one entity: "letters" alone, their "kind" too, or "residues" - a modification too
+  // (colabfold-cpp f452061)
+  entityKey: "residues",
   qblockAtomKeys: false,
   paddedAtomKeys: true,
   diffusionNoResidual: true,
@@ -1866,6 +1890,7 @@ export function featuriserDialect(dialect) {
     rawLastConformer: dialect.rawLastConformer,
     declaredPolymerBonds: dialect.declaredPolymerBonds,
     ccdUnknownResidue: dialect.ccdUnknownResidue,
+    entityKey: dialect.entityKey,
     declaredBondFeature: dialect.declaredBondFeature,
     chaiConformers: dialect.chaiConformers,
     protenixConformers: dialect.protenixConformers,

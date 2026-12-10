@@ -116,6 +116,7 @@ export function af3BatchFromA3m(sequence, alignment, options = {}) {
       ? {} : { declaredPolymerBonds: options.declaredPolymerBonds }),
     ...(options.ccdUnknownResidue === undefined
       ? {} : { ccdUnknownResidue: options.ccdUnknownResidue }),
+    ...(options.entityKey === undefined ? {} : { entityKey: options.entityKey }),
     ...(options.declaredBondFeature === undefined
       ? {} : { declaredBondFeature: options.declaredBondFeature }),
     ...(options.chaiConformers === undefined
