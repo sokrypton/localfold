@@ -65,7 +65,7 @@ if (bundleDir !== "") {
 }
 
 let sequence = option("sequence", "").trim().toUpperCase();
-// --job=<AF3 job.json>: the page's own reader (web/fold/job-json.js, web/fold/entities.js), as cuda/af3's and
+// --job=<AF3 job.json>: the page's own reader (web/fold/input/job-json.js, web/fold/input/entities.js), as cuda/af3's and
 // cuda/ef2's exporters read one. AlphaFold 2 folds protein chains and nothing else, so anything else
 // in the job is refused by name rather than dropped
 // The templates the job carries inline (a protein chain's `templates`, each with its mapping), lifted
@@ -74,8 +74,8 @@ const jobTemplates = [];
 let jobSeed = 0;                       // (the job's first modelSeed, unless --seed names one: colabfold-cpp 2c72d3a)
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
-  const { jobFromJson, liftJobTemplates } = await import("../../../web/fold/job-json.js");
-  const { expandEntities } = await import("../../../web/fold/entities.js");
+  const { jobFromJson, liftJobTemplates } = await import("../../../web/fold/input/job-json.js");
+  const { expandEntities } = await import("../../../web/fold/input/entities.js");
   const raw = JSON.parse(readFileSync(option("job", ""), "utf8"));
   jobTemplates.push(...liftJobTemplates(raw));
   const job = jobFromJson(JSON.stringify(raw));
@@ -225,7 +225,7 @@ if (jobTemplates.length > 0 && (templateSpecs.length > 0 || searchChains.length 
   throw new Error("the job carries its templates; --template and --template-search-chains would add others to its slot");
 }
 if (templateSpecs.length > 0 || searchChains.length > 0 || jobTemplates.length > 0) {
-  const { buildTemplate, mergeAtom37Templates } = await import("../../../web/fold/template-source.js");
+  const { buildTemplate, mergeAtom37Templates } = await import("../../../web/fold/input/template-source.js");
   const chains = sequence.split(":").filter(Boolean);
   const offsets = chains.map((_, at) => chains.slice(0, at).reduce((n, c) => n + c.length, 0));
   const searchParts = [];

@@ -30,7 +30,7 @@ import { describe, it } from "node:test";
 
 import { af3Source } from "./helpers/af3-source.js";
 import { featuriseProtein } from "../web/shared/af3/featurise/featurise.js";
-import { paeMatrix } from "../web/fold/prediction-results.js";
+import { paeMatrix } from "../web/fold/output/prediction-results.js";
 import { toPdb } from "../web/webgpu/af3/fold.js";
 import { ELEMENT_SYMBOLS, ligandChain } from "../web/shared/af3/featurise/ccd-component.js";
 

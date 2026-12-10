@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import * as af3Model from "../web/fold/af3-model.js";
+import * as af3Model from "../web/fold/af3/model.js";
 
 /**
  * ONE SAMPLER AND ONE DIAL. Flow was removed (web/docs/AF3.md, "Flow removed") and every AF3-lineage family folds the
@@ -23,7 +23,7 @@ test("one dial for every family, preferring twenty-five", () => {
   assert.ok(af3Model.AF3_COUNTS.diffusion.values.includes(25));
   for (const gone of ["OPENDDE_COUNTS", "ALPHAFOLD3_COUNTS", "SHORT_SCHEDULES", "countsForFamily",
                       "diffusionScheduleFor"]) {
-    assert.equal(af3Model[gone], undefined, `web/fold/af3-model.js still exports ${gone}`);
+    assert.equal(af3Model[gone], undefined, `web/fold/af3/model.js still exports ${gone}`);
   }
 });
 

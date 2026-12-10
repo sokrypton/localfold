@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "../web/test/harness.js";
 import { chainLetter, entitiesProblem, entityProblem, expandEntities, foldModificationRows, modificationRows, rowChains }
-  from "../web/fold/entities.js";
+  from "../web/fold/input/entities.js";
 import { linkParts, linkText } from "../app/link-builder.js";
 
 const SEQ = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE";

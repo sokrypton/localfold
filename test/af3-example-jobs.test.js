@@ -27,7 +27,7 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "../web/test/harness.js";
-import { jobFromJson } from "../web/fold/job-json.js";
+import { jobFromJson } from "../web/fold/input/job-json.js";
 
 const DIRECTORY = new URL("../web/tools/fixtures/af3-jobs/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, DIRECTORY), "utf8");

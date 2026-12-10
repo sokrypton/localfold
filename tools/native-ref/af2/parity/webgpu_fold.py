@@ -4,7 +4,7 @@
 
 Merges the case's alignments with LocalFold's own merge (ours_features.mjs, the page's mergeSearchedChains),
 serves the result from oracle-dumps/af2-parity/, and folds it through web/tools/gpu/fold-af2.js - predictA3m on
-the published bundle - which returns the PDB web/fold/prediction-results.js writes. Needs node on PATH, and on a
+the published bundle - which returns the PDB web/fold/output/prediction-results.js writes. Needs node on PATH, and on a
 Linux/NVIDIA box Xvfb on DISPLAY=:99 (web/docs/A100.md: headless Chrome steers the adapter to software).
 """
 import hashlib

@@ -507,7 +507,7 @@ def main():
         # sequence, a ligand or a modification through the entity list's own
         # API; a job run must not, or it would be testing this script's idea of
         # the file rather than the page's. The drop is the page's own gesture
-        # and web/fold/job-json.js is the only thing that reads it.
+        # and web/fold/input/job-json.js is the only thing that reads it.
         chains = [c for c in args.sequence.split(":") if c.strip()]
         if args.job:
             print("job:", cdp.evaluate(ws, """(async () => {
@@ -583,12 +583,12 @@ def main():
 
         # 🔴 THE TEMPLATE GOES ON THE ENTITY, NOT ON A CONTROL. It lives behind
         # the row's ⋮ beside the modified residues, in the entity model that
-        # web/fold/entities.js expands - so it is set through the list's own API,
+        # web/fold/input/entities.js expands - so it is set through the list's own API,
         # the way a paste would set it, rather than by poking at the popup.
         # 🔴 A SMILES LIGAND IS ITS OWN ROW TYPE, NOT `--ligand` WITH A LONGER
         # VALUE. The entity list upper-cases a CCD code and case is meaning in
         # a SMILES, so the two cannot share a row: `c1ccccc1` is benzene and
-        # `C1CCCCC1` is cyclohexane. See web/fold/entities.js.
+        # `C1CCCCC1` is cyclohexane. See web/fold/input/entities.js.
         # 🔴 THE DROP, WHICH IS A DIFFERENT PATH FROM THE UPLOAD BOX AND WAS
         # THE ONE A READER ACTUALLY TRIES. `--job-round-trip` sets
         # `input.files` and fires a `change`, so it exercises job-json.js and
@@ -1405,7 +1405,7 @@ def main():
         # page with no shard on the wire. See af3LoadMilliseconds.
         print("weightPhases:", cdp.evaluate(ws, """(async () => {
           try {
-            const m = await import('/web/fold/af3-model.js');
+            const m = await import('/web/fold/af3/model.js');
             const s = await import('/web/shared/bundles/http-tensor-store.js');
             const d = s.tensorDecodeStats || {};
             return JSON.stringify({ ...(m.af3LoadMilliseconds || {}),
@@ -1507,7 +1507,7 @@ def main():
         if args.download:
             archive = json.loads(cdp.evaluate(ws, """(async () => {
               // ...the blob is kept and read BACK, because "a zip was written"
-              // is not "the fold's numbers are in it". web/fold/zip.js is a reader
+              // is not "the fold's numbers are in it". web/fold/output/zip.js is a reader
               // as well as a writer, which is why it is one file.
               const blobs = [];
               const made = URL.createObjectURL;
@@ -1520,7 +1520,7 @@ def main():
               const out = { size: blobs[0]?.size ?? null,
                             changed: before !== after ? after : null };
               if (blobs[0] !== undefined) {
-                const { readZip } = await import('/web/fold/zip.js');
+                const { readZip } = await import('/web/fold/output/zip.js');
                 const files = await readZip(new Uint8Array(await blobs[0].arrayBuffer()));
                 out.members = [...files.keys()];
                 const full = [...files.keys()].find((k) => k.endsWith('full_data_0.json'));

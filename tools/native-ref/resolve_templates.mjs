@@ -3,15 +3,15 @@
 //   node cuda/resolve_templates.mjs <request.json> <out dir>
 //
 // <request.json> is what the page sends a remote fold ({entities, ...}). Its rows go through the page's own
-// expandEntities (web/fold/entities.js) - one template per chain COPY, numbered over every polymer - and each
-// structure is fetched by the page's own fetchStructure (web/fold/template-source.js: the RCSB's PDB file
+// expandEntities (web/fold/input/entities.js) - one template per chain COPY, numbered over every polymer - and each
+// structure is fetched by the page's own fetchStructure (web/fold/input/template-source.js: the RCSB's PDB file
 // first, the AlphaFold DB by accession) or taken as the uploaded text. Each is written to <out dir> and
 // one JSON line printed: [{chain, kind, file, chainId, source}] in the page's order. A "from the MSA
 // search" row has no file - its structure is the search's best hit, which the exporters fetch
 // (--template-search-chains).
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { expandEntities, templateKind } from "../../web/fold/entities.js";
-import { fetchStructure } from "../../web/fold/template-source.js";
+import { expandEntities, templateKind } from "../../web/fold/input/entities.js";
+import { fetchStructure } from "../../web/fold/input/template-source.js";
 
 const [requestPath, out] = process.argv.slice(2);
 if (!out) { console.error("usage: resolve_templates.mjs <request.json> <out dir>"); process.exit(1); }

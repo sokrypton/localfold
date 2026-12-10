@@ -9,7 +9,7 @@
 row's `⋮`, beside the modified residues, because the two are the same kind of
 thing: set on ONE chain, changing what is folded, and invisible on the row - so
 the badge counts both. It takes one source - `1abc`, `1abc_A` or a UniProt accession, one field because it
-is one question - fetched by `web/fold/template-source.js` from the RCSB or AlphaFold
+is one question - fetched by `web/fold/input/template-source.js` from the RCSB or AlphaFold
 DB and turned into a slot over the complex's TOKENS. The row shows what it
 covered, because a template covering 17 of 120 residues folds perfectly well and
 says nothing about it. Measured on a 53-residue target with 1QYS_A: ipTM 0.324
@@ -130,7 +130,7 @@ characters - four is the RCSB, anything else AlphaFold DB. It reads well and it
 is right most of the time, and both of its failures are silent: a
 four-character accession goes to the wrong server, and a typo'd PDB id becomes
 an AlphaFold DB lookup whose 404 names a database nobody chose. The dropdown -
-`TEMPLATE_KINDS` in `web/fold/entities.js` - carries **PDB entry**, **AlphaFold
+`TEMPLATE_KINDS` in `web/fold/input/entities.js` - carries **PDB entry**, **AlphaFold
 DB**, **From the MSA search** (which was a checkbox that silently overrode the
 box beside it) and **Upload a structure** (which had no way to be named at
 all). `fetchStructure(text, {kind})` takes the kind; `parseSource`'s
@@ -247,7 +247,7 @@ ever laid out.
 ## The archive, and the round trip back in
 
 🔴 **"DOWNLOAD ALL" WRITES THE AF3 SERVER'S ARCHIVE, AND THE UPLOAD BOX READS
-IT BACK.** `web/fold/zip.js` is a writer and a reader in one file; `web/fold/fold-archive.js`
+IT BACK.** `web/fold/output/zip.js` is a writer and a reader in one file; `web/fold/output/fold-archive.js`
 assembles the members. Checked against `web/tools/fixtures/fold_2026_09_01_10_17.zip` in the repo
 root: `full_data_0.json` and `job_request.json` match key for key, and
 `summary_confidences_0.json` carries nine of its ten. The tenth, `has_clash`, is
@@ -262,7 +262,7 @@ since an object of zeros would be read as the model's opinion. The archive
 recovered its TOKEN COUNT from `confidence.predictedAlignedError.length`, so the
 button reported *"Cannot read properties of undefined (reading 'length')"*,
 which names neither the model nor the field. `tools/fold-in-page.py --download`
-presses it, reads the zip BACK through `web/fold/zip.js` and prints its members and
+presses it, reads the zip BACK through `web/fold/output/zip.js` and prints its members and
 `full_data`'s keys - because "a zip was written" is not "the fold's numbers are
 in it".
 
@@ -335,7 +335,7 @@ Seven families share that writer, so all seven wrote an anonymous file with a
 pLDDT-shaped column nothing labelled. 🔴 **THE HEADER IS A CALLER'S, AND IN TWO
 PARTS FOR A REASON**: the page supplies the model - `modelName`, never a
 literal, since an OpenBind-0 fold claiming to be AlphaFold 3 is worse than an
-anonymous one - and `web/fold/af3-model.js` adds the B-factor line only where
+anonymous one - and `web/fold/af3/model.js` adds the B-factor line only where
 `result.scores.plddt` exists, because a family on this graph with no confidence
 head writes zeros there and the word would be the mislabelling EF2-fast's own
 REMARK exists to prevent. `toPdb` emits nothing unless asked, which is what
@@ -429,7 +429,7 @@ position 3, written out by `toPdb`, loaded into the viewer:
 
 So nine rows of that matrix addressed nothing and every residue after the
 modification read somebody else's. `viewerTokens` / `matrixForViewer` in
-`web/fold/prediction-results.js` are the map and the gather, and `onBatch` (added to
+`web/fold/output/prediction-results.js` are the map and the gather, and `onBatch` (added to
 `foldAf3`) is how the LIVE contact map gets the same treatment - it arrives per
 recycle, long before the batch is returned.
 
@@ -1009,7 +1009,7 @@ to be retyped out of the request file by hand. A format written in one place
 and read in none drifts, which is how the templates and then the modifications
 came to reach the fold and not the file, twice in a week.
 
-`web/fold/job-json.js` now holds both halves - `jobRequestJson` moved there out of
+`web/fold/input/job-json.js` now holds both halves - `jobRequestJson` moved there out of
 `fold-archive.js`, which re-exports it - and `jobFromJson` reads a job back.
 
 🔴 **"THE AlphaFold 3 FORMAT" IS TWO FORMATS.** They differ in every field that
@@ -1398,10 +1398,10 @@ falling, and the arc still snapped back ONCE: the delta's store reports
 "0 / 43 MiB" the moment it opens, before the base has a manifest, and the next
 update says "0 / 116" - the same bytes, a third of the arc. A manifest is
 compiled in rather than fetched, so the base's total is seeded before the first
-report. Only when it is actually going to be fetched: web/fold/esmfold2-model.js's
+report. Only when it is actually going to be fetched: web/fold/esmfold2/model.js's
 rule for its language model, from the other direction.
 
-web/fold/esmfold2-model.js has had the one-stream rule since its own 347 MiB
+web/fold/esmfold2/model.js has had the one-stream rule since its own 347 MiB
 download, and this is the second place to need it. They are not shared yet -
 that one must also STOP reporting when the load ends, its tower going on
 streaming through the fold, which nothing here does.
@@ -1775,7 +1775,7 @@ to ours, with `alphafold_input.json` the extra kitchen-sink from
 lack, and nothing here was edited.
 
 `tools/fold-in-page.py --job=<path>` folds one the way a reader would: it drops
-the file on the page, lets `web/fold/job-json.js` fill the entity rows, and presses
+the file on the page, lets `web/fold/input/job-json.js` fill the entity rows, and presses
 Fold. Nothing in the tool sets a sequence, a ligand or a modification - all of
 that comes out of the file, or the run would be testing this script's reading
 of the format instead of the page's.
@@ -1817,7 +1817,7 @@ rule `web/shared/af3/chain-geometry.js` applies to every fold the page draws.
 (`kras_g12c_sotorasib`, `rnaseb_glycosylated`, and the kitchen-sink
 `alphafold_input`) - covalent chemistry this port does not build. Two are
 modified BASES: `methylated_dna` (8 x 5CM across two strands) and `modified_rna`
-(PSU, 5MC, OMG). That second refusal is not conservatism - `web/fold/entities.js`
+(PSU, 5MC, OMG). That second refusal is not conservatism - `web/fold/input/entities.js`
 states the mechanism, and it is worth quoting because it is the shape of the fix:
 the modified-residue path *resolves the parent through the amino-acid table*, so
 a modified base would be featurised as a modified amino acid and fold to
@@ -1829,7 +1829,7 @@ from nine to eleven, and it needs `test:batch` rather than a fold to prove.
 "All nine fold" is not "all nine save correctly". The archive is the file a
 reader hands back to reproduce a fold, and the only thing that had ever checked
 it was `fold-in-page.py --job-round-trip` - which reads the archive back through
-`web/fold/job-json.js`, **the module that wrote it**. A writer and a reader that
+`web/fold/input/job-json.js`, **the module that wrote it**. A writer and a reader that
 share a mistake agree perfectly; that is exactly the shape of the SMILES bug in
 web/docs/SMILES.md, a benzene written as a CCD code and read back as one,
 round-tripping in silence into cyclohexane.
@@ -3288,7 +3288,7 @@ was missing was the slot:
 
 - **the page** builds one atom37 slot over the complex: each templated chain
   through `buildTemplate` at its own residue offset, the rest gap, merged by
-  `mergeAtom37Templates` (web/fold/template-source.js). That is AlphaFold's own
+  `mergeAtom37Templates` (web/fold/input/template-source.js). That is AlphaFold's own
   multimer layout - one template per chain along the residue axis - and
   `asymId` keeps two files from claiming a relative placement. One template a
   chain; a second on the same chain is refused.
@@ -4466,7 +4466,7 @@ do without:
 | door | what it reads | was |
 |---|---|---|
 | `web/shared/input/mmseqs2-api.js` | the ColabFold result, a `.tar.gz` | threw the reader's sentence |
-| `web/fold/zip.js` | a dropped fold archive's DEFLATE members | threw "this browser cannot read a compressed archive" |
+| `web/fold/output/zip.js` | a dropped fold archive's DEFLATE members | threw "this browser cannot read a compressed archive" |
 | `app/fold-session.js` | a saved session, gzip | returned `undefined`, so the offer row simply never appeared |
 
 🔴 **AND THE DECODER WAS ALREADY IN THE TREE.** The design page reads `.cif.gz`

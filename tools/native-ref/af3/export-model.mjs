@@ -117,7 +117,7 @@ let batch = null;
 if (!weightsOnly) {
 // The batch: featurised here from --sequence (chains joined by ":") and an optional --a3m,
 // through the same function the page and fold.js use; or from an AlphaFold 3 job JSON (--job),
-// read by the page's own reader (web/fold/job-json.js, web/fold/entities.js); otherwise read from an AF3
+// read by the page's own reader (web/fold/input/job-json.js, web/fold/input/entities.js); otherwise read from an AF3
 // batch dump.
 let sequence = option("sequence", "");
 let jobRequest = null;
@@ -126,8 +126,8 @@ const jobTemplates = [];                // [slot k] -> the job's k-th template o
 let jobUserCcd = null;                  // the job's own component definitions (userCCD), mmCIF
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
-  const { jobFromJson } = await import(`${repo}/web/fold/job-json.js`);
-  const { expandEntities } = await import(`${repo}/web/fold/entities.js`);
+  const { jobFromJson } = await import(`${repo}/web/fold/input/job-json.js`);
+  const { expandEntities } = await import(`${repo}/web/fold/input/entities.js`);
   // AlphaFold 3's data pipeline writes its alignments INTO the job (unpairedMsa / pairedMsa per
   // chain): the page's reader returns them per chain copy (job.alignments), merged below through
   // the page's own mergeJobAlignments.
@@ -136,7 +136,7 @@ if (option("job", "") !== "") {
   // The TEMPLATES, every one of them: AF3's data pipeline writes up to twenty a chain into the job
   // and folds the first four, chain i's k-th in slot k, where the page's reader takes one a chain -
   // so they are lifted out here, per chain copy, and built below (jobTemplates)
-  const { liftJobTemplates } = await import(`${repo}/web/fold/job-json.js`);
+  const { liftJobTemplates } = await import(`${repo}/web/fold/input/job-json.js`);
   jobTemplates.push(...liftJobTemplates(raw));
   const job = jobFromJson(JSON.stringify(raw));
   // every modelSeed, where the page folds the first: af3 runs each (src/af3.cu, --seeds)
@@ -233,7 +233,7 @@ if (sequence !== "") {
   const { CROSSLINKER_COMPONENTS } = await import(`${repo}/web/shared/chem/crosslinkers.js`);
   const ccd = async (code) => {
     if (userComponents.has(code.toUpperCase())) return userComponents.get(code.toUpperCase());
-    // a crosslinker's bridge is built in (web/fold/af3-model.js)
+    // a crosslinker's bridge is built in (web/fold/af3/model.js)
     if (CROSSLINKER_COMPONENTS[code] !== undefined) return parseCcdComponent(CROSSLINKER_COMPONENTS[code]);
     const response = await fetch(ccdUrl(code));
     if (!response.ok) throw new Error(`could not fetch ${code}: ${response.status}`);
@@ -243,7 +243,7 @@ if (sequence !== "") {
   const ligands = [];
   const modifications = [];
   let kinds = option("kinds", "");
-  if (jobRequest !== null) {           // the page's own resolution (web/fold/af3-model.js)
+  if (jobRequest !== null) {           // the page's own resolution (web/fold/af3/model.js)
     for (const entry of jobRequest.ligandCodes) {
       ligands.push(typeof entry === "string" ? await ccd(entry)
         : entry.codes ? ligandChain(await Promise.all(entry.codes.map(ccd)))     // a glycan: one chain
@@ -355,7 +355,7 @@ const { geometrySlot } = await import(`${repo}/web/shared/af3/featurise/template
 const { templatePolicyFor } = await import(`${repo}/web/shared/af3/dialect.js`);
 const slots = [];                       // {slot, mask}
 if (templateSpecs.length > 0) {
-  const { buildTemplate } = await import(`${repo}/web/fold/template-source.js`);
+  const { buildTemplate } = await import(`${repo}/web/fold/input/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/web/shared/af3/dialect.js`);
   const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/web/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");
@@ -432,7 +432,7 @@ if (args.includes("--search-templates")) {
 }
 // ...--template-search-chains=<fold chains>: the page's "from the MSA search" template (app/app.js): each
 // listed chain's BEST hit from the same search, every chain's in ONE slot as AF3 packs a chain's first
-// template (web/fold/af3-model.js packTemplateSlots) - a slot a chain refused six copies of a homomer; a
+// template (web/fold/af3/model.js packTemplateSlots) - a slot a chain refused six copies of a homomer; a
 // chain the search found nothing for is an error, as it is on the page
 const searchChains = option("template-search-chains", "").split(",").filter(Boolean).map(Number);
 if (searchChains.length > 0) {
@@ -450,7 +450,7 @@ if (searchChains.length > 0) {
   extraSlotParts.push(parts);
 }
 if (extraSlotParts.length > 0) {
-  const { buildTemplate } = await import(`${repo}/web/fold/template-source.js`);
+  const { buildTemplate } = await import(`${repo}/web/fold/input/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/web/shared/af3/dialect.js`);
   const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/web/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");

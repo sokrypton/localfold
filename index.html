@@ -121,7 +121,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    🔴 DNA AND RNA ARE AF3-ONLY, and app/app.js refuses AF2 for
                    a nucleic chain rather than leaving a fold that looks like it
                    worked: AF2 has no alphabet for one. The type list is in
-                   web/fold/entities.js. A nucleotide is ONE token per residue,
+                   web/fold/input/entities.js. A nucleotide is ONE token per residue,
                    unlike a ligand or a modified residue. -->
               <div class="entity-list">
                 <div id="entity-rows"></div>
@@ -452,7 +452,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                   <option value="upload">Upload file</option>
                   <!-- 🔴 AN ACTION IN A LIST OF STATES, AND IT NEVER STAYS
                        SELECTED. The page has read an AlphaFold 3 job JSON
-                       since web/fold/job-json.js existed and the only door was
+                       since web/fold/input/job-json.js existed and the only door was
                        "Upload file" above, which is a control about
                        ALIGNMENTS - so loading a job meant setting an
                        alignment dial to hand over a file that is not an

@@ -20,7 +20,7 @@
  * it was: the website folds in the reader's own browser.
  */
 
-import { devSourceIs } from "../web/fold/dev-log.js";
+import { devSourceIs } from "../web/fold/index.js";
 
 /**
  * The broker is the server this page was served BY, so every route is relative.

@@ -52,7 +52,14 @@ All seven are public.
   `python/` (server, worker, wheel), `notebooks/`, the native submodules, the JavaScript twins of the native
   featurisers (`tools/native-ref/`), the site build and deploy, and every gate that runs across repositories
   (`test:featurise`, `test:native`, `test:standalone`, `test:bridge`, `fold-in-page.py`, the page probes).
-- **The page serves it as-is.** `index.html` and `app/` import `./web/fold/...` and `./web/shared/...` relatively;
+- **Two entry points, and nothing deeper.** The page imports colabfold-web through `web/fold/index.js` (the page
+  API: load a model, fold a job, read the result) and `web/webgpu/index.js` (the kernels, for `dev.html`'s
+  benchmark) - the same files colabfold-web's `package.json` exports as `.` and `./kernels`.
+  `test/web-entry-points.test.js` fails on any page import past them, so colabfold-web can move its internals
+  without a change here. A name the page needs and those files lack is exported there, in colabfold-web, and the
+  pin bumped. Behind them `web/fold/` is grouped by family (`af3/`, `af2/`, `esmfold2/`, `bioemu2/`), with `input/`
+  (entity rows, sequences, job JSON, templates) and `output/` (results, the archive, superposition).
+- **The page serves it as-is.** `app/` imports those two files relatively;
   `tools/build_site.py` copies `web/shared`, `web/cpu`, `web/webgpu`, `web/webgl` and `web/fold` into `dist/web/`
   (never its tests, tools or docs). `.github/workflows/pages.yml` checks out the `web` submodule; the wheel's workflow
   checks out everything with `submodules: recursive`. A checkout without it fails the site build by name

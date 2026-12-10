@@ -6,7 +6,7 @@
 //        [--propagate-from=<pdb|cif>] [--lag-ns=1] [--propagation-steps=1]
 //        [--a3m=<merged.a3m> | --a3m=<a.a3m>,<b.a3m>,...] [--paired-a3m=...]
 //
-// An alignment as the page hands one to its featuriser (web/fold/bioemu2-model.js bioemu2Features): ONE path is the merged
+// An alignment as the page hands one to its featuriser (web/fold/bioemu2/model.js bioemu2Features): ONE path is the merged
 // A3M over the job's protein chains, split back a chain (web/shared/bioemu2/inputs.js splitA3mByChains) and given to every
 // chain of that sequence; several paths are one a protein chain, in job order. A SMILES ligand's template is the
 // page's too (inputs.js smilesTemplates). cuda/featurise's bioemu2-featurise is this file in C++, byte for byte.

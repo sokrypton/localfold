@@ -21,15 +21,15 @@
  * keep working. What the reader downloads is separate and explicit - see the
  * two buttons at the foot of this file, which write what the model produced.
  */
-import { AlphaFoldMonomerGpu } from "../web/webgpu/af2/model/monomer.js";
-import { AlphaFoldUnifiedGpu } from "../web/webgpu/af2/multimer/model.js";
-import { AlphaFoldWebGl2, releaseAf2WebGl2 } from "../web/fold/af2-webgl2.js";
-import { foldBioemu2WebGl2 } from "../web/fold/bioemu2-webgl2.js";
-import { colabFoldChainTexts, colabFoldComplexProblem } from "../web/shared/af3/featurise/colabfold-a3m.js";
+import { AlphaFoldMonomerGpu } from "../web/fold/index.js";
+import { AlphaFoldUnifiedGpu } from "../web/fold/index.js";
+import { AlphaFoldWebGl2, releaseAf2WebGl2 } from "../web/fold/index.js";
+import { foldBioemu2WebGl2 } from "../web/fold/index.js";
+import { colabFoldChainTexts, colabFoldComplexProblem } from "../web/fold/index.js";
 import { blankChainColumns, foldsAsSingleSequence, parseA3m }
-  from "../web/shared/input/a3m.js";
-import { mergeJobAlignments } from "../web/shared/input/chains.js";
-import { planRecycleReuse } from "../web/shared/af2/model/recycle-convergence.js";
+  from "../web/fold/index.js";
+import { mergeJobAlignments } from "../web/fold/index.js";
+import { planRecycleReuse } from "../web/fold/index.js";
 // 🔴 mergeSearchedChains IS USED ONLY WHEN A SEARCH IS REUSED, which is why it
 // shipped missing from this list. That path needs a cache from an earlier fold
 // AND more than one chain, so a first fold never reaches it - and stopping a
@@ -37,60 +37,60 @@ import { planRecycleReuse } from "../web/shared/af2/model/recycle-convergence.js
 // again. web/test/module-references.test.js now looks for the whole class.
 import { generateMmseqs2ComplexMsa, generateMmseqs2Msa, mergeSearchedChains,
   expandSearchedChains, planSearchReuse, searchCacheEntry, singleSequenceA3m }
-  from "../web/shared/input/mmseqs2-api.js";
-import { isAbortError, throwIfAborted } from "../web/webgpu/runtime/abort.js";
+  from "../web/fold/index.js";
+import { isAbortError, throwIfAborted } from "../web/fold/index.js";
 import { GpuMemoryBudgetError, setMemoryBudget }
-  from "../web/webgpu/runtime/device-memory.js";
+  from "../web/fold/index.js";
 import { AF3_COUNTS, af3SequenceProblem, alphaCarbons, fittedPdb, foldAf3,
-  loadAf3Weights, preloadWebGl2Weights, releaseWebGl2Weights, toPoints, warmAf3Pipelines } from "../web/fold/af3-model.js";
+  loadAf3Weights, preloadWebGl2Weights, releaseWebGl2Weights, toPoints, warmAf3Pipelines } from "../web/fold/index.js";
 import { actualSteps, ESMFOLD2_COUNTS, ESMFOLD2_SAMPLER_MODE, esmfold2StepsFor, languageModelRunner,
-  loadEsmfold2Weights } from "../web/fold/esmfold2-model.js";
-import { SAMPLER_PRESETS, foldEsmfold2 } from "../web/webgpu/esmfold2/fold.js";
-import { spreadOverAtoms, toDensePositions } from "../web/shared/esmfold2/featurise.js";
-import { toPdb } from "../web/webgpu/af3/fold.js";
+  loadEsmfold2Weights } from "../web/fold/index.js";
+import { SAMPLER_PRESETS, foldEsmfold2 } from "../web/fold/index.js";
+import { spreadOverAtoms, toDensePositions } from "../web/fold/index.js";
+import { toPdb } from "../web/fold/index.js";
 import { BIOEMU2_COUNTS, BIOEMU2_DEFAULT_STEPS, bioemu2Features, bioemu2Network, bioemu2ViewerTokens,
-  bioemu2ContactsFromRows, loadBioemu2Weights, releaseBioemu2, x0FromPdb } from "../web/fold/bioemu2-model.js";
+  bioemu2ContactsFromRows, loadBioemu2Weights, releaseBioemu2, x0FromPdb } from "../web/fold/index.js";
 import { alignSequentially, ensembleContacts, ensemblePca, orderAlongPc1, representativeAtoms, representativeWeights }
-  from "../web/fold/bioemu2-ensemble.js";
-import { weightedRigidAlign } from "../web/cpu/af3/diffusion/rigid-align.js";
-import { BIOEMU2_MAX_BATCH, bioemu2Batches, foldBioemu2 } from "../web/webgpu/bioemu2/fold.js";
-import { alphaCarbonSpacings, bioemu2Pdb } from "../web/shared/bioemu2/structure.js";
-import { BioEmu2Graph } from "../web/shared/bioemu2/graph.js";
-import { checkPhysicality } from "../web/shared/bioemu2/physicality.js";
-import { chainGeometryOf, chainGeometryVerdict } from "../web/shared/af3/chain-geometry.js";
-import { ccdUrl, parseCcdComponent } from "../web/shared/af3/featurise/ccd-component.js";
-import { CROSSLINKER_COMPONENTS } from "../web/shared/chem/crosslinkers.js";
-import { smilesComponent } from "../web/shared/chem/component.js";
-import { GpuBufferAllocator } from "../web/webgpu/runtime/allocator.js";
-import { foldBackend, getDevice, loadModel, releaseModel } from "../web/fold/model.js";
-import { releaseAllWeights } from "../web/webgpu/runtime/resident.js";
+  from "../web/fold/index.js";
+import { weightedRigidAlign } from "../web/fold/index.js";
+import { BIOEMU2_MAX_BATCH, bioemu2Batches, foldBioemu2 } from "../web/fold/index.js";
+import { alphaCarbonSpacings, bioemu2Pdb } from "../web/fold/index.js";
+import { BioEmu2Graph } from "../web/fold/index.js";
+import { checkPhysicality } from "../web/fold/index.js";
+import { chainGeometryOf, chainGeometryVerdict } from "../web/fold/index.js";
+import { ccdUrl, parseCcdComponent } from "../web/fold/index.js";
+import { CROSSLINKER_COMPONENTS } from "../web/fold/index.js";
+import { smilesComponent } from "../web/fold/index.js";
+import { GpuBufferAllocator } from "../web/fold/index.js";
+import { foldBackend, getDevice, loadModel, releaseModel } from "../web/fold/index.js";
+import { releaseAllWeights } from "../web/fold/index.js";
 import { AF3_FAMILIES, ALL_ATOM_FAMILIES, BIOEMU2_FAMILIES, MODEL_BUNDLES, MODELS_WITHOUT_CONFIDENCE, NATIVE_AF3_FAMILIES,
   SINGLE_SEQUENCE_FAMILIES, WEBGL2_FAMILIES, graphFamily }
-  from "../web/shared/bundles/manifests/index.js";
-import { devBeginRun, devEndRun, devNote, devPhase, devStatus, devUseDevice } from "../web/fold/dev-log.js";
+  from "../web/fold/index.js";
+import { devBeginRun, devEndRun, devNote, devPhase, devStatus, devUseDevice } from "../web/fold/index.js";
 import { installDevPanel } from "./dev-panel.js";
-import { correspondence } from "../web/fold/align.js";
-import { superposeOnto } from "../web/fold/morph.js";
-import { superposePdbOnto } from "../web/fold/pdb-superpose.js";
+import { correspondence } from "../web/fold/index.js";
+import { superposeOnto } from "../web/fold/index.js";
+import { superposePdbOnto } from "../web/fold/index.js";
 import { CHAIN_IDS, confidenceJson, contactMapFor, matrixForViewer, modifiedPositions,
-  paeMatrix, predictionToPdb, safeJobName, viewerTokens } from "../web/fold/prediction-results.js";
-import { complexSequenceProblem } from "../web/fold/sequence.js";
+  paeMatrix, predictionToPdb, safeJobName, viewerTokens } from "../web/fold/index.js";
+import { complexSequenceProblem } from "../web/fold/index.js";
 import { updateScoresCard } from "./scores-card.js";
 import { entitiesFromText, entitiesProblem, expandEntities, POLYMER_TYPES,
-         templateKind } from "../web/fold/entities.js";
+         templateKind } from "../web/fold/index.js";
 import { buildFoldArchive, ensemblePdb, tokenLayoutFrom, msasFromArchive, templatesFromArchive,
-         SINGLE_SEQUENCE_ORIGIN } from "../web/fold/fold-archive.js";
-import { jobFromJson, jobInputJson } from "../web/fold/job-json.js";
+         SINGLE_SEQUENCE_ORIGIN } from "../web/fold/index.js";
+import { jobFromJson, jobInputJson } from "../web/fold/index.js";
 import {
   clearSession, jobMeta, readSession, readSessionMeta, saveSession,
 } from "./fold-session.js";
-import { looksLikeZip, readZip, writeZip } from "../web/fold/zip.js";
+import { looksLikeZip, readZip, writeZip } from "../web/fold/index.js";
 import { createEntityList } from "./entity-ui.js";
 import { buildTemplate, describeCoverage, fetchStructure, mergeAtom37Templates, padUntemplatedChains, parseSource }
-  from "../web/fold/template-source.js";
-import { IMPOSSIBLE_FOLD, isImpossibleFold } from "../web/fold/impossible-fold.js";
-import { fetchMmseqs2Templates } from "../web/shared/input/mmseqs2-api.js";
-import { RuntimeEstimator } from "../web/webgpu/runtime/cost-model.js";
+  from "../web/fold/index.js";
+import { IMPOSSIBLE_FOLD, isImpossibleFold } from "../web/fold/index.js";
+import { fetchMmseqs2Templates } from "../web/fold/index.js";
+import { RuntimeEstimator } from "../web/fold/index.js";
 import { nativeRole, installNativeBridge, remoteBackendChoice, remoteBackendName, remoteCommand,
   remoteLiveChoice, remoteEvents, remoteHead } from "./native-bridge.js";
 const element = (id) => {
@@ -905,7 +905,7 @@ let uploadedA3m = "";
  * 🔴 KEPT SEPARATELY FROM `uploadedA3m` BECAUSE THEY ARE NOT THE SAME THING. A
  * bare a3m is one text with no record of which rows were paired; an archive
  * carries the blocks apart, which is the whole reason the archive exists. See
- * msasFromArchive in web/fold/fold-archive.js.
+ * msasFromArchive in web/fold/output/fold-archive.js.
  */
 let uploadedMsas;
 let predictionCount = 0;
@@ -3281,7 +3281,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
   // 🔴 AND EACH FRAME NOW CARRIES ITS OWN. They used to all take the finished
   // structure's pLDDT, which is a constant colour on a moving structure; each
   // is now scored on how well it agrees with the trunk's distogram, calibrated
-  // to this fold's own pLDDT. See the note in web/fold/af3-model.js: it is a picture
+  // to this fold's own pLDDT. See the note in web/fold/af3/model.js: it is a picture
   // of a structure resolving and not a per-residue claim, and the FINISHED
   // structure below still carries the real pLDDT.
   if (viewer !== undefined && viewerObject !== undefined && result.framePdbs.length > 0) {
@@ -3592,7 +3592,7 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
       throw new Error(`${modelName} folds one component per ligand; ${entry.codes.join("-")} is a chain of`
         + ` ${entry.codes.length} - fold it with an AlphaFold 3-lineage model`);
     }
-    // A structure rather than a code; see the note in web/fold/af3-model.js.
+    // A structure rather than a code; see the note in web/fold/af3/model.js.
     if (typeof entry !== "string") {
       status(`${modelName} · building ${entry.code ?? "ligand"}`);
       ligands.push(await smilesComponent(entry.smiles, { code: entry.code ?? "LIG" }));
@@ -3611,7 +3611,7 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     ligands.push(parseCcdComponent(await response.text()));
   }
   // 🔴 AND A MODIFIED RESIDUE'S COMPONENT FROM THE SAME PLACE, for the reason
-  // web/fold/af3-model.js gives: the featuriser is synchronous, and this is the one
+  // web/fold/af3/model.js gives: the featuriser is synchronous, and this is the one
   // piece of a batch that cannot be computed from the sequence.
   const modifyWith = [];
   for (const modification of modifications) {
@@ -4103,7 +4103,7 @@ function bioemu2Physicality(featurised, samples) {
  * structure is the first sample.
  */
 /**
- * py2Dmol's scatter plot, for a BioEmu2 ensemble's PCA (web/fold/bioemu2-ensemble.js). The plot is the
+ * py2Dmol's scatter plot, for a BioEmu2 ensemble's PCA (web/fold/bioemu2/ensemble.js). The plot is the
  * viewer's own: one point a frame from `frame.scatter`, the current frame highlighted, a click
  * jumps to it, and its slots give it a Scatter tab beside the maps for any object whose frames
  * carry points. index.html supplies #scatterCanvas; this refreshes it, and `ask` puts it in the
@@ -4195,7 +4195,7 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
   throwIfAborted(signal);
   const loaded = await modelLoad;
   throwIfAborted(signal);
-  // 🔴 WITHOUT WebGPU THE WebGL2 FOLD (web/fold/bioemu2-webgl2.js), called as foldBioemu2 is and taking no device; it
+  // 🔴 WITHOUT WebGPU THE WebGL2 FOLD (web/fold/bioemu2/webgl2.js), called as foldBioemu2 is and taking no device; it
   // refuses a propagation by name, as the gate above does before the download
   const webgl2 = backend === "webgl2";
   const device = webgl2 ? null : await getDevice();
@@ -4720,7 +4720,7 @@ async function followRemoteFold({ since, label, signal }) {
     // 🔴 THE RESULT DRAWN WHERE THE FRAMES ARE. The native ports superpose each streamed frame onto the first and
     // return the structure in the model's own frame - the same atoms as the last frame once fitted, 4-60 A away as
     // drawn - so the trajectory jumped on its last frame. The final frame is the result moved onto the last streamed
-    // one (web/fold/pdb-superpose.js); the downloads keep the result as the model wrote it.
+    // one (web/fold/output/pdb-superpose.js); the downloads keep the result as the model wrote it.
     const settled = superposePdbOnto(result.pdb, framePdbs[framePdbs.length - 1]);
     for (const [index, text] of [...framePdbs.slice(1, -1), settled].entries()) {
       try {
@@ -5056,8 +5056,8 @@ async function fold(event) {
                             templates: request.templates ?? [], family, signal });
       return;
     }
-    // 🔴 WITHOUT WebGPU THE PAGE FOLDS IN WebGL2: THE AF3 LINEAGE (web/fold/af3-model.js), ALPHAFOLD 2,
-    // BOTH GRAPHS AND EVERY MODEL (web/fold/af2-webgl2.js), AND BioEmu2 (web/fold/bioemu2-webgl2.js). `web/webgl/` holds esmc and
+    // 🔴 WITHOUT WebGPU THE PAGE FOLDS IN WebGL2: THE AF3 LINEAGE (web/fold/af3/model.js), ALPHAFOLD 2,
+    // BOTH GRAPHS AND EVERY MODEL (web/fold/af2/webgl2.js), AND BioEmu2 (web/fold/bioemu2/webgl2.js). `web/webgl/` holds esmc and
     // esmfold2 as well, but no page path takes a backend for them, so every other family is refused BY NAME - which is this page's rule at
     // every other such seam (a template on a template-free model, a bond on a model that reads
     // none): a family that cannot run must say so, never fold something else and never hang.
@@ -5067,7 +5067,7 @@ async function fold(event) {
     // after the trunk, which web/webgl/ has not ported; refusing it HERE is what keeps a visitor from
     // downloading half a gigabyte of parameters before finding out.
     const af2Graph = graphOf(family) === "monomer" || graphOf(family) === "multimer";
-    // ...and BioEmu2 (web/fold/bioemu2-webgl2.js), its Structure and Equilibrium modes - not Propagate, whose companion
+    // ...and BioEmu2 (web/fold/bioemu2/webgl2.js), its Structure and Equilibrium modes - not Propagate, whose companion
     // frame the WebGL2 sampler does not carry; refused here too, before its 450 MB download
     const bioemu2 = BIOEMU2_FAMILIES.includes(family);
     if (backend === "webgl2" && !WEBGL2_FAMILIES.includes(family) && !af2Graph && !bioemu2) {
@@ -5091,7 +5091,7 @@ async function fold(event) {
     }
     // ...and on the WebGL2 path the two families that keep weights resident in their own contexts let them go
     // (the AF3 lineage's ~800 MB, AlphaFold 2's), so a BioEmu2 fold after either does not run beside them; BioEmu2's
-    // own context holds nothing between folds (web/fold/bioemu2-webgl2.js)
+    // own context holds nothing between folds (web/fold/bioemu2/webgl2.js)
     if (lastFoldedFamily !== undefined && lastFoldedFamily !== family && backend === "webgl2") {
       // (within a lineage each driver replaces its own weights on the next upload)
       if (!isAf3Family(family)) await releaseWebGl2Weights();
@@ -5400,7 +5400,7 @@ async function fold(event) {
       return;
     }
 
-    // ...and without WebGPU the WebGL2 driver (web/fold/af2-webgl2.js), which takes no device.
+    // ...and without WebGPU the WebGL2 driver (web/fold/af2/webgl2.js), which takes no device.
     const af2WebGl2 = backend === "webgl2";
     status(af2WebGl2 ? "Starting WebGL2" : "Starting WebGPU");
     const device = af2WebGl2 ? null : await getDevice();
@@ -5663,7 +5663,7 @@ async function fold(event) {
         // passes. The two alternate, and a line that swaps between two different
         // sentences is unreadable: it reads as flicker rather than as progress.
         // The percentage is the only thing there that moves smoothly, so it is
-        // the only thing there. See the same note in web/fold/af3-model.js.
+        // the only thing there. See the same note in web/fold/af3/model.js.
         //
         // 🔴 THE NUMBERS ARE NOT LOST, they are in the place that is meant to
         // hold them: the scores card, which is a panel rather than a line and
@@ -5722,7 +5722,7 @@ async function fold(event) {
         // offset by the models already done.
         const done = (modelIndex + runEstimator.fraction()) / sweep.length;
         progress(done);
-        // See the note on `say` in web/fold/af3-model.js: the percentage, and nothing
+        // See the note on `say` in web/fold/af3/model.js: the percentage, and nothing
         // beside it that moves on its own.
         const percent = Math.min(100, Math.round(100 * done));
         status(`Folding · ${percent}%`
@@ -6542,7 +6542,7 @@ element("msa-file").addEventListener("change", (event) => {
  * (*.cif, *.pdb, *.ent) found."** and leaves every row as it was.
  *
  * 🔴 AND THE WRONG MESSAGE WAS THE PROBLEM, NOT THE LOSS. The page has had a
- * reader for that exact file since web/fold/job-json.js existed - nine of
+ * reader for that exact file since web/fold/input/job-json.js existed - nine of
  * DeepMind's fourteen examples load - and the one error a reader saw sent them
  * looking for a structure problem in a file that has no structures in it and
  * never should have. The door that did work was the alignment upload box,
@@ -6650,7 +6650,7 @@ element("download-pdb").addEventListener("click", () => {
 // 🔴 EVERYTHING THE FOLD USED AND PRODUCED, NOT JUST THE SCORES. What this
 // replaces wrote pLDDT, PAE and pTM into one JSON and dropped the rest on the
 // floor - the alignment, the templates, the request - so a fold could not be
-// reproduced or handed on once the tab was closed. See web/fold/fold-archive.js for
+// reproduced or handed on once the tab was closed. See web/fold/output/fold-archive.js for
 // the layout and why it is the AlphaFold 3 server's.
 /**
  * The archive for a prediction, with or without the alignment it used.
@@ -6682,7 +6682,7 @@ function archiveFor(pred, { includeAlignment = true } = {}) {
   // question the archive asks is "is there an a3m to put in `msas/`", and that
   // is answerable by looking. A restored session whose alignment was dropped
   // for space still lands in the third state, correctly - see
-  // web/fold/fold-archive.js.
+  // web/fold/output/fold-archive.js.
   const holds = includeAlignment && holdsAlignment(pred.msas);
   return buildFoldArchive({
     stem: pred.stem,

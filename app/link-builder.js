@@ -12,10 +12,10 @@
  * kept as "(missing)" rather than silently swapped for another chain, which would bond something else.
  */
 
-import { CROSSLINKERS } from "../web/shared/chem/crosslinkers.js";
-import { THREE_LETTER } from "../web/shared/af3/structure/pdb.js";
+import { CROSSLINKERS } from "../web/fold/index.js";
+import { THREE_LETTER } from "../web/fold/index.js";
 import { COMMON_MODIFICATIONS, DEFAULT_CONSTRAINT_DISTANCE, POLYMER_TYPES, parseBond, parseContact, parseCrosslink,
-  parseModification, parsePocket, rowChains } from "../web/fold/entities.js";
+  parseModification, parsePocket, rowChains } from "../web/fold/index.js";
 
 /**
  * Each crosslinker's spacer arm in Angstrom, as its manufacturer quotes it - what people choose a crosslinker by, so

@@ -27,7 +27,7 @@
  * page genuinely cannot do is survive a reload.
  */
 
-import { gunzip } from "../web/shared/input/inflate.js";
+import { gunzip } from "../web/fold/index.js";
 
 const DB_NAME = "localfold-session";
 const DB_VERSION = 1;

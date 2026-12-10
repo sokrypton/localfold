@@ -18,9 +18,9 @@
 import { COMMON_IONS, COMMON_LIGANDS, ENTITY_LABELS, ENTITY_TYPES,
   MENU_CODES, MSA_KINDS, POLYMER_TYPES, TEMPLATE_KINDS, entitiesFromText, entityProblem, foldModificationRows,
   modificationRows, newEntity, parseCrosslink, rowChains, templateAsked, templateKind, templateProblem }
-  from "../web/fold/entities.js";
-import { cleanSequence, cleanSequenceMap, extractFastaHeader } from "../web/fold/sequence.js";
-import { fetchStructure, parseSource, structureChains } from "../web/fold/template-source.js";
+  from "../web/fold/index.js";
+import { cleanSequence, cleanSequenceMap, extractFastaHeader } from "../web/fold/index.js";
+import { fetchStructure, parseSource, structureChains } from "../web/fold/index.js";
 import { LINK_TYPES, buildLinkField } from "./link-builder.js";
 
 /** What a fetched template says once fetched: the chain a fold will take, and the rest. */
@@ -247,7 +247,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         section.append(heading);
 
         // 🔴 THE SOURCE IS A MENU, BECAUSE "WHICH DATABASE" IS NOT A GUESS.
-        // See TEMPLATE_KINDS in web/fold/entities.js for why the single free-text
+        // See TEMPLATE_KINDS in web/fold/input/entities.js for why the single free-text
         // box that guessed by length was the wrong shape. Choosing the kind
         // first also means the field under it can say what it wants - a PDB
         // entry and a UniProt accession look nothing alike - and that the two

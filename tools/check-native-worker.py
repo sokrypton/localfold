@@ -60,7 +60,7 @@ def chain_sequence(pdb, chain):
 
 
 def job(sequences, ligands=(), modifications=None, seed=1):
-    """AlphaFold 3 JSON as web/fold/job-json.js writes it for these rows."""
+    """AlphaFold 3 JSON as web/fold/input/job-json.js writes it for these rows."""
     entries, ids = [], iter("ABCDEFGHIJ")
     for index, sequence in enumerate(sequences):
         protein = {"id": next(ids), "sequence": sequence}
@@ -251,7 +251,7 @@ def cases(offline):
          ("previous", "A"), 3.0, 68, None),
         ("bioemu2 6mrr equilibrium, contacts", {"family": "bioemu2",
          "controls": be2(**{"bioemu2-mode": "equilibrium", "bioemu2-samples": "2"}),
-         # (the page sends its Contact rows converted, as the job's bioemu2Contacts: web/fold/bioemu2-model.js)
+         # (the page sends its Contact rows converted, as the job's bioemu2Contacts: web/fold/bioemu2/model.js)
          "entities": [protein(S6)], "job": j6, "samples": 2,
          "bioemu2Contacts": json.load(open(f"{FIX}/bioemu2/contacts.json"))}, ("chain", "A"), None, 68, None),
         # 🔴 AND A SECOND FOLD OF THE SAME LENGTH IS THE FIRST FOLD: the resident server once kept a triangle mask by its
@@ -478,7 +478,7 @@ def page_arm(bad):
                                                  pae: fs.filter((f) => f.pae).length }; })(),
                        gpu: window.__readerGpu,
                        // the last frame against the one before it, as drawn (raw: no fitting) - the result lands where
-                       // the frames are, or the picture jumps (web/fold/pdb-superpose.js)
+                       // the frames are, or the picture jumps (web/fold/output/pdb-superpose.js)
                        jump: (() => { const v = Object.values(window.py2dmol_viewers ?? {})[0]?.renderer;
                                       const fs = v?.objectsData?.[v?.currentObjectName]?.frames ?? [];
                                       if (fs.length < 2) return null;
@@ -641,7 +641,7 @@ def main():
             problems.append(f"pLDDT {c.get('meanPlddt')} / pTM {c.get('ptm')}")
         if "status" not in kinds or kinds.count("progress") < 2:
             problems.append(f"events {kinds}")
-        # the chain-level scores the archive's summary is written from (web/fold/fold-archive.js): a chain pTM for each
+        # the chain-level scores the archive's summary is written from (web/fold/output/fold-archive.js): a chain pTM for each
         # chain and a score for every pair. The worker dropped them, so no native fold's archive had any
         chain_count = len(set((result.get("tokens") or {}).get("chainIds") or []))
         if not c.get("chainPtm") or (chain_count > 1 and len(c.get("chainPairIptm") or {}) < 1):

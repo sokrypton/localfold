@@ -41,8 +41,8 @@ DOMAIN = "localfold.org"
 # WHAT A PUBLIC SITE CONTAINS. Files are copied as-is; directories are copied
 # whole, minus the ignore patterns below.
 FILES = [".nojekyll", "index.html", "dev.html"]
-# 🔴 AND `webgl` IS ON THIS LIST BECAUSE web/fold/af3-model.js IMPORTS IT STATICALLY. Without it this
-# script assembles a dist/ whose web/fold/af3-model.js resolves to nothing - the module never loads and
+# 🔴 AND `webgl` IS ON THIS LIST BECAUSE web/fold/af3/model.js IMPORTS IT STATICALLY. Without it this
+# script assembles a dist/ whose web/fold/af3/model.js resolves to nothing - the module never loads and
 # the AF3 fold path is dead for every visitor, WebGPU or not - and the only gate that can see it is
 # this script's own unresolved-import check ("1 import(s) do not resolve inside dist/"). It is also
 # what the page's WebGL2 fallback is served from (web/fold/model.js's foldBackend).
