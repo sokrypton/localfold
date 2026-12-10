@@ -11,6 +11,7 @@ from localfold import annotated_cif as bridge
 
 @pytest.mark.parametrize('model,port,companion,steps,recycles', [
     ('af3', 'af3', None, 200, 10), ('chai1', 'af3', 'esm2', 200, 2),
+    ('helico', 'af3', None, 200, 9),
     ('esmfold2_1', 'ef2', 'esmc', 68, 19), ('esmfold2_lm600m', 'ef2', 'esmc_600m', 15, 19),
     ('esmfold2_lm300m', 'ef2', 'esmc_300m', 15, 19), ('bioemu2', 'bioemu2', None, 200, 3),
     ('af2_ptm', 'af2', None, None, 3), ('af2_multimer', 'af2', None, None, 3),
