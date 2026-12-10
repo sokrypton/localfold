@@ -34,6 +34,26 @@
  * makes the URL immutable, which is also what lets the browser cache it
  * forever.
  */
+/**
+ * MarinFold (Open-Athena, Apache 2.0): Helico's CONTACT PREDICTOR, a companion the way ESM-C is ESMFold2's - but not a
+ * MODEL_BUNDLES entry, and deliberately: that table is also tools/write_manifest_module.py's and tools/build_site.py
+ * holds the two to each other and to a generated manifest MODULE, which an unpublished 1.47 B-parameter bundle does not
+ * have yet. The page reads this bundle's manifest.json beside its shards instead (web/marinfold-model.js), and the
+ * Contacts row's "MarinFold (predicted)" runs it in the browser before a Helico fold (webgpu/ and webgl/marinfold/).
+ *
+ * 🔴 NOT YET PUBLISHED: `remote: null`, so the shards come from the export beside the page (a developer's
+ * `model-marinfold-int4/`, tools/export_marinfold_model.py then the quantiser). Publishing it is: upload, pin the
+ * remote here, and - if it should be a MODEL_BUNDLES entry like esmc - a write_manifest_module.py entry and module.
+ */
+export const MARINFOLD_BUNDLE = {
+  model: "marinfold",
+  directory: "./model-marinfold-int4/",
+  remote: null,
+  release: "marinfold-int4",
+  // (it folds nothing: a picker must never offer it)
+  foldingModel: false,
+};
+
 export const MODEL_BUNDLES = {
   monomer: {
     model: "model_1_ptm",
@@ -328,6 +348,8 @@ export const MODEL_BUNDLES = {
     remote: null,
     release: "helico-int5",
     variable: "LOCALFOLD_INCLUDE_HELICO_MODEL",
+    // ...and its contact predictor, run in the browser when the Contacts row says "MarinFold" (MARINFOLD_BUNDLE above)
+    contactPredictor: "marinfold",
     load: () => import("./helico.js"),
   },
   // IntelliFold-2 (intelligenAI, Apache 2.0) - the smallest dialect in the

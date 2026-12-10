@@ -63,6 +63,7 @@ import { smilesComponent } from "../shared/chem/component.js";
 import { GpuBufferAllocator } from "../webgpu/runtime/allocator.js";
 import { foldBackend, getDevice, loadModel, releaseModel } from "./model.js";
 import { releaseAllWeights } from "../webgpu/runtime/resident.js";
+import { MARINFOLD_ENSEMBLE, MarinfoldMapPanel, runMarinfold, scoreFromContactsJson } from "./marinfold-model.js";
 import { AF3_FAMILIES, ALL_ATOM_FAMILIES, BIOEMU2_FAMILIES, CONTACT_MAP_FAMILIES, MODEL_BUNDLES, MODELS_WITHOUT_CONFIDENCE,
   NATIVE_AF3_FAMILIES, SINGLE_SEQUENCE_FAMILIES, WEBGL2_FAMILIES, graphFamily }
   from "../shared/bundles/manifests/index.js";
@@ -640,18 +641,108 @@ const isEsmfold2 = (family) => readsNoAlignment(family) || NATIVE_ONLY_FAMILIES.
  * ESMFold2 tier's is, without being ESMFold2: readsNoAlignment means that tier's checkpoint, and `isEsmfold2` follows it.
  */
 const takesContactMap = (family) => CONTACT_MAP_FAMILIES.includes(family);
+/** Where Helico's contact map comes from: "marinfold" (predicted in this browser first - the default) or "file". */
+const helicoContactSource = () => (document.getElementById("helico-contacts-source")?.value === "file"
+  ? "file" : "marinfold");
 /**
- * Helico's contact map as the fold reads it: `{path, text, top}` for the featuriser (af3BatchFromA3m `contacts`;
- * shared/af3/featurise/helico-contacts.js), or null with no file chosen - a fold from the sequence alone. `top` is the
- * box's string ("" for the featuriser's default: L for a contacts.json, every line of a text file). Read at fold time,
- * because the file box keeps a File and a File's bytes are read asynchronously.
+ * Helico's contact map as the fold reads it: `{source: "file", path, text, top}` for the featuriser
+ * (af3BatchFromA3m `contacts`; shared/af3/featurise/helico-contacts.js), `{source: "marinfold", top}` when MarinFold is
+ * to predict it (foldWithAf3 runs it and fills in `path` and `text`; a native fold passes --contacts=mfold), or null
+ * with "Custom file" and no file chosen - a fold from the sequence alone. `top` is the box's string ("" for the
+ * featuriser's default: L for a contacts.json, every line of a text file). Read at fold time, because the file box
+ * keeps a File and a File's bytes are read asynchronously.
  */
 async function helicoContactsInput(family) {
   if (!takesContactMap(family)) return null;
+  const top = (document.getElementById("helico-contacts-top")?.value ?? "").trim();
+  if (helicoContactSource() === "marinfold") return { source: "marinfold", top };
   const file = document.getElementById("helico-contacts-file")?.files?.[0];
   if (file === undefined) return null;
-  const top = (document.getElementById("helico-contacts-top")?.value ?? "").trim();
-  return { path: file.name, text: await file.text(), top };
+  return { source: "file", path: file.name, text: await file.text(), top };
+}
+
+/** The contact source as the status line names it ("contacts: MarinFold top-L, 8 realisations" / the file's account). */
+function helicoContactsAccount(contacts, batch) {
+  if (contacts === null || contacts === undefined) return undefined;
+  if (contacts.source === "marinfold") {
+    const top = contacts.top === "" ? "top-L" : `top ${contacts.top}`;
+    return `contacts: MarinFold ${top}, ${contacts.ensemble ?? MARINFOLD_ENSEMBLE} realisations`
+      + (contacts.cached === true ? " (kept from the last fold)" : "");
+  }
+  return batch?.contactSaid?.replace(/, every other pair unknown$/, "") ?? `contacts: ${contacts.path}`;
+}
+
+/** Helico's contact request for the remote fold in flight (foldOnBackend sets it, followRemoteFold reads it). */
+let remoteHelicoContacts;
+
+/** MarinFold's live map (index.html #marinfoldPanel), made on first use. */
+let marinfoldPanelInstance;
+function marinfoldPanel() {
+  if (marinfoldPanelInstance !== undefined) return marinfoldPanelInstance;
+  const panel = document.getElementById("marinfoldPanel");
+  const canvas = document.getElementById("marinfoldCanvas");
+  const caption = document.getElementById("marinfoldCaption");
+  if (panel === null || canvas === null || caption === null) return undefined;
+  marinfoldPanelInstance = new MarinfoldMapPanel({ panel, canvas, caption });
+  return marinfoldPanelInstance;
+}
+
+/** How many of MarinFold's pairs Helico takes: the Top box, else L (the featuriser's own default). */
+const marinfoldTop = (top, L) => (top === "" ? L : Math.max(0, Number.parseInt(top, 10) || 0));
+
+/**
+ * Run MarinFold for a Helico fold and fill in `contacts` - its contacts.json as the featuriser reads a custom file, under
+ * the path "MarinFold" - drawing the map live. One polymer chain, and a protein: MarinFold's prompt is one sequence, and
+ * contacts.json numbers the first polymer chain (cf-af3 --contacts=mfold refuses the same by name).
+ */
+async function predictHelicoContacts(contacts, { chains, chainKinds, backend, device, seed, signal }) {
+  if (chains.length !== 1 || (chainKinds[0] ?? "protein") !== "protein") {
+    throw new Error("MarinFold predicts one protein chain's contacts: with "
+      + (chains.length === 1 ? `a ${chainKinds[0]} chain` : `${chains.length} chains`)
+      + ", choose Custom file in the Contacts row and give Helico a contact map");
+  }
+  const panel = marinfoldPanel();
+  const L = chains[0].length;
+  panel?.reset(L, "MarinFold: starting");
+  status(`MarinFold · predicting ${L} x ${L} contacts for Helico`);
+  const mib = (bytes) => (bytes / 1048576).toFixed(0);
+  let downloadSaid = false;
+  const result = await runMarinfold({
+    sequence: chains[0], seed, backend, device, signal,
+    onDownload: ({ loadedBytes = 0, totalBytes = 0 } = {}) => {
+      if (signal.aborted || totalBytes <= 0 || downloadSaid) return;
+      if (loadedBytes >= totalBytes) { downloadSaid = true; return; }
+      panel?.say(`MarinFold: weights ${mib(loadedBytes)} / ${mib(totalBytes)} MiB`);
+    },
+    onProgress: (report) => {
+      if (signal.aborted) return;
+      const { phase, realisation = 0, ensemble = MARINFOLD_ENSEMBLE, rowsDone = 0, map } = report ?? {};
+      if (phase === "weights") {
+        const { loaded, total } = report;
+        panel?.say(Number.isFinite(total) && total > 0
+          ? `MarinFold: weights ${typeof loaded === "number" && loaded > 1e5 ? `${mib(loaded)} / ${mib(total)} MiB`
+            : `${loaded} / ${total}`}`
+          : "MarinFold: weights");
+        return;
+      }
+      // (`realisation` counted from 0, the one being computed; clamped so a report after the last says K of K)
+      const k = Math.min(ensemble, Math.max(1, realisation + 1));
+      const n = report?.L ?? L;
+      progress(phase === "done" ? 1 : ((k - 1) + rowsDone / Math.max(1, n)) / ensemble);
+      if (map !== undefined && phase !== "done") {
+        panel?.update(map, n, `MarinFold: realisation ${k} of ${ensemble}, rows ${rowsDone} of ${n}`);
+      } else if (phase === "prefill") {
+        panel?.say(`MarinFold: realisation ${k} of ${ensemble}, reading the prompt`);
+      }
+    },
+  });
+  throwIfAborted(signal);
+  const top = marinfoldTop(contacts.top, result.L);
+  panel?.finish(result.score, result.L, `MarinFold: ${result.ensemble} realisations, seed ${result.seed}`
+    + ` · the top ${top} pairs Helico takes are circled (lower triangle)`, top);
+  progress(null);
+  Object.assign(contacts, { path: "MarinFold", text: result.json, ensemble: result.ensemble, cached: result.cached });
+  return result;
 }
 const supportsAllAtom = (family) => ALL_ATOM_FAMILIES.includes(family) || NATIVE_ONLY_FAMILIES.includes(family)
   || NATIVE_AF3_FAMILIES.includes(family);
@@ -1017,7 +1108,9 @@ const FOLD_CONTROLS = ["model-family", "af2Model", "plm-mode", "msa-mode",
                        "af3-count", "random-seed",
                        // BioEmu2's own: its mode, its sample count and its propagation (its contacts are Contact rows)
                        "bioemu2-mode", "bioemu2-samples", "bioemu2-lag",
-                       "bioemu2-propagation-steps", "bioemu2-propagate-from"];
+                       "bioemu2-propagation-steps", "bioemu2-propagate-from",
+                       // ...and Helico's contact source and top N (its file is a File, which a session cannot carry)
+                       "helico-contacts-source", "helico-contacts-top"];
 
 /** What the form says now, in one object the session can carry. */
 function formInputs() {
@@ -2708,6 +2801,11 @@ function syncModelControls() {
   // ...and Helico's contact map, in the alignment's place (helicoContactsGroup)
   const contactsNode = document.getElementById("helicoContactsGroup");
   if (contactsNode !== null) contactsNode.hidden = !takesContactMap(family);
+  // ...its file box only for a custom file (MarinFold, the default, predicts the map), and MarinFold's map only while
+  // Helico is the model
+  const contactsFile = document.getElementById("helico-contacts-file");
+  if (contactsFile !== null) contactsFile.hidden = helicoContactSource() !== "file";
+  if (!takesContactMap(family)) marinfoldPanel()?.reset(null);
   // ...and the variant row, for every ESMFold2
   const plmNode = document.getElementById("plmGroup");
   if (plmNode !== null) plmNode.hidden = !isEsmfold2(family);
@@ -3072,7 +3170,9 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     // ...and a template: adding one to a fold just run reused the trunk without it, and the status line said it had been used.
     templates: templates.map(({ chain, kind, source, text }) => [chain, kind, source, text === undefined ? null : cheapHash(text)]),
     // ...and Helico's contact map: a different file, or a different top N, is a different z_init
-    contacts: helicoContacts === null ? null : [helicoContacts.top, cheapHash(helicoContacts.text)],
+    // (MarinFold's map is a function of the sequence and the seed, both already in the key)
+    contacts: helicoContacts === null ? null : helicoContacts.source === "marinfold"
+      ? ["marinfold", helicoContacts.top, MARINFOLD_ENSEMBLE] : [helicoContacts.top, cheapHash(helicoContacts.text)],
   });
   const cached = trunkCache?.key === trunkKey ? trunkCache.reusable : undefined;
   const reuse = cached !== undefined && cached.recycles <= recycles ? cached : undefined;
@@ -3096,6 +3196,19 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
   // than awaited here for the same reason the device was - the races and the download overlap.
   const backendStarted = foldBackend();
   backendStarted.catch(() => {});
+  // 🔴 HELICO'S PREDICTED CONTACTS COME FIRST, on the backend the fold will use, while Helico's own weights are still
+  // arriving (startModelPreload began them): MarinFold runs, its residency is released (web/marinfold-model.js), and
+  // only then is Helico uploaded. Its contacts.json is then exactly what a custom file would have been.
+  let marinfold;
+  if (helicoContacts?.source === "marinfold") {
+    const early = await backendStarted;
+    marinfold = await predictHelicoContacts(helicoContacts, {
+      chains, chainKinds, backend: early, device: early === "webgpu" ? await getDevice() : undefined,
+      seed: randomSeed(), signal,
+    });
+  } else if (takesContactMap(family)) {
+    marinfoldPanel()?.reset(null);
+  }
   const weights = await (modelLoad ?? loadAf3Weights());
   throwIfAborted(signal);
 
@@ -3199,7 +3312,8 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     chainKinds, reuse, bonds: foldContext.bonds, constraints: foldContext.constraints,
     ...(msaColumnKinds === undefined ? {} : { msaColumnKinds }),
     // ...and Helico's contact map, or nothing (helicoContactsInput)
-    ...(helicoContacts === null ? {} : { contacts: helicoContacts }),
+    ...(helicoContacts === null ? {} : { contacts: { path: helicoContacts.path, text: helicoContacts.text,
+                                                     top: helicoContacts.top } }),
     // 🔴 WHICH TOKENS THE VIEWER DRAWS, and the reason every matrix below goes
     // through it: a modified residue is one POSITION and ten TOKENS, so its
     // PAE and its contact map are wider than the structure they belong to and
@@ -3375,6 +3489,8 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
       // heatmap take the whole object; this is the archive's single door.
       contactSource: { contactProbs: result.contactProbs },
       model: modelName,
+      // ...and MarinFold's contacts.json where it predicted Helico's map (the archive's marinfold_contacts.json)
+      ...(marinfold === undefined ? {} : { marinfoldContacts: marinfold.json }),
       // ...AF3 needs this for exactly the same reason, and nothing had ever set
       // it: a fold with a ligand or a modified residue has more tokens than
       // residues, so the archive's own fallback refused it.
@@ -3499,6 +3615,9 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     detail.push(result.depth > 1 ? `${result.depth} MSA rows` : "single sequence");
   }
   detail.push(`${recycles + 1} pass${recycles === 0 ? "" : "es"}`);
+  // ...and where Helico's contacts came from (MarinFold's top pairs, or the custom file's account)
+  const contactsSaid = helicoContactsAccount(helicoContacts, result.batch);
+  if (contactsSaid !== undefined) detail.push(contactsSaid);
   // 🔴 ONLY WHERE THE MODEL HAS A CONFIDENCE HEAD. OpenDDE returns no pLDDT,
   // and `undefined.toFixed` is what the status line said instead of a result.
   if (result.meanPlddt !== undefined) {
@@ -4484,8 +4603,15 @@ async function foldOnBackend({ chains, chainKinds, ligandCodes, modifications,
   const request = { entities, controls };
   // Helico's contact map travels with the job, because the file is on this machine (the worker writes it and passes
   // --contacts; python/localfold/worker.py)
+  // ...or, with MarinFold chosen, only the request for it: cf-af3 runs cf-mfold itself (--contacts=mfold, 8
+  // realisations, the fold's seed), so there is no live map on this path - the map is drawn after the fold if the
+  // worker returns its contacts.json (`marinfoldContacts`)
   const helicoContacts = await helicoContactsInput(family);
-  if (helicoContacts !== null) {
+  remoteHelicoContacts = helicoContacts ?? undefined;
+  if (helicoContacts?.source === "marinfold") {
+    request.helicoContacts = { source: "marinfold", top: helicoContacts.top, ensemble: MARINFOLD_ENSEMBLE };
+    marinfoldPanel()?.reset(null);
+  } else if (helicoContacts !== null) {
     request.helicoContacts = { name: helicoContacts.path, text: helicoContacts.text, top: helicoContacts.top };
   }
   const label = MODEL_LABELS[family] ?? family;
@@ -4769,10 +4895,27 @@ async function followRemoteFold({ since, label, signal }) {
   // without a word. The prediction built above is registered under THIS page's
   // stem, which is the name the viewer knows the object by and therefore the
   // one `activePrediction` looks up.
+  // ...and MarinFold's map, where cf-af3 predicted Helico's contacts and the worker returned its contacts.json: drawn
+  // after the fold (nothing streams it), and kept for the archive
+  let contactsSaid;
+  // (what this page asked for - a reader attaching mid-fold has no request, and then only the returned map is drawn)
+  const helicoContacts = remoteHelicoContacts ?? (typeof result.marinfoldContacts === "string"
+    ? { source: "marinfold", top: "" } : undefined);
+  remoteHelicoContacts = undefined;
+  if (helicoContacts?.source === "marinfold") {
+    contactsSaid = helicoContactsAccount(helicoContacts);
+    const map = typeof result.marinfoldContacts === "string" ? scoreFromContactsJson(result.marinfoldContacts) : null;
+    if (map !== null) {
+      cuda.marinfoldContacts = result.marinfoldContacts;
+      const top = marinfoldTop(helicoContacts.top, map.L);
+      marinfoldPanel()?.finish(map.score, map.L, `MarinFold (run natively, with the fold): ${map.ensemble
+        ?? MARINFOLD_ENSEMBLE} realisations · the top ${top} pairs Helico took are circled (lower triangle)`, top);
+    }
+  }
   recordPrediction(cuda, cuda.family);
   void rememberSessionWhenSettled(lastPrediction);
   // ...and the worker's own summary line.
-  status(result.status || `${label} · folded on the runtime`);
+  status((result.status || `${label} · folded on the runtime`) + (contactsSaid === undefined ? "" : ` · ${contactsSaid}`));
   progress(null);
 }
 
@@ -6273,6 +6416,7 @@ document.getElementById("plm-mode")?.addEventListener("change", () => {
   syncMode();             // (the variant can grey the MSA row or give it back: what hangs off that row follows)
 });
 // BioEmu2's mode decides whether the propagation row shows, and its source whether the file box does
+document.getElementById("helico-contacts-source")?.addEventListener("change", () => syncModelControls());
 for (const id of ["bioemu2-mode", "bioemu2-propagate-from"]) {
   document.getElementById(id)?.addEventListener("change", () => syncBioemu2Controls());
 }
@@ -6714,6 +6858,9 @@ function archiveFor(pred, { includeAlignment = true } = {}) {
       // note in buildFoldArchive: one file per model, ranked.
       perModel: pred.perModel,
       ensemble: pred.ensemble,
+      // ...and MarinFold's contacts.json, where it predicted Helico's map
+      ...(typeof pred.marinfoldContacts === "string"
+        ? { extraFiles: { "marinfold_contacts.json": pred.marinfoldContacts } } : {}),
       prediction: {
         pdb: pred.pdb,
         chainLengths: pred.chainLengths,

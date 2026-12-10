@@ -106,6 +106,9 @@ AF3_FAMILIES = ("af3", "openbind0", "opendde", "opendde_v2", "boltz2", "protenix
 # the families read with a residue contact map in place of an alignment (Helico): no alignment, no template - their
 # featuriser refuses both by name - and the page's contact-map file as `--contacts=` (web/app.js helicoContactsGroup)
 CONTACT_MAP_FAMILIES = ("helico",)
+# MarinFold's weights, for Helico's predicted contacts (cf-mfold's export: --contacts=mfold reads them at --mfold-weights).
+# Not fetched by fetch-weights yet - the bundle is unpublished - so they are put here by hand.
+MFOLD_WEIGHTS = os.environ.get("LOCALFOLD_MFOLD_WEIGHTS") or os.path.join(WEIGHTS_DIR, "mfold-weights")
 # the featurisers: each native repository carries its own copy (cpp/featurise, the same bytes in both)
 FEATURISE = os.environ.get("LOCALFOLD_FEATURISE_DIR") or os.path.join(REPO, NATIVE, "cpp", "featurise")
 OUT = sys.stdout
@@ -708,7 +711,24 @@ class Worker:
         # Helico's contact map: the page's file as `helicoContacts` {name, text, top} -> --contacts / --contacts-top
         # (the featuriser reads it - helico_contacts.h - and refuses it for any other family by name)
         contact_map = job.get("helicoContacts") or {}
-        if (contact_map.get("text") or "").strip():
+        marinfold = contact_map.get("source") == "marinfold"
+        if marinfold:
+            # ...or MarinFold's PREDICTED map (the page's default Contacts source): cf-af3 runs cf-mfold itself as a child
+            # process before the batch is read (colabfold-cpp PR #11: `--contacts=mfold`, 8 realisations, the fold's
+            # seed, top-L as CONTACT; more than one chain, or a non-protein one, refused by name), with cf-mfold beside
+            # the native binaries and its weights at --mfold-weights
+            if family not in CONTACT_MAP_FAMILIES:
+                raise Refused(f"a contact map is Helico's; {family} reads none")
+            mfold_weights = MFOLD_WEIGHTS
+            if not os.path.isdir(mfold_weights):
+                raise Refused(f"MarinFold's weights are not at {mfold_weights} (cf-mfold's export; set "
+                              "LOCALFOLD_MFOLD_WEIGHTS) - or give Helico a contact file instead")
+            flags += ["--contacts=mfold", f"--mfold-weights={mfold_weights}",
+                      f"--mfold-ensemble={int(contact_map.get('ensemble') or 8)}",
+                      f"--seed={int(controls.get('random-seed') or 1)}"]
+            if str(contact_map.get("top") or "").strip():
+                flags.append(f"--contacts-top={int(contact_map['top'])}")
+        elif (contact_map.get("text") or "").strip():
             if family not in CONTACT_MAP_FAMILIES:
                 raise Refused(f"a contact map is Helico's; {family} reads none")
             name = os.path.basename(contact_map.get("name") or "contacts")
@@ -942,6 +962,14 @@ class Worker:
         emit("progress", 1.0)
         result = self.collect(out_pdb, family, port, job, time.time() - started)
         dev("reading the result (structure, PAE, contacts)", (time.time() - collect_started) * 1000, begin=collect_started)
+        result["a3m"] = a3m
+        if marinfold:
+            # MarinFold's contacts.json, where cf-mfold left one (the page draws the map after the fold and archives it)
+            for found in (os.path.join(inputs, "contacts.json"), os.path.join(inputs, "mfold", "contacts.json"),
+                          os.path.join(WORK, "mfold", "contacts.json")):
+                if os.path.exists(found):
+                    result["marinfoldContacts"] = open(found).read()
+                    break
         result["a3m"] = a3m
         if mode == "search" and os.path.exists(os.path.join(inputs, "search.a3m")):
             result["a3m"] = open(os.path.join(inputs, "search.a3m")).read()

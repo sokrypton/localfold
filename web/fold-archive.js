@@ -556,7 +556,7 @@ export function ensemblePdb(samples) {
 
 export function buildFoldArchive({
   stem, model, settings, entities, prediction, msas = {}, templates,
-  msaOrigin, alignmentOmitted = false, perModel, ensemble,
+  msaOrigin, alignmentOmitted = false, perModel, ensemble, extraFiles,
 }) {
   const name = safeJobName(stem);
   const { confidence, alignedError, pdb, chainLengths } = prediction;
@@ -672,6 +672,13 @@ export function buildFoldArchive({
   });
   if (templateIndex.length > 0) {
     files.set(`templates/${name}_templates.json`, JSON.stringify(templateIndex, null, 1));
+  }
+
+  // ...and what a fold computed BESIDE the model and was conditioned on: MarinFold's contacts.json where it predicted a
+  // Helico fold's contact map (`marinfold_contacts.json`, cf-mfold's own layout). {path: text}; absent for every other
+  // fold, so an ordinary archive is byte for byte what it was.
+  for (const [path, text] of Object.entries(extraFiles ?? {})) {
+    if (typeof text === "string" && text !== "") files.set(path, text);
   }
 
   files.set("README.md", readme({

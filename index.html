@@ -366,11 +366,18 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    cf-mfold's contacts.json, of which the first N pairs (default L) are CONTACT, or text, a pair a line,
                    `i j` or `A:i B:j`, each optionally `present` or `absent`. Unlisted pairs are unknown. Without a file
                    Helico folds from the sequence alone. -->
+              <!-- ...and WHERE the map comes from: MarinFold (the default) predicts it in this browser before the fold, on
+                   the backend the fold uses, and draws it live as its rows are computed (#marinfoldPanel; its top pairs
+                   go to the featuriser as a contacts.json would, web/marinfold-model.js); Custom file is the file box. -->
               <div class="fetch-option-group" id="helicoContactsGroup" hidden>
                 <span class="fetch-option-title">Contacts</span>
-                <input type="file" id="helico-contacts-file" accept=".json,.txt,.contacts" title="cf-mfold's contacts.json, or a text file with a pair a line: i j [present|absent] (A:i B:j across chains). Unlisted pairs are unknown.">
+                <select id="helico-contacts-source" title="MarinFold (predicted): run MarinFold in this browser first and give Helico its top pairs - drawn live as they are computed. Custom file: a contact map of your own.">
+                  <option value="marinfold" selected>MarinFold (predicted)</option>
+                  <option value="file">Custom file</option>
+                </select>
+                <input type="file" id="helico-contacts-file" hidden accept=".json,.txt,.contacts" title="cf-mfold's contacts.json, or a text file with a pair a line: i j [present|absent] (A:i B:j across chains). Unlisted pairs are unknown.">
                 <span class="fetch-option-title">Top</span>
-                <input type="number" id="helico-contacts-top" min="0" step="1" placeholder="L" title="How many of the file's pairs to take, in order (a contacts.json is ranked; empty: the residue count L for a contacts.json, every line for a text file).">
+                <input type="number" id="helico-contacts-top" min="0" step="1" placeholder="L" title="How many of the ranked pairs to take, in order (MarinFold's or a contacts.json; empty: the residue count L - every line for a text file).">
               </div>
               <div class="fetch-option-group" id="bioemu2ModeGroup" hidden>
                 <span class="fetch-option-title">Mode</span>
@@ -611,6 +618,17 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                  picker, prev/next and Multi are further down the page - so a
                  list here would be a second selector for the same set. What
                  the page cannot do without this is survive a reload. -->
+            <!-- MARINFOLD'S CONTACT MAP, LIVE: Helico with "MarinFold (predicted)" runs MarinFold before the fold, and
+                 this is redrawn from every row chunk it computes (web/marinfold-model.js MarinfoldMapPanel) - an L x L
+                 heatmap, the |i - j| < 6 band greyed, the top pairs Helico takes outlined in the lower triangle once
+                 it is done. OUTSIDE #viewer-container, which is hidden until a fold lands, and kept after the fold:
+                 the map is what Helico was conditioned on. -->
+            <div id="marinfoldPanel" class="marinfold-panel container-box" hidden>
+                <div id="marinfoldCaption" class="marinfold-caption" aria-live="polite"></div>
+                <canvas id="marinfoldCanvas" class="marinfold-canvas" width="300" height="300"
+                    role="img" aria-label="MarinFold's predicted contact map"></canvas>
+            </div>
+
             <div id="session" class="session-row" hidden>
                 <span id="session-text"></span>
                 <button id="session-restore" class="btn btn-secondary btn-small"
