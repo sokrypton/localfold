@@ -24,7 +24,7 @@ jobs:
       # and metal/ are the native ports, which Pages never serves). Without it build_site.py stops at
       # "missing js/shared/".
       - name: Check out colabfold-js
-        run: git submodule update --init web
+        run: git submodule update --init js
 
       # No node, no npm, no install step: the page loads js/shared/, js/cpu/ and js/webgpu/**/*.js as written,
       # so assembling the site is a copy with an allow-list. python3 is already

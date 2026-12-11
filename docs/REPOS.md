@@ -82,7 +82,7 @@ All seven are public.
 - **GPU tools run from inside it.** `js/tools/gpu-chrome.mjs` serves the repository that holds the tool it runs,
   and colabfold-js's tools import its modules and fetch weights by absolute path (`/webgpu/...`,
   `/model-af3-int5/...`), so run them from `js/` with the bundles linked there
-  (`cd web && ln -s ../model-* . && node tools/gpu-chrome.mjs tools/gpu/fold.js`). `/model-*` is in its `.gitignore`.
+  (`cd js && ln -s ../model-* . && node tools/gpu-chrome.mjs tools/gpu/fold.js`). `/model-*` is in its `.gitignore`.
 
 ### LocalFold -> colabfold-cuda and colabfold-metal (git submodules)
 

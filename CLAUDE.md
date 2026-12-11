@@ -22,7 +22,7 @@ backend, so files carry no `-webgpu`/`-reference` suffix: `js/cpu/af3/trunk/embe
 `js/webgpu/af3/trunk/embedder.js`. Layering is shared <- cpu <- webgpu and webgl <- fold <- app; the native
 exporters import `js/shared/` and `js/cpu/` only. Its tools, traps and docs are
 indexed in `js/CLAUDE.md`: run a GPU one from inside `js/` with the bundles linked there
-(`cd web && ln -s ../model-* . && node tools/gpu-chrome.mjs tools/gpu/<tool>.js`).
+(`cd js && ln -s ../model-* . && node tools/gpu-chrome.mjs tools/gpu/<tool>.js`).
 On Colab every fold is a CUDA fold: `python/localfold/server.py --cuda` serves the page and keeps one
 `python/localfold/worker.py`, with no browser and no backend to choose (docs/WEB.md, 2026-10-08); `npm run test:native` is its gate.
 
