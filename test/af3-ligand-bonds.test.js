@@ -28,7 +28,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { af3Source } from "./helpers/af3-source.js";
+import { af3Source } from "../web/test/helpers/af3-source.js";
 import { featuriseProtein } from "../web/shared/af3/featurise/featurise.js";
 import { paeMatrix } from "../web/fold/output/prediction-results.js";
 import { toPdb } from "../web/webgpu/af3/fold.js";

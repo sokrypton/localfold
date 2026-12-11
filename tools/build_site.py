@@ -92,10 +92,10 @@ DTYPE_BYTES = {"int8": 1, "float16": 2, "float32": 4}
 # there is one trailing byte of slack. `manifest_mismatches` derives the span
 # from the width in the dtype's name rather than knowing one of them.
 
-# ...imported rather than restated: tools/write_manifest_module.py owns the
+# ...imported rather than restated: web/tools/write_manifest_module.py owns the
 # Python-side description of a bundle, and a second copy here would be one more
 # place to forget when a model is added.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web" / "tools"))
 from write_manifest_module import BUNDLES  # noqa: E402
 
 # Model names whose parameters carry redistribution terms, and the terms they
@@ -151,16 +151,16 @@ def registry_mismatches() -> list[str]:
     in_py = set(BUNDLES)
     problems = []
     for family in sorted(in_py - in_js):
-        problems.append(f"{family}: in tools/write_manifest_module.py but not in"
+        problems.append(f"{family}: in web/tools/write_manifest_module.py but not in"
                         " web/shared/bundles/manifests/index.js")
     for family in sorted(in_js - in_py):
         problems.append(f"{family}: in web/shared/bundles/manifests/index.js but not in"
-                        " tools/write_manifest_module.py")
+                        " web/tools/write_manifest_module.py")
     for family in sorted(in_py & in_js):
-        module = ROOT / BUNDLES[family]["module"]
+        module = ROOT / "web" / BUNDLES[family]["module"]
         if not module.is_file():
             problems.append(f"{family}: {BUNDLES[family]['module']} does not exist;"
-                            f" run python3 tools/write_manifest_module.py {family}")
+                            f" run python3 web/tools/write_manifest_module.py {family}")
     return problems
 
 
@@ -328,7 +328,7 @@ def manifest_mismatches(model: Path, module: Path) -> list[str]:
         if differing:
             problems.append(
                 f"{relative} disagrees with {model.name}/manifest.json on"
-                f" {', '.join(differing)}; re-run tools/write_manifest_module.py")
+                f" {', '.join(differing)}; re-run web/tools/write_manifest_module.py")
 
     # ...the strongest check available, and the one that actually catches the
     # failure this guards: a manifest describing a PREVIOUS export sits at
@@ -540,14 +540,14 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
         # Only its SHARDS live elsewhere. The publish path skipped these before
         # the check, so the two AF2 families - the only ones with an exporter
         # manifest to compare against at all - were the two never compared.
-        mismatches = manifest_mismatches(model, ROOT / bundle["module"])
+        mismatches = manifest_mismatches(model, ROOT / "web" / bundle["module"])
         if mismatches:
             print(f"{bundle['module']} does not describe {bundle['export']}/:",
                   file=sys.stderr)
             for mismatch in mismatches:
                 print(f"  {mismatch}", file=sys.stderr)
             print("the site would load tensors at the wrong offsets and fold to"
-                  f" noise; run python3 tools/write_manifest_module.py {family}",
+                  f" noise; run python3 web/tools/write_manifest_module.py {family}",
                   file=sys.stderr)
             return 1
 
@@ -572,7 +572,7 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
             # purely for file:// - shipping both would put a 356 MiB site at
             # 830 MiB, most of a GitHub Pages allowance spent on bytes nothing
             # on that site can use.
-            restricted = restricted_terms(ROOT / bundle["module"])
+            restricted = restricted_terms(ROOT / "web" / bundle["module"])
             if restricted is not None:
                 print(f"{bundle['export']}/ holds {restricted} parameters, which"
                       f" carry {RESTRICTED_TERMS[restricted]}.", file=sys.stderr)

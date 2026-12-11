@@ -137,7 +137,7 @@ JOB_STARTED = [0.0]        # (the job's start, which each step's `at` is counted
 
 
 def dev(phase, ms, sub=False, begin=None):
-    """One row of the page's timing report (web/fold/dev-log.js): a step this worker timed, as it ends - so a fold that
+    """One row of the page's timing report (app/dev-log.js): a step this worker timed, as it ends - so a fold that
     fails or is stopped still has the rows up to there. `sub` rows break the row above them down (the binary's own
     stage times) and are not added to the total."""
     at = {} if begin is None else {"at": round((begin - JOB_STARTED[0]) * 1000)}

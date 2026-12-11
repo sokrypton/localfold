@@ -52,6 +52,13 @@ All seven are public.
   `python/` (server, worker, wheel), `notebooks/`, the native submodules, the JavaScript twins of the native
   featurisers (`tools/native-ref/`), the site build and deploy, and every gate that runs across repositories
   (`test:featurise`, `test:native`, `test:standalone`, `test:bridge`, `fold-in-page.py`, the page probes).
+- **The rule for which side a file goes on.** colabfold-web is the code that powers a folding page - LocalFold's
+  today, rfd4-proteina's next - plus everything for developing and testing that code on WebGPU and WebGL: its
+  tests, the GPU tools, the oracle dumpers, the fixtures, the model docs. A file that exists only for localfold.org
+  belongs here: the page, its panels (the timing report is `app/dev-log.js`; colabfold-web hands it the device
+  through `currentDevice()`), the site build, and gates that drive the page or cross into the native ports. A test or
+  tool that reads only colabfold-web's code goes there, even when the site was why it was written (the example-job
+  reader, the bundle URLs, the manifest writer moved over on 2026-12-11).
 - **Two entry points, and nothing deeper.** The page imports colabfold-web through `web/fold/index.js` (the page
   API: load a model, fold a job, read the result) and `web/webgpu/index.js` (the kernels, for `dev.html`'s
   benchmark) - the same files colabfold-web's `package.json` exports as `.` and `./kernels`.

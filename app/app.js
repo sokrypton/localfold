@@ -67,7 +67,7 @@ import { releaseAllWeights } from "../web/fold/index.js";
 import { AF3_FAMILIES, ALL_ATOM_FAMILIES, BIOEMU2_FAMILIES, MODEL_BUNDLES, MODELS_WITHOUT_CONFIDENCE, NATIVE_AF3_FAMILIES,
   SINGLE_SEQUENCE_FAMILIES, WEBGL2_FAMILIES, graphFamily }
   from "../web/fold/index.js";
-import { devBeginRun, devEndRun, devNote, devPhase, devStatus, devUseDevice } from "../web/fold/index.js";
+import { devBeginRun, devEndRun, devNote, devPhase, devStatus } from "./dev-log.js";
 import { installDevPanel } from "./dev-panel.js";
 import { correspondence } from "../web/fold/index.js";
 import { superposeOnto } from "../web/fold/index.js";
@@ -4639,7 +4639,7 @@ async function followRemoteFold({ since, label, signal }) {
       }
       else if (said.kind === "contacts") showContacts(said.payload);
       else if (said.kind === "scores") showScores(said.payload);
-      // ...and the worker's own timing of each step, as it ends, into the timing report (web/fold/dev-log.js)
+      // ...and the worker's own timing of each step, as it ends, into the timing report (app/dev-log.js)
       else if (said.kind === "dev") devPhase(said.payload?.phase, said.payload?.ms, said.payload?.sub === true,
         said.payload?.at);
       // 🔴 AND THE LAG IS RECORDED RATHER THAN ARGUED ABOUT. Each event

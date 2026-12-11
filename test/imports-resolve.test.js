@@ -306,7 +306,7 @@ test("every source path named in python, yaml, html or markdown exists", () => {
       }
     }
   }
-  assert.ok(named >= 60, `only ${named} source paths named outside JS`);
+  assert.ok(named >= 50, `only ${named} source paths named outside JS`);
   assert.deepEqual(broken, [], `${broken.length} non-JS files name a module that is gone`);
 
   const revived = FORMER.filter((path) => existsSync(join(ROOT, path)));

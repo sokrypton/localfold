@@ -1058,7 +1058,7 @@ both the job and four alignment blocks.
 
 `web/tools/fixtures/af3-jobs/` holds all thirteen `examples/*.json` from
 google-deepmind/alphafold3 plus its kitchen-sink `alphafold_input.json`,
-vendored under Apache 2.0, and `test/af3-example-jobs.test.js` runs the reader
+vendored under Apache 2.0, and `web/test/af3-example-jobs.test.js` runs the reader
 over every one. **These are the only inputs here we did not write** - the rest
 of `web/test/job-json.test.js` checks the reader against our own reading of the
 spec, which is the same mistake the archive made from the writing side. They
@@ -1551,7 +1551,7 @@ cannot express - a SMILES ligand, which has no field there at all.
 the archive back and compares: `same: true`, `seedSame: true`.
 
 **Is one read correctly?** Both dialects, against a corpus that is not ours:
-`test/af3-example-jobs.test.js` runs DeepMind's thirteen `examples/*.json` plus
+`web/test/af3-example-jobs.test.js` runs DeepMind's thirteen `examples/*.json` plus
 the pipeline's kitchen-sink `alphafold_input.json`. **Nine of fourteen load;
 five refuse by name** - three `bondedAtomPairs`, two modified bases. The
 refusals are half the value: every one parses perfectly well as far as the
@@ -1763,7 +1763,7 @@ live in a subdirectory.
 
 ## Do AlphaFold 3's own examples work? Nine of fourteen, and now that is measured
 
-`test/af3-example-jobs.test.js` asserts what each of DeepMind's example jobs
+`web/test/af3-example-jobs.test.js` asserts what each of DeepMind's example jobs
 *becomes* - the entity list, the seed, the dialect - and **never folds one**. So
 "nine of fourteen load" was never a claim that nine of fourteen work, and
 nothing here had asked the second question.
