@@ -8,8 +8,8 @@ import os
 from pathlib import Path
 import threading
 
-import numpy as np
 import pytest
+np = pytest.importorskip("numpy")
 pytest.importorskip('alphafold3')
 from alphafold3.common import annotated_cif as ac, folding_input as fi
 from alphafold3.constants import residue_names

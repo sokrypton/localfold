@@ -25,7 +25,7 @@ def test_native_port_protocol(tmp_path, monkeypatch, model, port, companion, ste
     monkeypatch.setattr(bridge.runtime, 'ccd_path', lambda _: tmp_path / 'components.cif')
     monkeypatch.setattr(bridge.runtime, 'featurisers', lambda *_: tmp_path)
     monkeypatch.setattr(bridge.subprocess, 'Popen', lambda *_a, **_k: pytest.fail('Worker started before validating input'))
-    with bridge.ModelRunner(model, weights) as runner:
+    with bridge.ModelRunner(model, weights, reference_mode=True) as runner:
         command = runner.command
         assert Path(command[0]).name == f'cf-{port}'
         if companion:
@@ -72,7 +72,9 @@ def test_fold_template_cutoff_and_explicit_overrides(tmp_path, cutoff):
                     **({} if cutoff is None else {'max_template_date': cutoff}))
     command, = calls
     assert command[1] == 'prepare-input'
-    assert f'--max-template-date={(cutoff or date(2021, 9, 30)).isoformat()}' in command
+    assert any(x.startswith("--max-template-date=") for x in command) == (cutoff is not None)
+    if cutoff is not None:
+        assert f"--max-template-date={cutoff.isoformat()}" in command
     assert '--seed=17' in command and '--name=chosen' in command
 
 

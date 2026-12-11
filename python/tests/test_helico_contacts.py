@@ -32,7 +32,7 @@ def test_helico_request_contact_isolation(tmp_path, monkeypatch):
         pass
     def stop():
         raise PreparedBeforeGPU
-    with ModelRunner("helico", tmp_path / "unused-weights", bin_dir=bins, ccd=ccd) as runner:
+    with ModelRunner("helico", tmp_path / "unused-weights", bin_dir=bins, ccd=ccd, reference_mode=True) as runner:
         monkeypatch.setattr(runner, "_start", stop)
         assert "--family=helico" in runner.command and "--recycles=9" in runner.command
         job = dict(name="contacts", modelSeeds=[7], dialect="alphafold3", version=4,
@@ -67,7 +67,7 @@ def test_helico_bad_contact_never_starts_gpu(tmp_path, monkeypatch):
     source.write_text(json.dumps(dict(name="bad", modelSeeds=[0], sequences=[
         {"protein": dict(id="X", sequence="AG")}], helicoContacts=dict(pairs=[
             dict(residue1=["X", 1.5], residue2=["X", 2], state="present")]))))
-    with ModelRunner("helico", tmp_path / "unused-weights", bin_dir=bins, ccd=ccd) as runner:
+    with ModelRunner("helico", tmp_path / "unused-weights", bin_dir=bins, ccd=ccd, reference_mode=True) as runner:
         monkeypatch.setattr(runner, "_start", lambda: pytest.fail("Invalid contacts started GPU worker"))
         with pytest.raises(RuntimeError, match="positions must be positive integers"):
             runner.fold(source, tmp_path / "out")
