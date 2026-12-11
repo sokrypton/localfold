@@ -42,10 +42,9 @@ main()
 
 
 def test_no_cuda12_dependency():
-    import tomllib
-    metadata = tomllib.loads((Path(__file__).parents[1] / 'pyproject.toml').read_text())
-    assert metadata['project']['dependencies'] == ['nvidia-cublas>=13,<14; sys_platform == "linux"']
-    assert metadata['project']['requires-python'] == '>=3.8'
+    metadata = (Path(__file__).parents[1] / "pyproject.toml").read_text()
+    assert 'dependencies = [\'nvidia-cublas>=13,<14; sys_platform == "linux"\']' in metadata
+    assert 'requires-python = ">=3.8"' in metadata
 
 
 @pytest.mark.parametrize('platform', ['linux', 'darwin'])

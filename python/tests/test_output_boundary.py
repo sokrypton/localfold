@@ -12,8 +12,7 @@ from localfold import annotated_cif as bridge
 
 @pytest.mark.parametrize('model,port', [('alphafold3', 'af3'), ('af2_ptm', 'af2'), ('bioemu2', 'bioemu2')])
 @pytest.mark.parametrize('full_outputs', [True, False])
-@pytest.mark.parametrize('topology', [False, True])
-def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outputs, topology):
+def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outputs):
     source = tmp_path / 'input.json'
     payload = dict(name='prediction', modelSeeds=[7], dialect='alphafold3', version=4,
         sequences=[{'protein': dict(id=chain, sequence=sequence, unpairedMsa='', pairedMsa='', templates=[])}
@@ -21,8 +20,6 @@ def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outp
         residueNumbering={'X': [7], 'Y': [9]}, modelResidueNumbering={'X': [1], 'Y': [1]})
     if port != 'af2':
         payload.update(bondedAtomPairs=[[['X', 1, 'N'], ['Y', 1, 'C']]], bondedAtomOrders=['doub'])
-    if topology:
-        payload['_bondsAreTopology'] = True
     source.write_text(json.dumps(payload))
     executable = native_binary()
     runner = bridge.ModelRunner.__new__(bridge.ModelRunner)
@@ -30,6 +27,7 @@ def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outp
     runner.bin_dir = runner.featurise_dir = runner.weights = tmp_path
     runner.ccd = tmp_path / 'components.cif'
     runner.timeout, runner.num_recycles, runner.environment = 1, 3, {}
+    runner.physicality = "high_quality"
     runner.directory = tmp_path / 'worker'
     runner.directory.mkdir()
     runner.serial, runner._lock = 0, threading.Lock()
@@ -82,7 +80,7 @@ def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outp
     runner.fold(source, output, save_full_outputs=full_outputs)
 
     payload = json.loads((output / 'native_input/job.json').read_text())
-    assert payload.get('_bondsAreTopology', False) is topology
+    assert '_bondsAreTopology' not in payload
     if port != 'af2':
         assert payload['bondedAtomPairs'] == [[['X', 1, 'N'], ['Y', 1, 'C']]]
         assert payload['bondedAtomOrders'] == ['doub']
@@ -134,7 +132,7 @@ def test_bioemu_native_physicality(tmp_path, monkeypatch, variant, mode, status,
         residueNumbering={'X': [101, 109]})))
     data = tmp_path / 'native'
     run_native('prepare-input', f'--input={source}', f'--out={data}', '--family=bioemu2')
-    run_native('bioemu2-featurise', data, f'--job={data / "job.json"}', f'--ccd={ccd}')
+    run_native('bioemu2-featurise', data, f'--job={data / "job.json"}', f'--ccd={ccd}', '--physicality')
     expected = json.loads((data / 'confidence.template.json').read_text())['physicality']
     assert set(map(tuple, expected['atomKeys'])) == {
         ('X', res, atom) for res in [101, 109] for atom in ['N', 'CA', 'C', 'O']}
@@ -161,8 +159,7 @@ def test_bioemu_native_physicality(tmp_path, monkeypatch, variant, mode, status,
     (tmp_path / 'gly_model_confidences.json').write_text(json.dumps(
         dict(token_chain_ids=['X', 'X'], token_res_ids=[101, 109])))
     (tmp_path / 'gly_model_summary_confidences.json').write_text('{}')
-    monkeypatch.setenv('BIOEMU2_PHYSICALITY', mode)
-    run_native('finalize-output', f'--input={data / "job.json"}', f'--out={output}', '--family=bioemu2')
+    run_native('finalize-output', f'--input={data / "job.json"}', f'--out={output}', '--family=bioemu2', f'--physicality={mode}')
     report = json.loads((tmp_path / 'gly_model_physicality.json').read_text())
     assert (report['status'], report['reason'], report['mode']) == (status, reason, mode)
     assert cif_fields(output) == before

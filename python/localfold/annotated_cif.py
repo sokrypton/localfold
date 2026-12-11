@@ -39,7 +39,8 @@ class ModelRunner:
                  ccd: str | Path | None = None, esmc_dir: str | Path | None = None,
                  esm_dir: str | Path | None = None, model_name: str | None = None,
                  num_recycles: int | None = None, num_sampling_steps: int | None = None,
-                 num_diffusion_samples: int = 1, timeout: float = 1200):
+                 num_diffusion_samples: int | None = None, timeout: float = 1200,
+                 reference_mode: bool = False, physicality: str = "high_quality"):
         aliases = {"af3": "alphafold3", "rf3": "rosettafold3", "chai": "chai1"}
         self.model = aliases.get(model, model)
         if self.model not in supported_models():
@@ -49,28 +50,32 @@ class ModelRunner:
         self.environment = None  # The wheel's CUDA 13 RPATH resolves its existing cuBLAS dependency.
         self.weights = Path(model_dir).resolve()
         self.timeout = timeout
+        if physicality not in {"high_quality", "no_violations", "high_quality_per_residue", "no_filter"}:
+            raise ValueError("Unsupported physicality mode: " + physicality)
+        self.physicality = physicality
         self.esm = self.model in _NATIVE_ESM
         self.port = "ef2" if self.esm else "af2" if self.model in {"af2_ptm", "af2_multimer"} else "bioemu2" if self.model == "bioemu2" else "af3"
         self.family = "af3" if self.model == "alphafold3" else self.model
-        # Defaults match the native family checkpoints, expressed as AF-style
-        # recycle counts (passes - 1), including Chai's own pass convention.
+        # Explicit reference-mode budgets retain the original qualification setup.
         defaults = {"openbind0": 3, "boltz2": 3, "protenix2": 9, "mol1": 19,
                     "opendde": 9, "opendde_v2": 9, "helico": 9, "rosettafold3": 9, "chai1": 2,
                     "bioemu2": 3, "af2_ptm": 3, "af2_multimer": 3}
         steps = {"rosettafold3": 49, "esmfold2_1": 68, "esmfold2_1_fast": 68,
                  "esmfold2_lm600m": 15, "esmfold2_lm300m": 15}
-        if num_recycles is None:
+        if reference_mode and num_diffusion_samples is None:
+            num_diffusion_samples = 1
+        if reference_mode and num_recycles is None:
             num_recycles = 19 if self.esm else defaults.get(self.model, 10)
-        if num_sampling_steps is None:
+        if reference_mode and num_sampling_steps is None:
             num_sampling_steps = steps.get(self.model, 14 if self.esm else 200)
         for key, value, minimum in (("num_recycles", num_recycles, 0),
                                     ("num_sampling_steps", num_sampling_steps, 1),
                                     ("num_diffusion_samples", num_diffusion_samples, 1)):
-            if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < minimum):
                 raise ValueError(f"{key} must be an integer >= {minimum}")
         self.num_recycles = num_recycles
         self._lock = threading.Lock()
-        if self.port in {"ef2", "af2", "bioemu2"} and num_diffusion_samples != 1:
+        if self.port in {"ef2", "af2", "bioemu2"} and num_diffusion_samples not in (None, 1):
             raise ValueError(f"The CUDA {self.model} bridge accepts one sample per job")
         if self.port == "af2":
             selected = model_name or ("model_1_multimer_v3" if self.model == "af2_multimer" else "model_1_ptm")
@@ -82,10 +87,10 @@ class ModelRunner:
                 self.weights = next((self.weights / name for name in (selected, f"af2_{selected}")
                                      if (self.weights / name / "model.idx").is_file()), self.weights)
             bundles = [f"--weights={self.weights}"]
-            flags = ["--exact", f"--recycles={num_recycles}"]
+            flags = ["--exact", f"--recycles={num_recycles}"] if reference_mode else []
         elif self.port == "bioemu2":
             bundles = [f"--weights={self.weights}"]
-            flags = ["--exact", f"--steps={num_sampling_steps}", f"--passes={num_recycles + 1}", "--samples=1"]
+            flags = ["--exact", f"--steps={num_sampling_steps}", f"--passes={num_recycles + 1}", "--samples=1"] if reference_mode else []
         else:
             if self.esm:
                 tower = ("esmc_600m" if self.model.endswith("lm600m") else "esmc_300m" if self.model.endswith("lm300m") else "esmc")
@@ -95,13 +100,23 @@ class ModelRunner:
                 bundles = [f"--bundle={self.weights}", f"--family={self.family}"]
                 if self.model == "chai1":
                     bundles.append(f"--esm-bundle={_companion_path(self.weights, 'esm2', esm_dir)}")
-            flags = ["--exact", "--no-fp8", "--update=euler", "--schedule=karras",
+            flags = (["--exact", "--no-fp8", "--update=euler", "--schedule=karras",
                      f"--steps={num_sampling_steps}",
                      f"--passes={num_recycles + 1}" if self.esm else f"--recycles={num_recycles + int(self.model == 'chai1')}",
-                     "--msa-draw=native" if self.esm else "--msa-draw=pass"]
-            if self.model == "chai1":
+                     "--msa-draw=native" if self.esm else "--msa-draw=pass"] if reference_mode else [])
+            if reference_mode and self.model == "chai1":
                 flags.append("--chai-second-order")
-            if not self.esm:
+            if reference_mode and not self.esm:
+                flags.append(f"--samples={num_diffusion_samples}")
+        if not reference_mode:
+            # Match the page/worker: the port owns its precision, sampler and defaults.
+            flags = ["--fast"]
+            if num_sampling_steps is not None and self.port != "af2":
+                flags.append(f"--steps={num_sampling_steps}")
+            if num_recycles is not None:
+                flags.append(f"--passes={num_recycles + 1}" if self.port in {"ef2", "bioemu2"}
+                             else f"--recycles={num_recycles + int(self.model == 'chai1')}")
+            if num_diffusion_samples is not None and self.port == "af3":
                 flags.append(f"--samples={num_diffusion_samples}")
         self._temporary = tempfile.TemporaryDirectory(prefix="localfold-annotated-")
         self.directory = Path(self._temporary.name)
@@ -114,6 +129,8 @@ class ModelRunner:
                         f"--serve={self.directory}"]
 
     def _start(self):
+        if self.process is not None and self.process.poll() is not None:
+            self._reset_worker()
         if self.process is None:
             self.process = subprocess.Popen(self.command, stdout=self.log,
                                             stderr=subprocess.STDOUT, env=self.environment)
@@ -124,8 +141,26 @@ class ModelRunner:
         deadline = time.monotonic() + self.timeout
         while not completed():
             if self.process.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError(f"Native worker stopped or timed out:\n{self.log_path.read_text()[-4000:]}")
+                detail = self.log_path.read_text()[-4000:]
+                self._reset_worker()
+                raise RuntimeError(f"Native worker stopped or timed out:\n{detail}")
             time.sleep(0.01)
+
+    def _reset_worker(self):
+        """Stop a failed request before admitting another one to the resident server."""
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.process = None
+        self.log.close()
+        self.log = self.log_path.open("w")
+        for pattern in ("*.job", "*.done", "*.tmp", "[0-9]*.log"):
+            for path in self.directory.glob(pattern):
+                path.unlink()
 
     def _run_native(self, command, log_path):
         with log_path.open("w") as log:
@@ -136,7 +171,7 @@ class ModelRunner:
 
     def fold(self, source: str | Path, output_dir: str | Path, *, seed: int | None = None,
              name: str | None = None, save_full_outputs: bool = True,
-             max_template_date: date = date(2021, 9, 30)) -> None:
+             max_template_date: date | None = None) -> None:
         """Fold one JSON or CIF file; the native boundary prepares and publishes it.
 
         File-backed MSAs/templates are relative to the input file. Searches must
@@ -150,12 +185,13 @@ class ModelRunner:
         output = Path(output_dir).resolve()
         output.mkdir(parents=True, exist_ok=True)
         data = output / "native_input"
-        data.mkdir()
+        data.mkdir(exist_ok=True)
         fetch = self.bin_dir / "cf-fetch"
         prepare = [str(fetch), "prepare-input", f"--input={Path(source).resolve()}",
                    f"--out={data}", f"--family={self.model}", f"--ccd={self.ccd}",
-                   f"--prepared={output / 'prepared_input.cif'}",
-                   f"--max-template-date={max_template_date.isoformat()}"]
+                   f"--prepared={output / 'prepared_input.cif'}"]
+        if max_template_date is not None:
+            prepare.append(f"--max-template-date={max_template_date.isoformat()}")
         if seed is not None:
             prepare.append(f"--seed={seed}")
         if name is not None:
@@ -171,7 +207,11 @@ class ModelRunner:
         elif self.port == "af3":
             command += ["--no-weights", "--wide-tokens", f"--family={self.family}"]
         elif self.port == "af2":
-            command += [f"--weights={self.weights}", f"--recycles={self.num_recycles}"]
+            command += [f"--weights={self.weights}"]
+            if self.num_recycles is not None:
+                command.append(f"--recycles={self.num_recycles}")
+        if self.port == "bioemu2":
+            command.append("--physicality")
         flags = data / "featurise-flags.json"
         if flags.exists():
             command += json.loads(flags.read_text())
@@ -190,7 +230,8 @@ class ModelRunner:
         if int(request.with_suffix(".done").read_text()) != 0:
             raise RuntimeError(request.with_suffix(".log").read_text()[-4000:])
         self._run_native([str(fetch), "finalize-output", f"--input={job}",
-                          f"--out={destination}", f"--family={self.model}"], data / "publish.log")
+                          f"--out={destination}", f"--family={self.model}",
+                          f"--physicality={self.physicality}"], data / "publish.log")
         for suffix in ("confidences", "summary_confidences"):
             src = destination.with_name(f"{destination.stem}_{suffix}.json")
             dst = output / f"{request_name}_{suffix}.json"

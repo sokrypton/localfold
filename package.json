@@ -27,6 +27,7 @@
     "//test": "--js-float16array is asked for ONLY when this node lacks Float16Array and its V8 lists the flag, so a node that already ships the type and a node too old to know the flag both run unchanged. Without it twelve tests do not fail, they never RUN - see CLAUDE.md.",
     "test": "node $(node --v8-options 2>/dev/null | grep -qe '--js-float16array' && node -e 'process.exit(typeof Float16Array === \"undefined\" ? 0 : 1)' && echo --js-float16array) --test --test-concurrency=1 $(ls test/*.test.js | grep -v '\\.gpu\\.')",
     "//test:js": "colabfold-js's own CPU suite, run in the submodule. Its GPU gates (test:stock, test:portable, test:template, test:batch, ...) are its package.json's scripts: run them from js/ with the bundles linked there.",
+    "test:python": "PYTHONPATH=python python3 -m pytest -q python/tests",
     "test:js": "cd js && npm test",
     "//test:browser": "playwright.config.js is the config - testDir test/browser, and it starts `python3 -m http.server 4173` itself. It still needs a browser: `npx playwright install chromium`. Without one it is 4 failed on 'Executable doesn't exist'.",
     "test:browser": "playwright test",

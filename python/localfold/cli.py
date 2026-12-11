@@ -40,6 +40,7 @@ def serve():
 def fold():
     """Parse without importing optional dependencies, including for --help."""
     import argparse
+    from datetime import date
     parser = argparse.ArgumentParser(prog="localfold fold", description="Fold a JSON or annotated CIF request using a resident native model")
     parser.add_argument("input")
     parser.add_argument("output")
@@ -54,12 +55,19 @@ def fold():
     parser.add_argument("--num-recycles", type=int)
     parser.add_argument("--num-sampling-steps", type=int)
     parser.add_argument("--compact", action="store_true")
+    parser.add_argument("--max-template-date", type=date.fromisoformat)
+    parser.add_argument("--num-diffusion-samples", type=int)
+    parser.add_argument("--reference-mode", action="store_true", help="Use the explicit FP32 reference qualification settings")
+    parser.add_argument("--physicality", default="high_quality", choices=("high_quality", "no_violations", "high_quality_per_residue", "no_filter"))
     args = parser.parse_args()
     from .annotated_cif import ModelRunner
     with ModelRunner(args.model, args.model_dir, ccd=args.ccd, bin_dir=args.bin_dir,
                      featurise_dir=args.featurise_dir, esmc_dir=args.esmc_dir, esm_dir=args.esm_dir,
-                     num_recycles=args.num_recycles, num_sampling_steps=args.num_sampling_steps) as runner:
-        runner.fold(args.input, args.output, seed=args.seed, save_full_outputs=not args.compact)
+                     num_recycles=args.num_recycles, num_sampling_steps=args.num_sampling_steps,
+                     num_diffusion_samples=args.num_diffusion_samples,
+                     reference_mode=args.reference_mode, physicality=args.physicality) as runner:
+        runner.fold(args.input, args.output, seed=args.seed, save_full_outputs=not args.compact,
+                    max_template_date=args.max_template_date)
 
 
 def main():
