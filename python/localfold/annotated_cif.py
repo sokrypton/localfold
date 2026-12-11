@@ -1,7 +1,9 @@
 """JSON/CIF folding through the shared native CUDA and Metal input boundary."""
 from __future__ import annotations
 
+import errno
 import json
+import re
 import subprocess
 import tempfile
 import threading
@@ -252,7 +254,26 @@ class ModelRunner:
                 self.process.kill()
                 self.process.wait()
         self.log.close()
-        self._temporary.cleanup()
+        try:
+            self._temporary.cleanup()
+        except OSError as error:
+            if error.errno != errno.ENOTEMPTY or error.filename != str(self.directory):
+                raise
+            # NFS can briefly retain .nfs files after every handle has closed.
+            # Wait only for the root to become empty; never unlink these entries.
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                if any(not re.fullmatch(r"\.nfs[0-9a-f]+", p.name) for p in self.directory.iterdir()):
+                    raise
+                try:
+                    self.directory.rmdir()
+                except OSError as retry:
+                    if retry.errno != errno.ENOTEMPTY:
+                        raise
+                    time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+                else:
+                    return
+            raise
 
     def __enter__(self):
         return self
