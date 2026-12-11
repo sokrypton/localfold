@@ -1,5 +1,8 @@
 # Plan: split the browser code out of LocalFold into colabfold-web
 
+> **Renamed 2026-12-11:** colabfold-web is now **colabfold-js**, mounted at `js/`. This plan keeps the old names as
+> it was written; see docs/REPOS.md for the current layout.
+
 **Status: in progress.** Written 2026-12-10; decisions taken the same day (section "Decisions"). Measurements are from
 the tree at 8698c1d8. Done so far (2026-12-10): colabfold-web is built and public (sokrypton/colabfold-web, 573 commits
 of this repository's history), LocalFold's page folder is `app/`, and on branch `colabfold-web-split` LocalFold takes

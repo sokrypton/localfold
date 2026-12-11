@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import * as af3Model from "../web/fold/af3/model.js";
+import * as af3Model from "../js/fold/af3/model.js";
 
 /**
- * ONE SAMPLER AND ONE DIAL. Flow was removed (web/docs/AF3.md, "Flow removed") and every AF3-lineage family folds the
- * exponential update on the geometric schedule at twenty-five steps (web/docs/AF3.md, "The default sampler") - so the
+ * ONE SAMPLER AND ONE DIAL. Flow was removed (js/docs/AF3.md, "Flow removed") and every AF3-lineage family folds the
+ * exponential update on the geometric schedule at twenty-five steps (js/docs/AF3.md, "The default sampler") - so the
  * page has no sampler select, one step table with one row, and sends nothing but a step count. A select, a second
  * table or a schedule left behind is a control that does nothing, or a second copy of a choice that can disagree.
  */
@@ -23,7 +23,7 @@ test("one dial for every family, preferring twenty-five", () => {
   assert.ok(af3Model.AF3_COUNTS.diffusion.values.includes(25));
   for (const gone of ["OPENDDE_COUNTS", "ALPHAFOLD3_COUNTS", "SHORT_SCHEDULES", "countsForFamily",
                       "diffusionScheduleFor"]) {
-    assert.equal(af3Model[gone], undefined, `web/fold/af3/model.js still exports ${gone}`);
+    assert.equal(af3Model[gone], undefined, `js/fold/af3/model.js still exports ${gone}`);
   }
 });
 
@@ -32,6 +32,6 @@ test("the page sends steps, never a schedule start", () => {
 });
 
 test("the fold's default is the exponential update on the geometric schedule", () => {
-  assert.match(read("../web/webgpu/af3/fold.js"),
+  assert.match(read("../js/webgpu/af3/fold.js"),
                /DIFFUSION_DEFAULTS = Object\.freeze\(\{ update: "exponential", schedule: "geometric" \}\)/);
 });

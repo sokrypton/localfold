@@ -18,9 +18,9 @@
 import { COMMON_IONS, COMMON_LIGANDS, ENTITY_LABELS, ENTITY_TYPES,
   MENU_CODES, MSA_KINDS, POLYMER_TYPES, TEMPLATE_KINDS, entitiesFromText, entityProblem, foldModificationRows,
   modificationRows, newEntity, parseCrosslink, rowChains, templateAsked, templateKind, templateProblem }
-  from "../web/fold/index.js";
-import { cleanSequence, cleanSequenceMap, extractFastaHeader } from "../web/fold/index.js";
-import { fetchStructure, parseSource, structureChains } from "../web/fold/index.js";
+  from "../js/fold/index.js";
+import { cleanSequence, cleanSequenceMap, extractFastaHeader } from "../js/fold/index.js";
+import { fetchStructure, parseSource, structureChains } from "../js/fold/index.js";
 import { LINK_TYPES, buildLinkField } from "./link-builder.js";
 
 /** What a fetched template says once fetched: the chain a fold will take, and the rest. */
@@ -247,7 +247,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         section.append(heading);
 
         // 🔴 THE SOURCE IS A MENU, BECAUSE "WHICH DATABASE" IS NOT A GUESS.
-        // See TEMPLATE_KINDS in web/fold/input/entities.js for why the single free-text
+        // See TEMPLATE_KINDS in js/fold/input/entities.js for why the single free-text
         // box that guessed by length was the wrong shape. Choosing the kind
         // first also means the field under it can say what it wants - a PDB
         // entry and a UniProt accession look nothing alike - and that the two
@@ -609,12 +609,12 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
       value.placeholder = "A12:SG - B1:C25";
       value.setAttribute("aria-label", "Bond between two residues");
     } else if (entity.type === "crosslink") {
-      // a crosslinker bonded to two residues as a ligand (af3x's crosslinks; web/shared/chem/crosslinkers.js)
+      // a crosslinker bonded to two residues as a ligand (af3x's crosslinks; js/shared/chem/crosslinkers.js)
       value.type = "text";
       value.placeholder = "DSSO: A2 - B30";
       value.setAttribute("aria-label", "Crosslink: a crosslinker and the two residues it joined");
     } else if (entity.type === "pocket") {
-      // a binder chain within a distance of listed residues (web/shared/af3/featurise/constraints.js): boltz2 and chai-1
+      // a binder chain within a distance of listed residues (js/shared/af3/featurise/constraints.js): boltz2 and chai-1
       value.type = "text";
       value.placeholder = "B: A9, A12, A16 @ 6";
       value.setAttribute("aria-label", "Pocket: a binder chain, the residues it sits by, and a distance in Angstrom");

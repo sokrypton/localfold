@@ -9,9 +9,9 @@
  * those are the ones that were wrong when this was written.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "../web/test/harness.js";
+import { describe, expect, it } from "../js/test/harness.js";
 import { jobMeta } from "../app/fold-session.js";
-import { buildFoldArchive } from "../web/fold/output/fold-archive.js";
+import { buildFoldArchive } from "../js/fold/output/fold-archive.js";
 
 function prediction(chainLengths = [4, 4]) {
   const tokens = chainLengths.reduce((total, length) => total + length, 0);

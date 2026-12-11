@@ -4,7 +4,7 @@
   "license": "Beerware",
   "type": "module",
   "description": "WebGPU protein structure prediction in the browser - AlphaFold 2 (monomer and multimer), AlphaFold 3, ESMFold2 and OpenDDE",
-  "//": "This repository's dev manifest, not a package: the browser code is colabfold-web, the submodule at web/, which carries its own package.json. Nothing here is needed to open the page or run the CPU tests; everything under devDependencies belongs to one of the optional lanes below.",
+  "//": "This repository's dev manifest, not a package: the browser code is colabfold-js, the submodule at js/, which carries its own package.json. Nothing here is needed to open the page or run the CPU tests; everything under devDependencies belongs to one of the optional lanes below.",
   "homepage": "https://localfold.org",
   "repository": {
     "type": "git",
@@ -26,8 +26,8 @@
   "scripts": {
     "//test": "--js-float16array is asked for ONLY when this node lacks Float16Array and its V8 lists the flag, so a node that already ships the type and a node too old to know the flag both run unchanged. Without it twelve tests do not fail, they never RUN - see CLAUDE.md.",
     "test": "node $(node --v8-options 2>/dev/null | grep -qe '--js-float16array' && node -e 'process.exit(typeof Float16Array === \"undefined\" ? 0 : 1)' && echo --js-float16array) --test --test-concurrency=1 $(ls test/*.test.js | grep -v '\\.gpu\\.')",
-    "//test:web": "colabfold-web's own CPU suite, run in the submodule. Its GPU gates (test:stock, test:portable, test:template, test:batch, ...) are its package.json's scripts: run them from web/ with the bundles linked there.",
-    "test:web": "cd web && npm test",
+    "//test:js": "colabfold-js's own CPU suite, run in the submodule. Its GPU gates (test:stock, test:portable, test:template, test:batch, ...) are its package.json's scripts: run them from js/ with the bundles linked there.",
+    "test:js": "cd js && npm test",
     "//test:browser": "playwright.config.js is the config - testDir test/browser, and it starts `python3 -m http.server 4173` itself. It still needs a browser: `npx playwright install chromium`. Without one it is 4 failed on 'Executable doesn't exist'.",
     "test:browser": "playwright test",
     "//typecheck": "ADVISORY, not a gate: 1075 errors on this tree. It checks JS against @webgpu/types and most of what it reports is missing DOM and window augmentation rather than anything a fold would notice.",
@@ -37,7 +37,7 @@
     "deploy": "python3 tools/deploy.py",
     "//test:site": "Assembles dist/ and runs build_site.py's own unresolved-import check. 🔴 THE ONLY GATE THAT SEES A CONSTRUCTED PATH. The src/ reorganisation broke five python tools that build paths from segments - (ROOT / \"src\" / \"reference\" / \"manifests\" / \"index.js\") - where no literal path exists for any pattern to match, and test/imports-resolve.test.js found none of them. Run this after any move under src/.",
     "//check:safari": "Parses every shipped module with this Mac's system JavaScriptCore, the engine of its Safari. Syntax an older Safari cannot parse (regex lookbehind before 16.4, class static blocks) fails the whole module at load, before any code runs. macOS only; skips elsewhere.",
-    "check:safari": "node web/tools/check-safari-syntax.mjs",
+    "check:safari": "node js/tools/check-safari-syntax.mjs",
     "//check:python": "Does every python tool run on the OLDEST python3 a developer here has (3.9, Apple's /usr/bin/python3 on the M2)? Every python gate in this file is spelled `python3 <tool>`, so the version is the machine's - and a tool needing 3.10 dies in a `def` line with a TypeError about `|`, which reads as a bug in the tool. build_site.py did, so `npm run test:site` was broken on that Mac. The twin of check:safari, for the other interpreter this repository is run with.",
     "check:python": "python3 tools/check-python-portability.py",
     "test:site": "python3 tools/build_site.py",
@@ -49,8 +49,8 @@
     "//test:pending": "A result belongs to the model that made it: switching the model row veils the structure and the map and takes the confidence numbers away, rather than leaving the previous model's answer under the new model's name. It borrows python/localfold/server.py as a FIXTURE to get a prediction onto a page without weights, and measures the veil as pixels.",
     "test:pending": "python3 tools/check-model-pending.py",
     "test:switch": "python3 tools/check-model-switch.py",
-    "//test:tools": "Every tool has a header line saying what it is, and docs/TOOLS.md lists exactly the tools that exist with exactly those lines. 🔴 44 TOOLS WERE NAMED BY NOTHING AT ALL - not CLAUDE.md's table, not docs/, not another tool - including working differential checkers. The index is DERIVED from each file's own header, so an entry cannot drift from it; regenerate with `python3 web/tools/index-tools.py --write`.",
-    "test:tools": "python3 web/tools/index-tools.py"
+    "//test:tools": "Every tool has a header line saying what it is, and docs/TOOLS.md lists exactly the tools that exist with exactly those lines. 🔴 44 TOOLS WERE NAMED BY NOTHING AT ALL - not CLAUDE.md's table, not docs/, not another tool - including working differential checkers. The index is DERIVED from each file's own header, so an entry cannot drift from it; regenerate with `python3 js/tools/index-tools.py --write`.",
+    "test:tools": "python3 js/tools/index-tools.py"
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",

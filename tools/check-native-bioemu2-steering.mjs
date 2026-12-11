@@ -6,7 +6,7 @@
  * Builds cuda/bioemu2/steer-probe.cpp (the featuriser's flags, -ffp-contract=off) unless handed one, and holds:
  *
  *   - every default potential's ENERGY and GRADIENT (one-hot weights) on every topology dump's frames, at the dump's
- *     recorded times, to web/shared/bioemu2/potentials.js - counted bit for bit, bounded at 1e-12 relative. What can
+ *     recorded times, to js/shared/bioemu2/potentials.js - counted bit for bit, bounded at 1e-12 relative. What can
  *     separate the two is Math.exp (V8's fdlibm against glibc) inside one schedule, rounded to float32 after;
  *   - the steered samplers (edm_gd, edm_fk) on the steering dumps' toy denoiser and injected draws to sampler.js's
  *     steeredSample - the resampling INDICES step for step, the particles at 1e-12 - and to af3-any-model's own
@@ -18,10 +18,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { energies, stepParameters, guidanceInterval, potentialSpecs, DEFAULT_SPECS, PARAMS } from "../web/shared/bioemu2/potentials.js";
-import { parseSimpleYaml } from "../web/shared/bioemu2/potentials-yaml.js";
-import { steeredSample, fkcSample } from "../web/shared/bioemu2/sampler.js";
-import { weightedRigidAlign } from "../web/cpu/af3/diffusion/rigid-align.js";
+import { energies, stepParameters, guidanceInterval, potentialSpecs, DEFAULT_SPECS, PARAMS } from "../js/shared/bioemu2/potentials.js";
+import { parseSimpleYaml } from "../js/shared/bioemu2/potentials-yaml.js";
+import { steeredSample, fkcSample } from "../js/shared/bioemu2/sampler.js";
+import { weightedRigidAlign } from "../js/cpu/af3/diffusion/rigid-align.js";
 
 const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const repo = new URL("..", import.meta.url).pathname;
@@ -80,8 +80,8 @@ for (const name of ["6mrr", "6mrr-gol-sep", "rna-dna", "smiles", "6mrr-nag-ret"]
 // ---- --potentials files: the vendor's presets, schedules of all three kinds, and what must be refused
 const yamls = join(mkdtempSync(join(tmpdir(), "steer-yaml-")), "x");
 const YAMLS = {
-  "bonds-and-clashes": readFileSync(join(repo, "web/tools/fixtures/bioemu2/potentials/bonds-and-clashes.yaml"), "utf8"),
-  chirality: readFileSync(join(repo, "web/tools/fixtures/bioemu2/potentials/chirality.yaml"), "utf8"),
+  "bonds-and-clashes": readFileSync(join(repo, "js/tools/fixtures/bioemu2/potentials/bonds-and-clashes.yaml"), "utf8"),
+  chirality: readFileSync(join(repo, "js/tools/fixtures/bioemu2/potentials/chirality.yaml"), "utf8"),
   schedules: "potentials:\n  - _target_: bioemu2.denoising.steering.potentials.SymmetricChainCOMPotential  # a comment\n    parameters:\n"
     + "      guidance_weight: 0.5\n      buffer:\n        _target_: bioemu2.denoising.steering.potentials.ExponentialInterpolation\n"
     + "        start: 1.0\n        end: 5.0\n        alpha: -2.0\n  - _target_: bioemu2.denoising.steering.potentials.PolymerLocalClashPotential\n"

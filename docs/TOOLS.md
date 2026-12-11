@@ -51,11 +51,11 @@ go through CDP, and the deploy.
 - **`fold-in-page.py`** - Drive a REAL fold in the real page, and report what the frames carry.
 - **`fold-in-safari.py`** - Fold in the real page in the REAL Safari, through safaridriver's WebDriver HTTP API.
 - **`gen-native-featuriser-tables.mjs`** - Generate cuda/cpp/featurise/bundles.inc and crosslinkers.inc - the data the native weight fetch and crosslinks read, from the JavaScript they mirror (tables.inc and dialects.inc were generated here too until the split; colabfold-cpp maintains them now).
-- **`gen-standard-components.mjs`** - Generate web/shared/af3/featurise/standard-components.js - the CCD entries of the 20 standard amino acids and the 8 standard nucleotides, cut down to what parseCcdComponent reads - from ccd/components.cif. Hydrogens are kept: rf3's declared-bond charge counts the bonds an atom still has, a hydrogen's among them.
+- **`gen-standard-components.mjs`** - Generate js/shared/af3/featurise/standard-components.js - the CCD entries of the 20 standard amino acids and the 8 standard nucleotides, cut down to what parseCcdComponent reads - from ccd/components.cif. Hydrogens are kept: rf3's declared-bond charge counts the bonds an atom still has, a hydrogen's among them.
 - **`heatmap-panel.py`** - Do the heatmap panel's tabs appear, and does OUR map format reach them?
 - **`mobile-layout.py`** - index.html at real phone widths: it must FIT, not merely not overflow.
 - **`model-terms.py`** - The model gate: the AlphaFold 3 terms dialog, and `?model=` in the URL.
-- **`native-ref/af2/export_input.mjs`** - One AlphaFold 2 input for the native CUDA port: the page's own features (web/shared/input/a3m-features.js, the function the page and web/tools/gpu/fold-af2.js fold with), one set a pass, in cuda/af3's model.idx/model.bin format.
+- **`native-ref/af2/export_input.mjs`** - One AlphaFold 2 input for the native CUDA port: the page's own features (js/shared/input/a3m-features.js, the function the page and js/tools/gpu/fold-af2.js fold with), one set a pass, in cuda/af3's model.idx/model.bin format.
 - **`native-ref/af2/parity/compare_features.py`** - Hold LocalFold's merged pre-sampling AF2 input to ColabFold's (vendor_features.py / ours_features.mjs).
 - **`native-ref/af2/parity/ours_draws.mjs`** - LocalFold's own random draws for a case: per recycle, the cluster centres, the extra rows and the BERT-masked centre codes, over the deduplicated merged alignment they index - what sampling_parity.py hands stock AF2's feature functions, so both sides build features from the SAME draws.
 - **`native-ref/af2/parity/ours_features.mjs`** - LocalFold's merged AlphaFold 2 input for a case, before any random draw - the twin of vendor_features.py.
@@ -66,8 +66,8 @@ go through CDP, and the deploy.
 - **`native-ref/af3/export-block.mjs`** - Export one AF3 pairformer block, a random input and the CPU reference's output.
 - **`native-ref/af3/export-model.mjs`** - Everything the CUDA AlphaFold 3 reads, in one file: the weights as this repository's loaders structure them, the featurised batch, and af3-any-model's own tensors to check each stage against.
 - **`native-ref/af3/export-pairformer.mjs`** - All of AF3's pairformer blocks, and AF3's OWN pairformer input and output for 6MRR.
-- **`native-ref/bioemu2/export_input.mjs`** - One BioEmu2 input for the native CUDA port: web/shared/bioemu2/featurise.js's features (the transcription of af3-any-model's pipeline/bioemu2_features.py), in cuda/af3's model.idx/model.bin format.
-- **`native-ref/ef2/export_input.mjs`** - One ESMFold2 input for the native CUDA port: the page's own features (web/shared/esmfold2/featurise.js, what web/webgpu/esmfold2/fold.js folds with), in cuda/af3's model.idx/model.bin format.
+- **`native-ref/bioemu2/export_input.mjs`** - One BioEmu2 input for the native CUDA port: js/shared/bioemu2/featurise.js's features (the transcription of af3-any-model's pipeline/bioemu2_features.py), in cuda/af3's model.idx/model.bin format.
+- **`native-ref/ef2/export_input.mjs`** - One ESMFold2 input for the native CUDA port: the page's own features (js/shared/esmfold2/featurise.js, what js/webgpu/esmfold2/fold.js folds with), in cuda/af3's model.idx/model.bin format.
 - **`native-ref/ef2/export_weights.mjs`** - ESMFold2's weights for the native CUDA port: the folding bundle and the ESM-C tower, every tensor decoded to float32 under its own bundle name, in cuda/af3's model.idx/model.bin format.
 - **`native-ref/resolve_templates.mjs`** - The page's template rows, resolved as the page resolves them, for a native fold:
 - **`run-in-safari.py`** - Run a tools/gpu module's `main(null, args)` in the REAL Safari, through safaridriver, and print what it returns.

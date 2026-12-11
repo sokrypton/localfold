@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { describe, expect, it } from "../web/test/harness.js";
+import { describe, expect, it } from "../js/test/harness.js";
 
 /**
  * cuda/cpp/featurise/bundles.inc and crosslinkers.inc are GENERATED from the page's registry and crosslinker table

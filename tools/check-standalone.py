@@ -23,7 +23,7 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CUDA = os.path.join(REPO, "cuda")
-FIX = os.path.join(REPO, "web", "tools", "fixtures")
+FIX = os.path.join(REPO, "js", "tools", "fixtures")
 JOBS = os.path.join(FIX, "af3-jobs")
 # colabfold-cuda's process flags (--ccd-dir, --msa-server, --accept-model-terms) replaced its environment variables in
 # b351032; the pinned submodule's own front end says which kind it is

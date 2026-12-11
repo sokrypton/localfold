@@ -144,7 +144,7 @@ MEASURE = """(() => {
 # write `1BRS_D` into the box, the cached text must be on the template for the
 # fold to reuse, and editing the id must take all of it away again.
 FETCH = """(async () => {
-  const fixture = await (await fetch('/web/tools/fixtures/1brs-crystal.pdb')).text();
+  const fixture = await (await fetch('/js/tools/fixtures/1brs-crystal.pdb')).text();
   const real = window.fetch;
   let asked = 0;
   window.fetch = async (url, init) => {

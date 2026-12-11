@@ -1,5 +1,5 @@
-// One ESMFold2 input for the native CUDA port: the page's own features (web/shared/esmfold2/featurise.js,
-// what web/webgpu/esmfold2/fold.js folds with), in cuda/af3's model.idx/model.bin format.
+// One ESMFold2 input for the native CUDA port: the page's own features (js/shared/esmfold2/featurise.js,
+// what js/webgpu/esmfold2/fold.js folds with), in cuda/af3's model.idx/model.bin format.
 //
 //   node --js-float16array cuda/ef2/export_input.mjs <out dir> --sequence=<SEQ>[:<SEQ>...] [--kinds=protein,dna]
 //        [--ligands=GOL,ATP] [--smiles=OCC(O)CO|...] [--modify=SEP@3[@chain]]   |   --job=<AF3 job.json>
@@ -13,11 +13,11 @@
 //   m meta/tokens, meta/atoms, meta/lm_rows, meta/classes
 // and pdb.template beside them: the page's PDB records, each atom's index where its coordinates go
 import { readFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync, renameSync } from "node:fs";
-import { featuriseForEsmfold2, languageModelInput } from "../../../web/shared/esmfold2/featurise.js";
-import { representativeAtoms } from "../../../web/shared/esmfold2/representative-atoms.js";
-import { toDensePositions } from "../../../web/shared/esmfold2/featurise.js";
-import { toPdb } from "../../../web/shared/af3/structure/pdb.js";
-import { CROSSLINKER_COMPONENTS } from "../../../web/shared/chem/crosslinkers.js";
+import { featuriseForEsmfold2, languageModelInput } from "../../../js/shared/esmfold2/featurise.js";
+import { representativeAtoms } from "../../../js/shared/esmfold2/representative-atoms.js";
+import { toDensePositions } from "../../../js/shared/esmfold2/featurise.js";
+import { toPdb } from "../../../js/shared/af3/structure/pdb.js";
+import { CROSSLINKER_COMPONENTS } from "../../../js/shared/chem/crosslinkers.js";
 
 const args = process.argv.slice(2);
 const out = args[0];
@@ -30,17 +30,17 @@ if (!out || out.startsWith("--") || (sequence === "" && option("job", "") === ""
 }
 // what the page folds besides one protein chain, resolved as cuda/af3's exporter and the page do:
 // --kinds (one per ":"-chain: protein, dna, rna), --ligands (CCD codes, from the RCSB), --smiles
-// (built by web/shared/chem), --modify (CODE@position[@chain], chain index from 0), or an AF3 job file read
-// by the page's own reader (web/fold/input/job-json.js, web/fold/input/entities.js: its ligands, glycans, modified residues
+// (built by js/shared/chem), --modify (CODE@position[@chain], chain index from 0), or an AF3 job file read
+// by the page's own reader (js/fold/input/job-json.js, js/fold/input/entities.js: its ligands, glycans, modified residues
 // and bases, declared bonds and userCCD)
-const { ccdUrl, parseCcdComponent, ligandChain } = await import("../../../web/shared/af3/featurise/ccd-component.js");
-const { nameSmilesLigands, smilesComponent } = await import("../../../web/shared/chem/component.js");
+const { ccdUrl, parseCcdComponent, ligandChain } = await import("../../../js/shared/af3/featurise/ccd-component.js");
+const { nameSmilesLigands, smilesComponent } = await import("../../../js/shared/chem/component.js");
 let kinds = option("kinds", ""), jobRequest = null;
 const userComponents = new Map();
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
-  const { jobFromJson } = await import("../../../web/fold/input/job-json.js");
-  const { expandEntities } = await import("../../../web/fold/input/entities.js");
+  const { jobFromJson } = await import("../../../js/fold/input/job-json.js");
+  const { expandEntities } = await import("../../../js/fold/input/entities.js");
   const job = jobFromJson(readFileSync(option("job", ""), "utf8"));
   for (const note of job.notes) console.log(`job: ${note}`);
   // the page's rule (app/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
@@ -94,12 +94,12 @@ const flt = (name, v) => entries.push(["t", name, v instanceof Float32Array ? v 
 int("residue_index", f.residueIndex); int("token_index", f.tokenIndex); int("asym_id", f.asymId);
 int("entity_id", f.entityId); int("sym_id", f.symId); int("mol_type", f.molType);
 int("res_type", f.residueType); int("input_ids", f.inputIds);
-// the page's contact rule (web/webgpu/esmfold2/distogram.js): per pair, how many distogram bins lie under
+// the page's contact rule (js/webgpu/esmfold2/distogram.js): per pair, how many distogram bins lie under
 // its threshold - for the 128-bin distogram both published checkpoints carry, stamped, so the binary
 // refuses them against any other
 // (--fold-bundle=<dir>: the released models' 64-bin distogram is AlphaFold 3's grid, counted by AF3's rule)
 {
-  const { contactBinCountsByPair, contactBinCountsByPairBreaks } = await import("../../../web/shared/esmfold2/contacts.js");
+  const { contactBinCountsByPair, contactBinCountsByPairBreaks } = await import("../../../js/shared/esmfold2/contacts.js");
   const bundleArg = process.argv.slice(2).find((a) => a.startsWith("--fold-bundle="))?.slice(14);
   const bins = bundleArg ? JSON.parse(readFileSync(`${bundleArg}/manifest.json`, "utf8")).trunk?.distogramBins ?? 128 : 128;
   if (bins !== 128 && bins !== 64) throw new Error(`a ${bins}-bin distogram: only 128 (2-52) and 64 (AF3's) are known`);

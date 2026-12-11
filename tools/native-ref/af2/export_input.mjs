@@ -1,5 +1,5 @@
-// One AlphaFold 2 input for the native CUDA port: the page's own features (web/shared/input/a3m-features.js,
-// the function the page and web/tools/gpu/fold-af2.js fold with), one set a pass, in cuda/af3's
+// One AlphaFold 2 input for the native CUDA port: the page's own features (js/shared/input/a3m-features.js,
+// the function the page and js/tools/gpu/fold-af2.js fold with), one set a pass, in cuda/af3's
 // model.idx/model.bin format.
 //
 //   node cuda/af2/export_input.mjs <out dir> --sequence=<SEQ> [--a3m=<path>] [--recycles=3]
@@ -15,7 +15,7 @@
 // cuda/af2/fold folds with) or export_weights.py's directory (DeepMind's float32, for the oracles).
 import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, writeSync, closeSync, renameSync } from "node:fs";
 import { Worker } from "node:worker_threads";
-import { makeA3mFeatures, planA3mRecycles } from "../../../web/shared/input/a3m-features.js";
+import { makeA3mFeatures, planA3mRecycles } from "../../../js/shared/input/a3m-features.js";
 
 const args = process.argv.slice(2);
 const out = args[0];
@@ -31,7 +31,7 @@ if ((bundleDir === "") === (weightsDir === "")) throw new Error("--bundle=<page 
 let tables, isMultimer;
 if (bundleDir !== "") {
   // the bundle's own residue geometry (float32 there), read with the page's reader
-  const { readTensor } = await import("../../../web/shared/weights/dtype.js");
+  const { readTensor } = await import("../../../js/shared/weights/dtype.js");
   const manifest = JSON.parse(readFileSync(`${bundleDir}/manifest.json`, "utf8"));
   const read = (name) => {
     const r = manifest.tensors[name];
@@ -65,7 +65,7 @@ if (bundleDir !== "") {
 }
 
 let sequence = option("sequence", "").trim().toUpperCase();
-// --job=<AF3 job.json>: the page's own reader (web/fold/input/job-json.js, web/fold/input/entities.js), as cuda/af3's and
+// --job=<AF3 job.json>: the page's own reader (js/fold/input/job-json.js, js/fold/input/entities.js), as cuda/af3's and
 // cuda/ef2's exporters read one. AlphaFold 2 folds protein chains and nothing else, so anything else
 // in the job is refused by name rather than dropped
 // The templates the job carries inline (a protein chain's `templates`, each with its mapping), lifted
@@ -74,8 +74,8 @@ const jobTemplates = [];
 let jobSeed = 0;                       // (the job's first modelSeed, unless --seed names one: colabfold-cpp 2c72d3a)
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
-  const { jobFromJson, liftJobTemplates } = await import("../../../web/fold/input/job-json.js");
-  const { expandEntities } = await import("../../../web/fold/input/entities.js");
+  const { jobFromJson, liftJobTemplates } = await import("../../../js/fold/input/job-json.js");
+  const { expandEntities } = await import("../../../js/fold/input/entities.js");
   const raw = JSON.parse(readFileSync(option("job", ""), "utf8"));
   jobTemplates.push(...liftJobTemplates(raw));
   const job = jobFromJson(JSON.stringify(raw));
@@ -86,8 +86,8 @@ if (option("job", "") !== "") {
   if (request.ligandCodes.length > 0) throw new Error("AlphaFold 2 folds protein chains only; this job has a ligand");
   if (request.modifications.length > 0) throw new Error("AlphaFold 2 folds the standard residues only; this job has a modified residue");
   if ((request.bonds ?? []).length > 0) throw new Error("AlphaFold 2 takes no declared bond; this job has one");
-  // (a pocket or contact constraint is refused by name: web/shared/af3/featurise/constraints.js)
-  const { applyConstraints } = await import("../../../web/shared/af3/featurise/constraints.js");
+  // (a pocket or contact constraint is refused by name: js/shared/af3/featurise/constraints.js)
+  const { applyConstraints } = await import("../../../js/shared/af3/featurise/constraints.js");
   applyConstraints({}, request.constraints, null, "AlphaFold 2");
   jobSeed = job.seed ?? 0;
   // the page's rule (app/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
@@ -104,14 +104,14 @@ if (args.includes("--search") && sequence === "") throw new Error("--search need
 // numbering, asym/entity/sym ids), what the page passes a multimer
 const chains = sequence.split(":").filter(Boolean);
 // --search: the alignment from the ColabFold MMseqs2 server through the page's own client and merge
-// (web/shared/input/mmseqs2-api.js): one chain's search, or a complex's - each distinct chain searched, the
+// (js/shared/input/mmseqs2-api.js): one chain's search, or a complex's - each distinct chain searched, the
 // paired block for distinct ones, and the merge the WEIGHTS read ("multimer": dense within an entity,
 // block-diagonal between; "monomer": block-diagonal throughout). It sends the sequences to
 // api.colabfold.com, so it is asked for, never assumed
 let a3m, searchedHits = null;       // (--search's template hits, by chain)
 if (args.includes("--search")) {
   if (a3mPath !== "") throw new Error("--search and --a3m both name the alignment");
-  const { generateMmseqs2Msa, generateMmseqs2ComplexMsa } = await import("../../../web/shared/input/mmseqs2-api.js");
+  const { generateMmseqs2Msa, generateMmseqs2ComplexMsa } = await import("../../../js/shared/input/mmseqs2-api.js");
   const multimer = isMultimer;
   const t0 = performance.now();
   const searched = chains.length === 1 ? await generateMmseqs2Msa(chains[0], {})
@@ -129,7 +129,7 @@ if (args.includes("--search")) {
     if (paths.length !== chains.length) throw new Error(`${paths.length} alignments for ${chains.length} chains`);
     const pairedPaths = option("paired-a3m", "").split(",");
     const paired = chains.map((_, index) => (pairedPaths[index] ? readFileSync(pairedPaths[index], "utf8") : ""));
-    const { mergeSearchedChains } = await import("../../../web/shared/input/mmseqs2-api.js");
+    const { mergeSearchedChains } = await import("../../../js/shared/input/mmseqs2-api.js");
     a3m = mergeSearchedChains({
       sequences: chains,
       chainA3ms: paths.map((path) => readFileSync(path, "utf8")),
@@ -139,8 +139,8 @@ if (args.includes("--search")) {
       model: isMultimer ? "multimer" : "monomer",
     }).a3m;
   } else {
-    // (none: each chain's own row, merged as a search's - web/shared/input/mmseqs2-api.js, singleSequenceA3m)
-    const { singleSequenceA3m } = await import("../../../web/shared/input/mmseqs2-api.js");
+    // (none: each chain's own row, merged as a search's - js/shared/input/mmseqs2-api.js, singleSequenceA3m)
+    const { singleSequenceA3m } = await import("../../../js/shared/input/mmseqs2-api.js");
     a3m = a3mPath === "" ? singleSequenceA3m(chains, isMultimer ? "multimer" : "monomer") : readFileSync(a3mPath, "utf8");
     // ColabFold's "#<lengths>\t<copies>" line is all that tells its complex's alignment from one chain's (colabfold-cpp
     // 84a2fcb)
@@ -158,8 +158,8 @@ const featureOptions = {
   maxExtraSequences: Number(option("max-extra", "1024")),
   randomSeed: Number(option("seed", String(jobSeed))),
   maskFraction: Number(option("msa-mask", "0.15")),
-  // AF-Multimer's cluster profile for multimer weights (web/shared/input/a3m-features.js; the page derives it in
-  // web/webgpu/af2/multimer/model.js from the same fact)
+  // AF-Multimer's cluster profile for multimer weights (js/shared/input/a3m-features.js; the page derives it in
+  // js/webgpu/af2/multimer/model.js from the same fact)
   multimerClustering: isMultimer,
 };
 // a deep alignment planned ONCE here - the parse, the encoding, the profile and every recycle's masking - and
@@ -171,7 +171,7 @@ const passes = featureOptions.recycles + 1;
 const deep = passes > 1 && a3m.length > (1 << 20);
 // each recycle searched and finished in a worker of its own
 const inWorkers = (plans, context) => Promise.all(plans.map((plan) => new Promise((resolve, reject) => {
-  const worker = new Worker(new URL("../../../web/shared/input/a3m-features-worker.mjs", import.meta.url),
+  const worker = new Worker(new URL("../../../js/shared/input/a3m-features-worker.mjs", import.meta.url),
     { workerData: { plan, context } });
   worker.once("message", resolve); worker.once("error", reject);
 })));
@@ -225,12 +225,12 @@ if (jobTemplates.length > 0 && (templateSpecs.length > 0 || searchChains.length 
   throw new Error("the job carries its templates; --template and --template-search-chains would add others to its slot");
 }
 if (templateSpecs.length > 0 || searchChains.length > 0 || jobTemplates.length > 0) {
-  const { buildTemplate, mergeAtom37Templates } = await import("../../../web/fold/input/template-source.js");
+  const { buildTemplate, mergeAtom37Templates } = await import("../../../js/fold/input/template-source.js");
   const chains = sequence.split(":").filter(Boolean);
   const offsets = chains.map((_, at) => chains.slice(0, at).reduce((n, c) => n + c.length, 0));
   const searchParts = [];
   if (searchChains.length > 0) {
-    const { fetchMmseqs2Templates } = await import("../../../web/shared/input/mmseqs2-api.js");
+    const { fetchMmseqs2Templates } = await import("../../../js/shared/input/mmseqs2-api.js");
     for (const at of searchChains) {
       const best = (searchedHits.get(at) ?? [])[0];
       if (best === undefined) throw new Error(`the search found no template for chain ${at + 1}`);

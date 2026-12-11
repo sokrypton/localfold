@@ -9,7 +9,7 @@ The page loads src/**/*.js as written - plain ES modules, resolved by the
 browser through the same relative paths they have in the checkout. So there is
 nothing to compile, and the only real question a "build" answers here is WHICH
 FILES a public site should contain: not test/, not tools/, and not the 946 KB
-web/tools/fixtures/test.a3m or the fixtures under test/fixtures, which together dwarf the app.
+js/tools/fixtures/test.a3m or the fixtures under test/fixtures, which together dwarf the app.
 
 That makes this a copy with an allow-list, and the allow-list is the point. It
 is written out below rather than derived, because a derived rule ("everything
@@ -41,12 +41,12 @@ DOMAIN = "localfold.org"
 # WHAT A PUBLIC SITE CONTAINS. Files are copied as-is; directories are copied
 # whole, minus the ignore patterns below.
 FILES = [".nojekyll", "index.html", "dev.html"]
-# 🔴 AND `webgl` IS ON THIS LIST BECAUSE web/fold/af3/model.js IMPORTS IT STATICALLY. Without it this
-# script assembles a dist/ whose web/fold/af3/model.js resolves to nothing - the module never loads and
+# 🔴 AND `webgl` IS ON THIS LIST BECAUSE js/fold/af3/model.js IMPORTS IT STATICALLY. Without it this
+# script assembles a dist/ whose js/fold/af3/model.js resolves to nothing - the module never loads and
 # the AF3 fold path is dead for every visitor, WebGPU or not - and the only gate that can see it is
 # this script's own unresolved-import check ("1 import(s) do not resolve inside dist/"). It is also
-# what the page's WebGL2 fallback is served from (web/fold/model.js's foldBackend).
-DIRECTORIES = ["app", "web/shared", "web/cpu", "web/webgpu", "web/webgl", "web/fold"]
+# what the page's WebGL2 fallback is served from (js/fold/model.js's foldBackend).
+DIRECTORIES = ["app", "js/shared", "js/cpu", "js/webgpu", "js/webgl", "js/fold"]
 
 # ...and never these, wherever they appear.
 # 🔴 `.ipynb_checkpoints` IS IN HERE BECAUSE THE SITE WAS SHIPPING THEM. A
@@ -86,16 +86,16 @@ SCRIPT_SRC = re.compile(r"""<script[^>]+src=["']([^"']+)["']""", re.IGNORECASE)
 DTYPE_BYTES = {"int8": 1, "float16": 2, "float32": 4}
 # 🔴 A PACKED WIDTH IS NOT A WHOLE NUMBER OF BYTES, which is why none of them is
 # in the table above. Thirty-two five-bit codes are exactly 160 bits, so a group
-# is exactly 20 bytes and no group straddles another - see web/tools/quantize_af3.py,
+# is exactly 20 bytes and no group straddles another - see js/tools/quantize_af3.py,
 # where that is the reason group 32 was chosen - and thirty-two three-bit codes
 # are 12. The reader may take two bytes for a code ending on the final one, so
 # there is one trailing byte of slack. `manifest_mismatches` derives the span
 # from the width in the dtype's name rather than knowing one of them.
 
-# ...imported rather than restated: web/tools/write_manifest_module.py owns the
+# ...imported rather than restated: js/tools/write_manifest_module.py owns the
 # Python-side description of a bundle, and a second copy here would be one more
 # place to forget when a model is added.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web" / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "js" / "tools"))
 from write_manifest_module import BUNDLES  # noqa: E402
 
 # Model names whose parameters carry redistribution terms, and the terms they
@@ -143,7 +143,7 @@ def registry_mismatches() -> list[str]:
     one is read by a build and the other by a browser; they are checked here so
     that being two files cannot mean being two answers.
     """
-    index = (ROOT / "web" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
+    index = (ROOT / "js" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
     # ...a key is quoted when it is not a bare identifier, which
     # `ef2-fast-600m` is not. Matching only unquoted keys made this check
     # report a family as MISSING from the file it is defined in.
@@ -151,16 +151,16 @@ def registry_mismatches() -> list[str]:
     in_py = set(BUNDLES)
     problems = []
     for family in sorted(in_py - in_js):
-        problems.append(f"{family}: in web/tools/write_manifest_module.py but not in"
-                        " web/shared/bundles/manifests/index.js")
+        problems.append(f"{family}: in js/tools/write_manifest_module.py but not in"
+                        " js/shared/bundles/manifests/index.js")
     for family in sorted(in_js - in_py):
-        problems.append(f"{family}: in web/shared/bundles/manifests/index.js but not in"
-                        " web/tools/write_manifest_module.py")
+        problems.append(f"{family}: in js/shared/bundles/manifests/index.js but not in"
+                        " js/tools/write_manifest_module.py")
     for family in sorted(in_py & in_js):
-        module = ROOT / "web" / BUNDLES[family]["module"]
+        module = ROOT / "js" / BUNDLES[family]["module"]
         if not module.is_file():
             problems.append(f"{family}: {BUNDLES[family]['module']} does not exist;"
-                            f" run python3 web/tools/write_manifest_module.py {family}")
+                            f" run python3 js/tools/write_manifest_module.py {family}")
     return problems
 
 
@@ -175,7 +175,7 @@ def unpublished_families() -> set[str]:
     skipped instead, and the skip is PRINTED, because a bundle silently missing
     from a site is the failure mode this whole file exists to stop.
     """
-    index = (ROOT / "web" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
+    index = (ROOT / "js" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
     families = set()
     family = None
     for line in index.splitlines():
@@ -202,7 +202,7 @@ def remote_families() -> set[str]:
     Read out of index.js rather than duplicated here, for the reason
     registry_mismatches gives: two files may not mean two answers.
     """
-    index = (ROOT / "web" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
+    index = (ROOT / "js" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
     families = set()
     family = None
     for line in index.splitlines():
@@ -246,7 +246,7 @@ def unreachable_offers() -> list[str]:
     offered = set(re.findall(r'<option value="([\w-]+)"',
                              (ROOT / "index.html").read_text(encoding="utf-8")))
     hosted = remote_families()
-    index = (ROOT / "web" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
+    index = (ROOT / "js" / "shared" / "bundles" / "manifests" / "index.js").read_text(encoding="utf-8")
     known = set(re.findall(r'^  "?([\w-]+)"?: \{$', index, re.MULTILINE))
     # An <option> that is not a model family at all - a sampler, a preset - is
     # not this check's business.
@@ -328,7 +328,7 @@ def manifest_mismatches(model: Path, module: Path) -> list[str]:
         if differing:
             problems.append(
                 f"{relative} disagrees with {model.name}/manifest.json on"
-                f" {', '.join(differing)}; re-run web/tools/write_manifest_module.py")
+                f" {', '.join(differing)}; re-run js/tools/write_manifest_module.py")
 
     # ...the strongest check available, and the one that actually catches the
     # failure this guards: a manifest describing a PREVIOUS export sits at
@@ -355,7 +355,7 @@ def manifest_mismatches(model: Path, module: Path) -> list[str]:
         # because int5 was the only packed dtype when it was written, and the
         # ESM-C bundle ships int3 - so a correct manifest was rejected with
         # "unknown dtype 'int3'" and advice to regenerate it, which would have
-        # produced the identical file. web/shared/weights/dtype.js has decoded int1
+        # produced the identical file. js/shared/weights/dtype.js has decoded int1
         # through int7 the whole time; this is the second place that knew about
         # one width, after `BYTES` in that same file.
         packed = re.fullmatch(r"int([1-7])", dtype or "")
@@ -410,7 +410,7 @@ def unresolved_imports(root: Path) -> list[str]:
     # advice ("check .gitignore is not swallowing a source directory") that
     # points away from the cause. They ARE gitignored; they simply are not
     # source. The JS side shares one walker for this rule -
-    # web/test/helpers/source-files.js - and this is the Python copy, which cannot
+    # js/test/helpers/source-files.js - and this is the Python copy, which cannot
     # import it. If that rule changes, change it here too.
     sources = [p for p in root.rglob("*.js")
                if not any(part.startswith(".") for part in p.parts)]
@@ -442,7 +442,7 @@ def drop_unreferenced_vendor() -> None:
     🔴 620 KB WAS ONCE PUBLISHED FOR PAGES THAT WERE NOT IN THE SITE.
     `py2Dmol.embed.min.js` served two pages that had been taken out, and `app/`
     is copied wholesale, so it shipped on every deploy to be fetched by nobody.
-    Pages is capped at a gigabyte (web/docs/HOSTING.md).
+    Pages is capped at a gigabyte (js/docs/HOSTING.md).
 
     🔴 DERIVED, NOT A NAME IN A LIST, for the reason the model registry is: a
     bundle that falls out of use leaves the site with no edit here and nothing
@@ -540,14 +540,14 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
         # Only its SHARDS live elsewhere. The publish path skipped these before
         # the check, so the two AF2 families - the only ones with an exporter
         # manifest to compare against at all - were the two never compared.
-        mismatches = manifest_mismatches(model, ROOT / "web" / bundle["module"])
+        mismatches = manifest_mismatches(model, ROOT / "js" / bundle["module"])
         if mismatches:
             print(f"{bundle['module']} does not describe {bundle['export']}/:",
                   file=sys.stderr)
             for mismatch in mismatches:
                 print(f"  {mismatch}", file=sys.stderr)
             print("the site would load tensors at the wrong offsets and fold to"
-                  f" noise; run python3 web/tools/write_manifest_module.py {family}",
+                  f" noise; run python3 js/tools/write_manifest_module.py {family}",
                   file=sys.stderr)
             return 1
 
@@ -572,7 +572,7 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
             # purely for file:// - shipping both would put a 356 MiB site at
             # 830 MiB, most of a GitHub Pages allowance spent on bytes nothing
             # on that site can use.
-            restricted = restricted_terms(ROOT / "web" / bundle["module"])
+            restricted = restricted_terms(ROOT / "js" / bundle["module"])
             if restricted is not None:
                 print(f"{bundle['export']}/ holds {restricted} parameters, which"
                       f" carry {RESTRICTED_TERMS[restricted]}.", file=sys.stderr)
@@ -596,7 +596,7 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
         if shipped == 0 and not any((ROOT / bundle["export"]).is_dir()
                                     for bundle in BUNDLES.values()):
             print("--model was given but no export directory exists;"
-                  " run `node web/tools/export-web-model.js <manifest>` first", file=sys.stderr)
+                  " run `node js/tools/export-web-model.js <manifest>` first", file=sys.stderr)
             return 1
 
     # 🔴 THE PUBLISHED TREE MUST BE THE SOURCE TREE, FILE FOR FILE. dist/src
@@ -648,7 +648,7 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
               f" {', '.join(unreachable)}")
         print("  their `remote` is null, so bundleBaseUrl would fall back to a local"
               " directory this build does not publish.")
-        print("  Publish the bundle and re-pin the remote (web/docs/HOSTING.md) and the"
+        print("  Publish the bundle and re-pin the remote (js/docs/HOSTING.md) and the"
               " option returns by itself.")
 
     # ...and the same for AlphaFold 2's model NUMBER, which is a control rather
@@ -672,7 +672,7 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
         (OUT / "index.html").write_text(page, encoding="utf-8")
         print(f"dropped AlphaFold 2 model number(s) the site cannot serve: {', '.join(numbers)}")
         print("  their delta bundles have no `remote`; publish them and re-pin it"
-              " (web/docs/HOSTING.md) and the numbers return by themselves.")
+              " (js/docs/HOSTING.md) and the numbers return by themselves.")
 
     problems = unresolved_imports(OUT)
     if problems:

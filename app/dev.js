@@ -5,10 +5,10 @@
 // is not something a person folding a protein has any use for - but it IS what
 // the browser tests assert against, and it is the only coverage that runs a
 // real kernel in a real browser. So it moved rather than went away.
-import { createDeterministicTriangleInput } from "../web/webgpu/index.js";
-import { triangleMultiplicationOutgoingReference } from "../web/webgpu/index.js";
-import { errorMetrics } from "../web/webgpu/index.js";
-import { TriangleMultiplicationOutgoingGpu } from "../web/webgpu/index.js";
+import { createDeterministicTriangleInput } from "../js/webgpu/index.js";
+import { triangleMultiplicationOutgoingReference } from "../js/webgpu/index.js";
+import { errorMetrics } from "../js/webgpu/index.js";
+import { TriangleMultiplicationOutgoingGpu } from "../js/webgpu/index.js";
 
 const element = (id) => {
   const value = document.getElementById(id);

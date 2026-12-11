@@ -39,7 +39,7 @@ def _float16_flag():
         return []
 NODE = ["node", *_float16_flag(), "--max-old-space-size=24000"]
 WORK = "/tmp/claude-1000/nf"
-FIX = os.path.join(REPO, "web", "tools", "fixtures")
+FIX = os.path.join(REPO, "js", "tools", "fixtures")
 AF3_EXAMPLES = os.path.join(FIX, "af3-jobs")
 
 SEQ_6MRR = "GWSTELEKHREELKEFLKKEGITLGFTNAEKQEQAQKLGLGKKVSPELLIKAFAILKK"
@@ -164,7 +164,7 @@ def cases():
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
         ("msa-test", "af3", job("t", [protein("A", TEST_QUERY)]), ["--a3m=@test.a3m"], AF3_FAMILIES),
-        # af3x's crosslinks (web/shared/chem/crosslinkers.js): each pair a built-in bridge ligand bonded to its residues -
+        # af3x's crosslinks (js/shared/chem/crosslinkers.js): each pair a built-in bridge ligand bonded to its residues -
         # NHS ends on K and the N-terminus, a diazirine end on a glycine, CDI's one carbon bonded twice, and a pair on
         # an already crosslinked residue dropped with a note
         ("crosslinks", "af3", job("t", [protein("A", "MKTAYIAKQRQISFVKSHFSRQ"), protein("B", "GSKELAAKLGKEAYEK"),
@@ -211,7 +211,7 @@ def cases():
                     unpairedMsa="")]), [], AF3_FAMILIES),
         # (a template holding a phosphoserine and altlocs, 5K9P chain A: every family's template policy - the parent,
         # an UNK with its N, an UNK with N/CA/C/CB, the hit dropped, the first altloc - and AF3's arginine fix)
-        ("template-modified", "af3", json.load(open(os.path.join(REPO, "web", "tools", "fixtures", "template-5k9p-sep.json"))),
+        ("template-modified", "af3", json.load(open(os.path.join(REPO, "js", "tools", "fixtures", "template-5k9p-sep.json"))),
          [], AF3_FAMILIES),
         ("glycan-standalone", "af3", job("t", [protein("A", "MKTAYIAKQR"), {"ligand": {"id": "B", "ccdCodes": ["NAG"]}},
                                                {"ligand": {"id": "C", "ccdCodes": ["NAG", "BMA"]}}],
@@ -241,7 +241,7 @@ def cases():
         ("tmpl-homomer-packed", "af3", job("t", [protein(c, SEQ_6MRR) for c in "ABCDEF"]),
          ["--template=" + "&".join(f"@F/6mrr-crystal.pdb:A@{i}" for i in range(6))], ["af3", "rosettafold3"]),
     ]
-    # chai-1's own MSA inputs (web/shared/af3/featurise/chai-msa.js): a chain's uint8 profile over its deduplicated rows (600
+    # chai-1's own MSA inputs (js/shared/af3/featurise/chai-msa.js): a chain's uint8 profile over its deduplicated rows (600
     # rows: a column's count passes 256 and wraps), the single-sequence context of a modified protein and a DNA chain
     # with none, the duplicate rows masked - and an alignment of nothing but the query, which is none (ColabFold ebbd90d)
     wrap = open(synthetic_a3m("chai-wrap", SEQ_6MRR, 600, 3)).read()
@@ -267,7 +267,7 @@ def cases():
     pa, pd = synthetic_a3m("brs-pa", brs_a, 60, 3), synthetic_a3m("brs-pd", brs_d, 60, 4)
     m6 = synthetic_a3m("6mrr", SEQ_6MRR, 900, 5)
     deep = synthetic_a3m("deep-5caj", caj, 8000, 9)      # (past 1 MiB: the JavaScript exporter's worker-thread path)
-    # past AF-Multimer's crop (web/shared/input/chains.js MULTIMER_MSA_CROP): 1,500 paired rows a chain cut to 1,024, the
+    # past AF-Multimer's crop (js/shared/input/chains.js MULTIMER_MSA_CROP): 1,500 paired rows a chain cut to 1,024, the
     # unpaired to what is left of 2,048, and a homodimer's 2,600 to 2,048 - the fixtures above never reach either
     ca, cd = synthetic_a3m("crop-a", brs_a, 2600, 11), synthetic_a3m("crop-d", brs_d, 2600, 12)
     cpa, cpd = synthetic_a3m("crop-pa", brs_a, 1500, 13), synthetic_a3m("crop-pd", brs_d, 1500, 14)
@@ -365,8 +365,8 @@ def cases():
                                       crosslinks=[{"name": "DSSO", "residue_pairs": [[["A", 2], ["B", 3]]]},
                                                   {"name": "sulfo-SDA", "residue_pairs": [[["A", 1], ["B", 10]]]}]), [], EF),
     ]
-    # BioEmu2 (tools/native-ref/bioemu2/export_input.mjs): its own featuriser (web/shared/bioemu2/featurise.js), the page's SMILES
-    # templates and alignment split (web/shared/bioemu2/inputs.js)
+    # BioEmu2 (tools/native-ref/bioemu2/export_input.mjs): its own featuriser (js/shared/bioemu2/featurise.js), the page's SMILES
+    # templates and alignment split (js/shared/bioemu2/inputs.js)
     B = ["bioemu2"]
     BF = os.path.join(FIX, "bioemu2")
     out += [(f"bioemu2-{n}", "bioemu2", os.path.join(BF, f"{n}.json"), [], B)
@@ -405,7 +405,7 @@ def cases():
          [f"--a3m={BF}/msa/u0.a3m,{BF}/msa/u1.a3m,{BF}/msa/u2.a3m", "--max-msa=3"], B),
         ("bioemu2-max-msa-refused", "bioemu2", os.path.join(BF, "6mrr.json"), ["--max-msa=0"], B),
     ]
-    # ...and the steering potentials' tables (--steering: web/shared/bioemu2/steering-tables.js, the CCD's ligand half too),
+    # ...and the steering potentials' tables (--steering: js/shared/bioemu2/steering-tables.js, the CCD's ligand half too),
     # over the stereochemistry the vendor ships (fetched once into ~/.cache/alphafold3/bioemu2)
     out += [(f"bioemu2-steering-{n}", "bioemu2", os.path.join(BF, f"{n}.json"), ["--steering"], B)
             for n in ("6mrr", "6mrr-gol-sep", "rna-dna", "smiles", "6mrr-nag-ret", "heteromer")]
@@ -613,11 +613,11 @@ def main():
                 print(f"  ok   {tag}: identical (JS {js_s:.2f} s, native {nv_s:.2f} s)")
             if not a.keep and not problem:
                 shutil.rmtree(base, ignore_errors=True)
-    # the SMILES chemistry on its own: web/tools/fixtures/smiles-corpus.txt - the 74 molecules held to RDKit and 904
+    # the SMILES chemistry on its own: js/tools/fixtures/smiles-corpus.txt - the 74 molecules held to RDKit and 904
     # RDKit re-writings of them, plus malformed strings - one line each, conformer coordinates included
     if not a.network and (not a.only or a.only in "chem-smiles-corpus"):
         corpus = open(os.path.join(FIX, "smiles-corpus.txt")).read()
-        js = subprocess.run(["node", os.path.join(REPO, "web", "tools", "chem-probe.mjs")], input=corpus, capture_output=True, text=True)
+        js = subprocess.run(["node", os.path.join(REPO, "js", "tools", "chem-probe.mjs")], input=corpus, capture_output=True, text=True)
         nv = subprocess.run([os.path.join(REPO, "cuda", "cpp", "featurise", "chem-probe")], input=corpus, capture_output=True, text=True)
         la, lb, smiles = js.stdout.splitlines(), nv.stdout.splitlines(), corpus.splitlines()
         bad = [k for k in range(max(len(la), len(lb))) if k >= len(la) or k >= len(lb) or la[k] != lb[k]]

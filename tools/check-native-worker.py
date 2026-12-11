@@ -42,9 +42,9 @@ METAL_BARS = {"protenix2 6mrr": 1.6}      # (1.561 in metal/af3/gate.py; the A10
 # a case the Metal port REFUSES by name where CUDA folds it - asserted as that refusal, so a Metal port that later folded
 # it, or failed some other way, would be caught either way: never a case quietly skipped. BioEmu2's edm_fkc takes the
 # potentials' gradient back through the denoiser (cuda/bioemu2's vjp.cuh, the denoiser's whole backward), which metal/bioemu2
-# does not have (web/docs/BIOEMU2.md, "Not done yet"); its edm_gd and edm_fk fold
+# does not have (js/docs/BIOEMU2.md, "Not done yet"); its edm_gd and edm_fk fold
 METAL_REFUSALS = {"bioemu2 6mrr, edm_fkc": "edm_fkc takes the potentials' gradient back through the denoiser"}
-FIX = os.path.join(REPO, "web", "tools", "fixtures")
+FIX = os.path.join(REPO, "js", "tools", "fixtures")
 S6 = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE"
 THREE = dict(ALA="A", ARG="R", ASN="N", ASP="D", CYS="C", GLN="Q", GLU="E", GLY="G", HIS="H", ILE="I", LEU="L",
              LYS="K", MET="M", PHE="F", PRO="P", SER="S", THR="T", TRP="W", TYR="Y", VAL="V", MSE="M")
@@ -60,7 +60,7 @@ def chain_sequence(pdb, chain):
 
 
 def job(sequences, ligands=(), modifications=None, seed=1):
-    """AlphaFold 3 JSON as web/fold/input/job-json.js writes it for these rows."""
+    """AlphaFold 3 JSON as js/fold/input/job-json.js writes it for these rows."""
     entries, ids = [], iter("ABCDEFGHIJ")
     for index, sequence in enumerate(sequences):
         protein = {"id": next(ids), "sequence": sequence}
@@ -68,7 +68,7 @@ def job(sequences, ligands=(), modifications=None, seed=1):
             protein["modifications"] = [{"ptmType": code, "ptmPosition": at} for code, at in modifications[index]]
         entries.append({"protein": protein})
     for code in ligands:
-        # a CCD code, or {"smiles": ...} - a structure the page builds with web/shared/chem
+        # a CCD code, or {"smiles": ...} - a structure the page builds with js/shared/chem
         entries.append({"ligand": {"id": next(ids), **(code if isinstance(code, dict) else {"ccdCodes": [code]})}})
     return json.dumps({"name": "check", "modelSeeds": [seed], "sequences": entries, "dialect": "alphafold3", "version": 1})
 
@@ -110,7 +110,7 @@ def cases(offline):
          "entities": [protein(s5, {"kind": "upload", "text": caj, "source": "A", "filename": "5caj.pdb"})],
          "job": job([s5])}, (f"{FIX}/5caj-crystal.pdb", "A"), 0.5, None, None),
         # (protenix2's 6MRR is bimodal on every sampler - a seed lands at ~0.6-0.9 A or ~1.5-1.7, Euler 200 included,
-        # web/docs/AF3.md "The default sampler" - so its bar is a chain's, not one mode's)
+        # js/docs/AF3.md "The default sampler" - so its bar is a chain's, not one mode's)
         ("protenix2 6mrr", {"family": "protenix2", "controls": controls(**{"model-family": "protenix2"}),
          "entities": [protein(S6)], "job": job([S6])}, (f"{FIX}/6mrr-crystal.pdb", "A"), 2.0, 68, None),
         # (past 80 tokens: protenix2's 256-channel pair track on its fused kernels, cuda/af3/src/fused256.cuh)
@@ -168,7 +168,7 @@ def cases(offline):
         # (past 80 tokens: ESMFold2's 256-channel trunk on its fused kernels, cuda/af3/src/fused256.cuh)
         ("esmfold2 5caj", {"family": "ef2-fast-600m", "controls": controls(**{"model-family": "ef2"}),
          "entities": [protein(s5)], "job": job([s5])}, (f"{FIX}/5caj-crystal.pdb", "A"), 3.0, None, None),
-        # 🔴 A SMILES LIGAND, AND ITS BONDS: biotin (three stereocentres, two fused rings) built by web/shared/chem,
+        # 🔴 A SMILES LIGAND, AND ITS BONDS: biotin (three stereocentres, two fused rings) built by js/shared/chem,
         # through AF3 and ESMFold2 - and ESMFold2 tears any ligand at its eleven default steps, the vendor's own
         # included, so these also hold the step floor for per-atom tokens (ESMFOLD2_ATOMISED_STEPS), CCD and
         # SMILES alike. The bond check is the expected count and nothing closer than 1 A.
@@ -251,7 +251,7 @@ def cases(offline):
          ("previous", "A"), 3.0, 68, None),
         ("bioemu2 6mrr equilibrium, contacts", {"family": "bioemu2",
          "controls": be2(**{"bioemu2-mode": "equilibrium", "bioemu2-samples": "2"}),
-         # (the page sends its Contact rows converted, as the job's bioemu2Contacts: web/fold/bioemu2/model.js)
+         # (the page sends its Contact rows converted, as the job's bioemu2Contacts: js/fold/bioemu2/model.js)
          "entities": [protein(S6)], "job": j6, "samples": 2,
          "bioemu2Contacts": json.load(open(f"{FIX}/bioemu2/contacts.json"))}, ("chain", "A"), None, 68, None),
         # 🔴 AND A SECOND FOLD OF THE SAME LENGTH IS THE FIRST FOLD: the resident server once kept a triangle mask by its
@@ -264,7 +264,7 @@ def cases(offline):
          (f"{FIX}/6mrr-crystal.pdb", "A"), 2.5, 68 + 6, None),
         # 🔴 STEERED (edm_fk): every particle a sample, the potentials on the host - held to the steering's own job:
         # NAG and retinal come out of the plain sampler with wrong-handed centres and twisted stereo bonds in 9 of 10
-        # samples, and none here (web/tools/score-bioemu2-samples.mjs measures it; this asserts the fold and its shape)
+        # samples, and none here (js/tools/score-bioemu2-samples.mjs measures it; this asserts the fold and its shape)
         ("bioemu2 6mrr + NAG + retinal, edm_fk", {"family": "bioemu2",
          "controls": be2(**{"bioemu2-sampler": "edm_fk", "bioemu2-samples": "3"}),
          "entities": [protein(S6)], "job": open(f"{FIX}/bioemu2/6mrr-nag-ret.json").read(), "samples": 3},
@@ -478,7 +478,7 @@ def page_arm(bad):
                                                  pae: fs.filter((f) => f.pae).length }; })(),
                        gpu: window.__readerGpu,
                        // the last frame against the one before it, as drawn (raw: no fitting) - the result lands where
-                       // the frames are, or the picture jumps (web/fold/output/pdb-superpose.js)
+                       // the frames are, or the picture jumps (js/fold/output/pdb-superpose.js)
                        jump: (() => { const v = Object.values(window.py2dmol_viewers ?? {})[0]?.renderer;
                                       const fs = v?.objectsData?.[v?.currentObjectName]?.frames ?? [];
                                       if (fs.length < 2) return null;
@@ -641,7 +641,7 @@ def main():
             problems.append(f"pLDDT {c.get('meanPlddt')} / pTM {c.get('ptm')}")
         if "status" not in kinds or kinds.count("progress") < 2:
             problems.append(f"events {kinds}")
-        # the chain-level scores the archive's summary is written from (web/fold/output/fold-archive.js): a chain pTM for each
+        # the chain-level scores the archive's summary is written from (js/fold/output/fold-archive.js): a chain pTM for each
         # chain and a score for every pair. The worker dropped them, so no native fold's archive had any
         chain_count = len(set((result.get("tokens") or {}).get("chainIds") or []))
         if not c.get("chainPtm") or (chain_count > 1 and len(c.get("chainPairIptm") or {}) < 1):

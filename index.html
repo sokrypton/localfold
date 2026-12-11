@@ -121,7 +121,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    🔴 DNA AND RNA ARE AF3-ONLY, and app/app.js refuses AF2 for
                    a nucleic chain rather than leaving a fold that looks like it
                    worked: AF2 has no alphabet for one. The type list is in
-                   web/fold/input/entities.js. A nucleotide is ONE token per residue,
+                   js/fold/input/entities.js. A nucleotide is ONE token per residue,
                    unlike a ligand or a modified residue. -->
               <div class="entity-list">
                 <div id="entity-rows"></div>
@@ -166,7 +166,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                   <!-- 🔴 THE SAME GRAPH, DIFFERENT PARAMETERS. OpenBind-0 runs
                        through foldWithAf3 exactly as AF3 does; what differs is
                        the bundle and the three dialect branches its weights
-                       were trained with. See web/shared/af3/dialect.js. -->
+                       were trained with. See js/shared/af3/dialect.js. -->
                   <option value="openbind0">OpenBind-0</option>
                   <!-- 🔴 TWO TOKEN SPACES, AND NO CONFIDENCE HEAD. OpenDDE
                        re-tokenises each residue into a backbone and a sidechain
@@ -174,7 +174,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                        branch inside foldBatch rather than a second driver; and
                        its confidence head is its own design, so a fold returns
                        a structure and a contact map with no pLDDT or PAE - the
-                       same shape as EF2-fast. See web/docs/OPENDDE.md. -->
+                       same shape as EF2-fast. See js/docs/OPENDDE.md. -->
                   <option value="opendde">OpenDDE</option>
                   <!-- Native only (NATIVE_AF3_FAMILIES): shown when the backend's /health lists them, weights fetched on
                        first use. OpenDDE-v2 is under its Community License (a service for others needs prior notice to
@@ -191,12 +191,12 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                        Protenix-v2 concatenates its template features and
                        applies one projection where AF3 runs nine. Both are
                        read from the bundle rather than typed in - see
-                       web/shared/af3/dialect.js and web/docs/AF3.md. -->
+                       js/shared/af3/dialect.js and js/docs/AF3.md. -->
                   <option value="boltz2">Boltz-2</option>
                   <option value="protenix2">Protenix-v2</option>
                   <!-- Mol-1 (Molence Bio): Protenix-v2's model at a 448-channel pair, with eight PairMixer blocks
                        (no triangle attention) and a 320-channel trunk between two width adapters. See
-                       web/shared/af3/dialect.js MOL1. -->
+                       js/shared/af3/dialect.js MOL1. -->
                   <option value="mol1">Mol-1</option>
                   <!-- 🔴 THE SMALLEST DIALECT AND THE WIDEST BUNDLE. Its module
                        tree is stock AlphaFold 3's - the nine-projection
@@ -235,7 +235,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                   <!-- 🔴 AN EMULATOR, NOT ONLY A PREDICTOR, AND WITH NO CONFIDENCE HEAD.
                        BioEmu2 (Microsoft Research, MIT) samples a structure or an
                        equilibrium ensemble, and propagates a structure forward in
-                       time; its own graph is web/webgpu/bioemu2 (a PairMixer trunk and a
+                       time; its own graph is js/webgpu/bioemu2 (a PairMixer trunk and a
                        dual-stream denoiser). Its rows below show with it. -->
                   <option value="bioemu2">BioEmu2</option>
                 </select>
@@ -247,7 +247,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    number is a control rather than five menu entries. Models 2
                    to 5 ship as a 43 MiB DELTA on model_1's 97, so switching
                    costs the difference and not another whole model; see
-                   web/tools/pack_delta_model.py.
+                   js/tools/pack_delta_model.py.
 
                    🔴 AND 3, 4 AND 5 HAVE NO TEMPLATE EMBEDDER AT ALL - those
                    checkpoints simply do not contain it - so choosing one
@@ -278,7 +278,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
               <!-- 🔴 ALL THREE MODELS RECYCLE. AF3's embedder has always done
                    `pair += prev_embedding(LayerNorm(recycled pair))`; what was
                    missing was the loop driving it, which is now in
-                   web/webgpu/af3/fold.js. Each recycle is another whole trunk. -->
+                   js/webgpu/af3/fold.js. Each recycle is another whole trunk. -->
 
               <!-- ...and an id, like every other group here. The narrow layout
                    puts Model / Recycles / Seed on one line and the pairs below
@@ -318,7 +318,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                    ran every recycle. Measured: a 59-mer with its own 8076-row
                    alignment stops at 2 passes of 4 at 0.5 A, 1424 ms -> 956,
                    pLDDT 96.565 -> 96.666; a fold that has NOT settled runs all
-                   four either way. See web/docs/AF2.md. -->
+                   four either way. See js/docs/AF2.md. -->
               <div class="fetch-option-group" id="toleranceGroup" hidden>
                 <span class="fetch-option-title">Early Stop</span>
                 <select id="tolerance">
@@ -345,7 +345,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
               <!-- AF3'S OWN, AFTER THE SHARED ONES. app/app.js shows it with
                    the model rather than leaving a control on screen that is
                    quietly ignored. One sampler, so no sampler select: Flow was
-                   removed (web/docs/AF3.md, "Flow removed"). -->
+                   removed (js/docs/AF3.md, "Flow removed"). -->
               <div class="fetch-option-group" id="af3CountGroup" hidden>
                 <span class="fetch-option-title" id="af3-count-label">Steps</span>
                 <select id="af3-count"></select>
@@ -452,7 +452,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                   <option value="upload">Upload file</option>
                   <!-- 🔴 AN ACTION IN A LIST OF STATES, AND IT NEVER STAYS
                        SELECTED. The page has read an AlphaFold 3 job JSON
-                       since web/fold/input/job-json.js existed and the only door was
+                       since js/fold/input/job-json.js existed and the only door was
                        "Upload file" above, which is a control about
                        ALIGNMENTS - so loading a job meant setting an
                        alignment dial to hand over a file that is not an
@@ -1211,7 +1211,7 @@ AI Context: STANDALONE WEB APP ENTRY POINT
                post says what OpenBind is; the source tree says how to build
                it. It also names the release we actually ported -
                openfold-3/releases/tag/v0.5.0 - which is the distinction
-               web/shared/af3/dialect.js exists to keep straight. -->
+               js/shared/af3/dialect.js exists to keep straight. -->
           <a href="https://openbind.uk/news/blog-openbind-0-advancing-open-molecular-structure-prediction/"
              target="_blank" rel="noopener noreferrer">about OpenBind-0</a>
         </p>

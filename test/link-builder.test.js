@@ -4,9 +4,9 @@
  * something other than what it showed.
  */
 import assert from "node:assert/strict";
-import { describe, it } from "../web/test/harness.js";
+import { describe, it } from "../js/test/harness.js";
 import { chainLetter, entitiesProblem, entityProblem, expandEntities, foldModificationRows, modificationRows, rowChains }
-  from "../web/fold/input/entities.js";
+  from "../js/fold/input/entities.js";
 import { linkParts, linkText } from "../app/link-builder.js";
 
 const SEQ = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE";
@@ -61,7 +61,7 @@ describe("the link pickers' text", () => {
 
 describe("the crosslinker menu's spacer arms", () => {
   it("name only crosslinkers the fold knows", async () => {
-    const { CROSSLINKERS } = await import("../web/shared/chem/crosslinkers.js");
+    const { CROSSLINKERS } = await import("../js/shared/chem/crosslinkers.js");
     const { SPACER_ARM } = await import("../app/link-builder.js");
     for (const name of Object.keys(SPACER_ARM)) assert.ok(name in CROSSLINKERS, `${name} is not a crosslinker`);
   });

@@ -12,14 +12,14 @@
  * kept as "(missing)" rather than silently swapped for another chain, which would bond something else.
  */
 
-import { CROSSLINKERS } from "../web/fold/index.js";
-import { THREE_LETTER } from "../web/fold/index.js";
+import { CROSSLINKERS } from "../js/fold/index.js";
+import { THREE_LETTER } from "../js/fold/index.js";
 import { COMMON_MODIFICATIONS, DEFAULT_CONSTRAINT_DISTANCE, POLYMER_TYPES, parseBond, parseContact, parseCrosslink,
-  parseModification, parsePocket, rowChains } from "../web/fold/index.js";
+  parseModification, parsePocket, rowChains } from "../js/fold/index.js";
 
 /**
  * Each crosslinker's spacer arm in Angstrom, as its manufacturer quotes it - what people choose a crosslinker by, so
- * the menu shows it beside the code. Not in web/shared/chem/crosslinkers.js, which is generated from af3-any-model and
+ * the menu shows it beside the code. Not in js/shared/chem/crosslinkers.js, which is generated from af3-any-model and
  * carries chemistry only. CDI is left out: one carbonyl, near zero length, and no figure everyone quotes.
  */
 export const SPACER_ARM = {

@@ -63,11 +63,11 @@ nothing; on NVIDIA it is part of the ~2x above.
 
 ### As a library
 
-The kernels are [colabfold-web](https://github.com/sokrypton/colabfold-web), the submodule at `web/`. It is not
+The kernels are [colabfold-js](https://github.com/sokrypton/colabfold-js), the submodule at `js/`. It is not
 on npm yet; use it from a checkout (its `package.json` already names the entry points, `.` and `./node`):
 
 ```bash
-git clone https://github.com/sokrypton/colabfold-web && cd colabfold-web && npm install webgpu
+git clone https://github.com/sokrypton/colabfold-js && cd colabfold-js && npm install webgpu
 ```
 
 ```js
@@ -88,5 +88,5 @@ until a single sequence-in-structure-out entry point exists.
 
 ## More
 
-`web/docs/DEVELOPING.md` has the reference numbers, benchmarks and deployment
+`js/docs/DEVELOPING.md` has the reference numbers, benchmarks and deployment
 notes; `CLAUDE.md` is how to run the gates in this checkout.

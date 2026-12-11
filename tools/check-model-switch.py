@@ -37,8 +37,8 @@ MODELS = ["openbind0", "af3", "boltz2", "protenix2", "intellifold2", "rosettafol
 LIMIT_MIB = 2048
 SEQUENCE = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE"
 SNAPSHOT = """(async () => {
-  const { getDevice } = await import('/web/fold/model.js');
-  const { memorySnapshot } = await import('/web/webgpu/runtime/device-memory.js');
+  const { getDevice } = await import('/js/fold/model.js');
+  const { memorySnapshot } = await import('/js/webgpu/runtime/device-memory.js');
   const s = memorySnapshot(await getDevice());
   const status = document.getElementById('status-message');
   return JSON.stringify({ mib: Math.round(s.residentBytes / 1048576),

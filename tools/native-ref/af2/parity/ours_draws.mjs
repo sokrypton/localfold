@@ -7,8 +7,8 @@
 // The options mean what cuda/af2/export_input.mjs's mean, and the plan is the featuriser's own
 // (planA3mRecycles), which the native featuriser reproduces byte for byte (npm run test:featurise).
 import { readFileSync, writeFileSync } from "node:fs";
-import { mergeSearchedChains, singleSequenceA3m } from "../../../../web/shared/input/mmseqs2-api.js";
-import { planA3mRecycles } from "../../../../web/shared/input/a3m-features.js";
+import { mergeSearchedChains, singleSequenceA3m } from "../../../../js/shared/input/mmseqs2-api.js";
+import { planA3mRecycles } from "../../../../js/shared/input/a3m-features.js";
 
 const flag = (name, fallback) => {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

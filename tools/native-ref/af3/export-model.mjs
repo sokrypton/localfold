@@ -44,10 +44,10 @@ const oracles = (option("oracles", option("sequence", "") === "" && option("job"
   .split(",").filter(Boolean);
 
 const { openAf3Store, trunkWeights, trunkDepths, confidenceWeights } =
-  await import(`${repo}/web/shared/af3/weights/weights.js`);
+  await import(`${repo}/js/shared/af3/weights/weights.js`);
 const { diffusionWeights, atomReference, targetFeatureWeights } =
-  await import(`${repo}/web/shared/af3/weights/diffusion-weights.js`);
-const { batchFromDump } = await import(`${repo}/web/shared/af3/featurise/batch-from-dump.js`);
+  await import(`${repo}/js/shared/af3/weights/diffusion-weights.js`);
+const { batchFromDump } = await import(`${repo}/js/shared/af3/featurise/batch-from-dump.js`);
 
 mkdirSync(out, { recursive: true });
 const entries = [];         // [kind, name, typedArray | number]
@@ -88,7 +88,7 @@ const add = (name, value) => {
 const weightsOnly = args.includes("--weights-only"), noWeights = args.includes("--no-weights");
 let dialect;
 if (noWeights) {
-  const { dialectFor } = await import(`${repo}/web/shared/af3/dialect.js`);
+  const { dialectFor } = await import(`${repo}/js/shared/af3/dialect.js`);
   const family = option("family", "");
   const manifest = family === "" ? JSON.parse(Buffer.from(await (await fetch(bundle)).arrayBuffer()).toString("utf8")) : null;
   dialect = dialectFor(family === "" ? manifest?.model?.name : family);
@@ -102,7 +102,7 @@ if (noWeights) {
   if (trunk.dialect.structuralTokens) {
     // OpenDDE: the structural-token expander, its refiner and its own confidence head
     const { structuralExpanderWeights, structuralRefinerWeights, openddeConfidenceWeights } =
-      await import(`${repo}/web/shared/af3/weights/weights.js`);
+      await import(`${repo}/js/shared/af3/weights/weights.js`);
     add("expander", await structuralExpanderWeights(store));
     add("refiner", { blocks: await structuralRefinerWeights(store) });
     add("ddeConfidence", await openddeConfidenceWeights(store));
@@ -117,7 +117,7 @@ let batch = null;
 if (!weightsOnly) {
 // The batch: featurised here from --sequence (chains joined by ":") and an optional --a3m,
 // through the same function the page and fold.js use; or from an AlphaFold 3 job JSON (--job),
-// read by the page's own reader (web/fold/input/job-json.js, web/fold/input/entities.js); otherwise read from an AF3
+// read by the page's own reader (js/fold/input/job-json.js, js/fold/input/entities.js); otherwise read from an AF3
 // batch dump.
 let sequence = option("sequence", "");
 let jobRequest = null;
@@ -126,8 +126,8 @@ const jobTemplates = [];                // [slot k] -> the job's k-th template o
 let jobUserCcd = null;                  // the job's own component definitions (userCCD), mmCIF
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
-  const { jobFromJson } = await import(`${repo}/web/fold/input/job-json.js`);
-  const { expandEntities } = await import(`${repo}/web/fold/input/entities.js`);
+  const { jobFromJson } = await import(`${repo}/js/fold/input/job-json.js`);
+  const { expandEntities } = await import(`${repo}/js/fold/input/entities.js`);
   // AlphaFold 3's data pipeline writes its alignments INTO the job (unpairedMsa / pairedMsa per
   // chain): the page's reader returns them per chain copy (job.alignments), merged below through
   // the page's own mergeJobAlignments.
@@ -136,7 +136,7 @@ if (option("job", "") !== "") {
   // The TEMPLATES, every one of them: AF3's data pipeline writes up to twenty a chain into the job
   // and folds the first four, chain i's k-th in slot k, where the page's reader takes one a chain -
   // so they are lifted out here, per chain copy, and built below (jobTemplates)
-  const { liftJobTemplates } = await import(`${repo}/web/fold/input/job-json.js`);
+  const { liftJobTemplates } = await import(`${repo}/js/fold/input/job-json.js`);
   jobTemplates.push(...liftJobTemplates(raw));
   const job = jobFromJson(JSON.stringify(raw));
   // every modelSeed, where the page folds the first: af3 runs each (src/af3.cu, --seeds)
@@ -154,7 +154,7 @@ if (option("job", "") !== "") {
   jobUserCcd = job.userCcd ?? null;
   sequence = jobRequest.sequence;
   if (job.alignments !== undefined) {
-    const { mergeJobAlignments } = await import(`${repo}/web/shared/input/chains.js`);
+    const { mergeJobAlignments } = await import(`${repo}/js/shared/input/chains.js`);
     const { alignment, msaColumnKinds } = mergeJobAlignments(job.alignments, jobRequest.chains, jobRequest.chainKinds);
     jobRequest.alignment = alignment;
     jobRequest.msaColumnKinds = msaColumnKinds;
@@ -167,19 +167,19 @@ if (option("job", "") !== "") {
     + ` ${(jobRequest.bonds ?? []).length} bonds${job.seed === undefined ? "" : `, seed ${job.seed}`}`);
 }
 if (sequence !== "") {
-  const { af3BatchFromA3m } = await import(`${repo}/web/shared/af3/featurise/batch.js`);
-  const { featuriserDialect } = await import(`${repo}/web/shared/af3/dialect.js`);
+  const { af3BatchFromA3m } = await import(`${repo}/js/shared/af3/featurise/batch.js`);
+  const { featuriserDialect } = await import(`${repo}/js/shared/af3/dialect.js`);
   // --a3m=<one path per chain, comma-separated> and --paired-a3m=<the same for the paired block>,
-  // merged exactly as web/tools/gpu/fold.js and the page merge them; a single path is a monomer's
-  const { mergeRowAlignedChainA3ms } = await import(`${repo}/web/shared/input/chains.js`);
+  // merged exactly as js/tools/gpu/fold.js and the page merge them; a single path is a monomer's
+  const { mergeRowAlignedChainA3ms } = await import(`${repo}/js/shared/input/chains.js`);
   const texts = (spec) => (spec === "" ? null : spec.split(",").map((path) => readFileSync(path.trim(), "utf8")));
   const merge = (list) => (list === null ? null : (list.length === 1 ? list[0] : mergeRowAlignedChainA3ms(list)));
   let unpaired = texts(option("a3m", "")), paired = texts(option("paired-a3m", ""));
   if (jobRequest?.alignment && (unpaired || paired)) throw new Error("the job carries its alignments; --a3m would replace them");
   // a ColabFold complex A3M: its paired block and each chain's own rows, a copy taking its chain's (af3_export.h,
-  // colabfold-cpp 9b0064e, 5eb2e39; web/shared/af3/featurise/colabfold-a3m.js)
+  // colabfold-cpp 9b0064e, 5eb2e39; js/shared/af3/featurise/colabfold-a3m.js)
   if (paired === null && unpaired?.length === 1) {
-    const { colabFoldComplex } = await import(`${repo}/web/shared/af3/featurise/colabfold-a3m.js`);
+    const { colabFoldComplex } = await import(`${repo}/js/shared/af3/featurise/colabfold-a3m.js`);
     const kinds = jobRequest?.chainKinds ?? (option("kinds", "") === "" ? sequence.split(":").map(() => "protein")
       : option("kinds", "").split(","));
     const complex = colabFoldComplex(unpaired[0], sequence.split(":").filter((_, i) => kinds[i] === "protein"));
@@ -188,11 +188,11 @@ if (sequence !== "") {
   let alignment = jobRequest?.alignment ?? (unpaired === null && paired === null ? null
     : (paired === null && unpaired.length === 1 ? unpaired[0] : { paired: merge(paired), unpaired: merge(unpaired) }));
   // --search: the protein chains' alignments from the ColabFold MMseqs2 server, through the page's
-  // own client and merge (web/shared/input/mmseqs2-api.js) - AF3's data pipeline step, as the page runs it;
+  // own client and merge (js/shared/input/mmseqs2-api.js) - AF3's data pipeline step, as the page runs it;
   // it sends the sequences to api.colabfold.com, so it is asked for, never assumed
   if (args.includes("--search") || args.includes("--search-templates")) {
     if (alignment !== null) throw new Error("--search and an alignment both name the MSA");
-    const { generateMmseqs2Msa, generateMmseqs2ComplexMsa } = await import(`${repo}/web/shared/input/mmseqs2-api.js`);
+    const { generateMmseqs2Msa, generateMmseqs2ComplexMsa } = await import(`${repo}/js/shared/input/mmseqs2-api.js`);
     const allChains = sequence.split(":");
     const allKinds = jobRequest?.chainKinds ?? (option("kinds", "") === "" ? allChains.map(() => "protein") : option("kinds", "").split(","));
     // (the protein chains only, in order: without nucleic coverage the featuriser maps the alignment's
@@ -218,9 +218,9 @@ if (sequence !== "") {
     console.log(`search: ${proteins.length} protein chain(s) from api.colabfold.com in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   }
   // --ligands=GOL,ATP (CCD codes, fetched from the RCSB), --smiles=OCC(O)CO|..., --kinds=protein,dna
-  // (one per ":"-chain), --modify=SEP@3[@chain] (the position as web/tools/gpu/probe-modified.js takes it, chain index from 0)
-  const { ccdUrl, parseCcdComponent, ligandChain } = await import(`${repo}/web/shared/af3/featurise/ccd-component.js`);
-  const { nameSmilesLigands, smilesComponent, rdkitAromatic } = await import(`${repo}/web/shared/chem/component.js`);
+  // (one per ":"-chain), --modify=SEP@3[@chain] (the position as js/tools/gpu/probe-modified.js takes it, chain index from 0)
+  const { ccdUrl, parseCcdComponent, ligandChain } = await import(`${repo}/js/shared/af3/featurise/ccd-component.js`);
+  const { nameSmilesLigands, smilesComponent, rdkitAromatic } = await import(`${repo}/js/shared/chem/component.js`);
   // a job's own userCCD first (each data_ block one component), then the RCSB
   const userComponents = new Map();
   if (jobUserCcd) {
@@ -230,10 +230,10 @@ if (sequence !== "") {
     }
     console.log(`job: userCCD defines ${[...userComponents.keys()].join(", ")}`);
   }
-  const { CROSSLINKER_COMPONENTS } = await import(`${repo}/web/shared/chem/crosslinkers.js`);
+  const { CROSSLINKER_COMPONENTS } = await import(`${repo}/js/shared/chem/crosslinkers.js`);
   const ccd = async (code) => {
     if (userComponents.has(code.toUpperCase())) return userComponents.get(code.toUpperCase());
-    // a crosslinker's bridge is built in (web/fold/af3/model.js)
+    // a crosslinker's bridge is built in (js/fold/af3/model.js)
     if (CROSSLINKER_COMPONENTS[code] !== undefined) return parseCcdComponent(CROSSLINKER_COMPONENTS[code]);
     const response = await fetch(ccdUrl(code));
     if (!response.ok) throw new Error(`could not fetch ${code}: ${response.status}`);
@@ -243,7 +243,7 @@ if (sequence !== "") {
   const ligands = [];
   const modifications = [];
   let kinds = option("kinds", "");
-  if (jobRequest !== null) {           // the page's own resolution (web/fold/af3/model.js)
+  if (jobRequest !== null) {           // the page's own resolution (js/fold/af3/model.js)
     for (const entry of jobRequest.ligandCodes) {
       ligands.push(typeof entry === "string" ? await ccd(entry)
         : entry.codes ? ligandChain(await Promise.all(entry.codes.map(ccd)))     // a glycan: one chain
@@ -283,7 +283,7 @@ if (sequence !== "") {
 if (dialect?.chaiTokenEmbedding === true) delete batch.bondMatrix;
 // ...and the MSA pool packed, an int32 a cell where `msa`, `msaMask` and `deletionMatrix` stood (msa-draw.js packMsa)
 {
-  const { packMsa } = await import(`${repo}/web/shared/af3/msa-draw.js`);
+  const { packMsa } = await import(`${repo}/js/shared/af3/msa-draw.js`);
   const exported = {};
   // (chiralKeys is read by the stereocentres below, not as a batch tensor; outputAsymId follows the batch -
   // cuda/cpp/featurise entries.h addBatch and af3_export.h)
@@ -304,24 +304,24 @@ if (dialect?.chaiTokenEmbedding === true) delete batch.bondMatrix;
   add("batch.outputAsymId", batch.outputAsymId);
 }
 // chai1's tokens read ESM2 3B, which native runs (cuda/plm/esm2.cuh, --esm-bundle): each protein chain's token ids and
-// every token's row (web/shared/af3/featurise/esm2-input.js) - unless the batch already carries the embeddings (a dump's)
+// every token's row (js/shared/af3/featurise/esm2-input.js) - unless the batch already carries the embeddings (a dump's)
 if (dialect?.chaiTokenEmbedding === true && batch.esmEmbeddings === undefined) {
-  const { esm2Inputs } = await import(`${repo}/web/shared/af3/featurise/esm2-input.js`);
+  const { esm2Inputs } = await import(`${repo}/js/shared/af3/featurise/esm2-input.js`);
   const e = esm2Inputs(batch);
   add("esm.ids", e.ids); add("esm.chainLengths", e.chainLengths); add("esm.tokenRow", e.tokenRow);
 }
-// each token's contact class (web/shared/af3/featurise/contact-classes.js); the binary counts the page's contact
+// each token's contact class (js/shared/af3/featurise/contact-classes.js); the binary counts the page's contact
 // thresholds in bins against its OWN distogram (cuda/af3/src/trunk.cuh, contactBinsDevice) - the bin count is the
 // model's (64, rf3 65, OpenDDE 96), and counting it here against one bundle cut every family on AF3's grid
 {
-  const { af3ContactClasses } = await import(`${repo}/web/shared/af3/featurise/contact-classes.js`);
+  const { af3ContactClasses } = await import(`${repo}/js/shared/af3/featurise/contact-classes.js`);
   add("batch.contactClasses", af3ContactClasses(batch, batch.tokens));
 }
 // OpenDDE's second token space: after the trunk each standard residue becomes a backbone and a
-// sidechain token, and the diffusion and its confidence head run on those (web/webgpu/af3/fold.js)
+// sidechain token, and the diffusion and its confidence head run on those (js/webgpu/af3/fold.js)
 if (dialect.structuralTokens) {
-  const { structuralLayout, structuralBatch } = await import(`${repo}/web/shared/af3/featurise/structural-tokens.js`);
-  const { structuralPairFeatures } = await import(`${repo}/web/cpu/af3/structure/structural-expander.js`);
+  const { structuralLayout, structuralBatch } = await import(`${repo}/js/shared/af3/featurise/structural-tokens.js`);
+  const { structuralPairFeatures } = await import(`${repo}/js/cpu/af3/structure/structural-expander.js`);
   const layout = structuralLayout(batch);
   const sb = structuralBatch(batch, layout);
   const features = structuralPairFeatures(layout, batch.asymId);
@@ -350,14 +350,14 @@ const templateSpecs = option("template", "").split(",").filter(Boolean);
 const TEMPLATES = 4;                    // the padded slot count every family folds with
 if (templateSpecs.length > TEMPLATES) throw new Error("at most four template slots");
 const { templateGeometry, multichainMaskFor, coverageOf } =
-  await import(`${repo}/web/shared/af3/featurise/template-features.js`);
-const { geometrySlot } = await import(`${repo}/web/shared/af3/featurise/template-input.js`);
-const { templatePolicyFor } = await import(`${repo}/web/shared/af3/dialect.js`);
+  await import(`${repo}/js/shared/af3/featurise/template-features.js`);
+const { geometrySlot } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
+const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
 const slots = [];                       // {slot, mask}
 if (templateSpecs.length > 0) {
-  const { buildTemplate } = await import(`${repo}/web/fold/input/template-source.js`);
-  const { templatePolicyFor } = await import(`${repo}/web/shared/af3/dialect.js`);
-  const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/web/shared/af3/featurise/template-input.js`);
+  const { buildTemplate } = await import(`${repo}/js/fold/input/template-source.js`);
+  const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
+  const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");
   // which token each chain's residue occupies (a modified residue or ligand shifts them)
   const tokenOfResidue = new Int32Array(batch.chainOfResidue.length).fill(-1);
@@ -414,7 +414,7 @@ if ((jobRequest?.templates ?? []).some((t) => t.kind !== "upload") && !args.incl
 // from the server as the page fetches its one
 if (args.includes("--search-templates")) {
   if (templateSpecs.length > 0 || extraSlotParts.length > 0) throw new Error("--search-templates and other templates both name the slots");
-  const { fetchMmseqs2Templates } = await import(`${repo}/web/shared/input/mmseqs2-api.js`);
+  const { fetchMmseqs2Templates } = await import(`${repo}/js/shared/input/mmseqs2-api.js`);
   const perChain = [...(searchedHits ?? new Map())].map(([at, found]) => [searchedProteinAt[at] ?? at, found.slice(0, TEMPLATES)]);
   const structures = await fetchMmseqs2Templates(perChain.flatMap(([, found]) => found.map((hit) => hit.target)));
   for (let k = 0; k < TEMPLATES; k += 1) {
@@ -432,12 +432,12 @@ if (args.includes("--search-templates")) {
 }
 // ...--template-search-chains=<fold chains>: the page's "from the MSA search" template (app/app.js): each
 // listed chain's BEST hit from the same search, every chain's in ONE slot as AF3 packs a chain's first
-// template (web/fold/af3/model.js packTemplateSlots) - a slot a chain refused six copies of a homomer; a
+// template (js/fold/af3/model.js packTemplateSlots) - a slot a chain refused six copies of a homomer; a
 // chain the search found nothing for is an error, as it is on the page
 const searchChains = option("template-search-chains", "").split(",").filter(Boolean).map(Number);
 if (searchChains.length > 0) {
   if (searchedHits === null) throw new Error("--template-search-chains needs --search: the hits come from that search");
-  const { fetchMmseqs2Templates } = await import(`${repo}/web/shared/input/mmseqs2-api.js`);
+  const { fetchMmseqs2Templates } = await import(`${repo}/js/shared/input/mmseqs2-api.js`);
   const hits = new Map([...searchedHits].map(([at, found]) => [searchedProteinAt[at] ?? at, found]));
   const parts = [];
   for (const chain of searchChains) {
@@ -450,9 +450,9 @@ if (searchChains.length > 0) {
   extraSlotParts.push(parts);
 }
 if (extraSlotParts.length > 0) {
-  const { buildTemplate } = await import(`${repo}/web/fold/input/template-source.js`);
-  const { templatePolicyFor } = await import(`${repo}/web/shared/af3/dialect.js`);
-  const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/web/shared/af3/featurise/template-input.js`);
+  const { buildTemplate } = await import(`${repo}/js/fold/input/template-source.js`);
+  const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
+  const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");
   const tokenOfResidue = new Int32Array(batch.chainOfResidue.length).fill(-1);
   batch.residueOfToken.forEach((residue, token) => {
@@ -483,13 +483,13 @@ if (extraSlotParts.length > 0) {
 }
 // (Protenix, Mol-1, OpenDDE: each chain padded with zero slots - protenixSlotPadding)
 if (dialect.protenixTemplateSlots === true && slots.length > 1) {
-  const { protenixSlotPadding } = await import(`${repo}/web/shared/af3/featurise/template-input.js`);
+  const { protenixSlotPadding } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
   protenixSlotPadding(slots.map((one) => one.slot), batch.asymId).forEach((slot, k) => { slots[k].slot = slot; });
 }
 // rf3's chirality term reads the stereocentres - four dense atom slots and an ideal improper
-// dihedral each - as the page's fold does (web/webgpu/af3/fold.js)
+// dihedral each - as the page's fold does (js/webgpu/af3/fold.js)
 if (dialect.chiralCentres === true) {
-  const { chiralCentres } = await import(`${repo}/web/shared/af3/featurise/template-features.js`);
+  const { chiralCentres } = await import(`${repo}/js/shared/af3/featurise/template-features.js`);
   const chirals = chiralCentres(batch.aatype, batch.predDenseAtomMask, batch.tokens, batch.dense,
                                 batch.chiralKeys ?? null, batch.refPos ?? null);
   add("chiral.centers", Int32Array.from(chirals.centers));
@@ -508,7 +508,7 @@ if (dialect.chiralCentres === true) {
   const width = dialect.boltz2TemplateFeatures ? 109 : dialect.rosettafold3TemplateFeatures ? 66
     : dialect.fusedTemplateLayout ? dialect.fusedTemplateLayout.distogramBins + 1 + 2 * dialect.fusedTemplateLayout.restypes + 4 : 0;
   const { fusedTemplateFeatures, fusedTemplateFeaturesSparse, sparseTemplateFeatures } =
-    fused ? await import(`${repo}/web/shared/af3/featurise/template-fused-features.js`) : {};
+    fused ? await import(`${repo}/js/shared/af3/featurise/template-fused-features.js`) : {};
   if (slots.length > TEMPLATES) throw new Error(`${slots.length} template slots; every family folds with at most ${TEMPLATES}`);
   const passes = [];
   if (dialect.templateFeatureMeanOnePass === true) {
@@ -516,7 +516,7 @@ if (dialect.chiralCentres === true) {
     let features = fusedTemplateFeatures(undefined, batch.tokens, width, dialect, undefined, false);
     if (present.length > 0) {
       features = fusedTemplateFeatures(present[0].slot, batch.tokens, width, dialect, present[0].mask, false);
-      // (each pair from the first slot that covers it - web/webgpu/af3/trunk/template.js, colabfold-cpp 90c1397)
+      // (each pair from the first slot that covers it - js/webgpu/af3/trunk/template.js, colabfold-cpp 90c1397)
       for (const more of present.slice(1)) {
         const f = fusedTemplateFeatures(more.slot, batch.tokens, width, dialect, more.mask, false);
         for (let pair = 0; pair < batch.tokens * batch.tokens; pair += 1) {
@@ -560,7 +560,7 @@ if (dialect.chiralCentres === true) {
       // the feature columns sparse - a row's nonzero (column, value) pairs, K the most any row has, the rest -1 - and
       // scattered back on the device into the dense matrix the projection reads: dense they were 108 floats a pair
       // in every pass, an empty one included (protenix2 at 1,020 tokens: a 1.3 GB input and 4.9 s of export)
-      // (the page's own sparse form - web/webgpu/af3/trunk/template.js, sparseTemplateFeatures - split into the
+      // (the page's own sparse form - js/webgpu/af3/trunk/template.js, sparseTemplateFeatures - split into the
       // native port's columns and values)
       const gap = (pass.emptyAatype ?? 0) !== 0;
       const packed = pass.features !== undefined ? sparseTemplateFeatures(pass.features, width)
@@ -613,11 +613,11 @@ if (dialect.chiralCentres === true) {
   add("template.featureWidth", width);
   add("template.outerResidual", dialect.templateStackOuterResidual === true);
 }
-// The PDB's records as the page writes them (web/webgpu/af3/fold.js toPdb: chains, HETATM ligands under
+// The PDB's records as the page writes them (js/webgpu/af3/fold.js toPdb: chains, HETATM ligands under
 // their codes, modified residues, CONECT), with each atom's dense slot as its x coordinate so the
 // native writer knows which coordinates go where.
 try {
-  const { toPdb } = await import(`${repo}/web/shared/af3/structure/pdb.js`);
+  const { toPdb } = await import(`${repo}/js/shared/af3/structure/pdb.js`);
   const slots = new Float32Array(batch.tokens * batch.dense * 3);
   for (let i = 0; i < batch.tokens * batch.dense; i += 1) slots[i * 3] = i;
   // (and the job's declared bonds as LINK records: the native writer copies them, so the fold's PDB draws them)

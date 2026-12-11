@@ -1,4 +1,4 @@
-// Generate web/shared/af3/featurise/standard-components.js - the CCD entries of the 20 standard amino acids and the 8
+// Generate js/shared/af3/featurise/standard-components.js - the CCD entries of the 20 standard amino acids and the 8
 // standard nucleotides, cut down to what parseCcdComponent reads - from ccd/components.cif. Hydrogens are kept: rf3's
 // declared-bond charge counts the bonds an atom still has, a hydrogen's among them.
 //
@@ -8,7 +8,7 @@
 // covalent_modifications: af3-any-model's atomize_ligand_bonded), and then needs the residue's own atoms and bonds,
 // which the reference conformer tables do not carry.
 import { readFileSync, writeFileSync } from "node:fs";
-import { loopOf } from "../web/shared/af3/featurise/ccd-component.js";
+import { loopOf } from "../js/shared/af3/featurise/ccd-component.js";
 
 const repo = new URL("..", import.meta.url).pathname;
 const source = process.argv[2] ?? `${repo}ccd/components.cif`;
@@ -54,10 +54,10 @@ const module = [
   "});",
   "",
 ].join("\n");
-writeFileSync(`${repo}web/shared/af3/featurise/standard-components.js`, module);
-console.log(`wrote web/shared/af3/featurise/standard-components.js (${module.length} bytes, ${CODES.length} components)`);
+writeFileSync(`${repo}js/shared/af3/featurise/standard-components.js`, module);
+console.log(`wrote js/shared/af3/featurise/standard-components.js (${module.length} bytes, ${CODES.length} components)`);
 
-// ...and web/shared/af3/featurise/modified-parents.js: every CCD component of a PEPTIDE type whose parent
+// ...and js/shared/af3/featurise/modified-parents.js: every CCD component of a PEPTIDE type whose parent
 // (_chem_comp.mon_nstd_parent_comp_id) is one of the 20 amino acids - the modified residues a template's HETATM
 // records may hold, and the residue AF3 reads each as (SEP -> SER)
 const AMINO = new Set(CODES.slice(0, 20));
@@ -79,5 +79,5 @@ const parentModule = [
   `export const MODIFIED_PARENTS = Object.freeze(${JSON.stringify(parents)});`,
   "",
 ].join("\n");
-writeFileSync(`${repo}web/shared/af3/featurise/modified-parents.js`, parentModule);
-console.log(`wrote web/shared/af3/featurise/modified-parents.js (${parentModule.length} bytes, ${Object.keys(parents).length} parents)`);
+writeFileSync(`${repo}js/shared/af3/featurise/modified-parents.js`, parentModule);
+console.log(`wrote js/shared/af3/featurise/modified-parents.js (${parentModule.length} bytes, ${Object.keys(parents).length} parents)`);

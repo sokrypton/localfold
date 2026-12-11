@@ -1,4 +1,4 @@
-import { currentDevice, memorySnapshot, memoryTotals } from "../web/fold/index.js";
+import { currentDevice, memorySnapshot, memoryTotals } from "../js/fold/index.js";
 
 /**
  * What a fold spent, phase by phase, behind a footer button.
@@ -20,7 +20,7 @@ import { currentDevice, memorySnapshot, memoryTotals } from "../web/fold/index.j
  * allocator already keeps.
  *
  * 🔴 THE MEMORY IS THE DEVICE'S OWN ACCOUNTING, NOT A GUESS. See
- * web/webgpu/runtime/device-memory.js: `residentBytes` is what is on the device now,
+ * js/webgpu/runtime/device-memory.js: `residentBytes` is what is on the device now,
  * pooled buffers included, and `peakBytes` is the high-water mark. Both are
  * exact - the allocator counts every buffer before it creates it - and the
  * per-label breakdown is what says which tensor to blame.
