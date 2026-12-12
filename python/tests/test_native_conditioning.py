@@ -10,7 +10,7 @@ import threading
 
 import pytest
 np = pytest.importorskip("numpy")
-pytest.importorskip('alphafold3')
+pytest.importorskip('alphafold3.common.annotated_cif')
 from alphafold3.common import annotated_cif as ac, folding_input as fi
 from alphafold3.constants import residue_names
 from atomworks.io import CIFWriteConfig, atom_array_to_file
