@@ -764,7 +764,7 @@ class Worker:
                                            f"--family={family}", "--fold", "--fast",
                                            *esm], residues)
             at = time.time()
-            featurise([featuriser("af3-featurise"), inputs, "--no-weights", dialect, f"--job={job_path}",
+            featurise([featuriser("af3-featurise"), inputs, "--no-weights", "--wide-tokens", dialect, f"--job={job_path}",
                        f"--max-msa={requested}", *flags, *local_ccd()], "featurising", log, live)
             dev("featurising" + (" and the MMseqs2 search" if mode == "search" else ""), (time.time() - at) * 1000, begin=at)
             steps = int((job.get("schedule") or {}).get("steps") or controls.get("af3-count") or 0)
