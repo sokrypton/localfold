@@ -91,6 +91,8 @@ def test_close_only_waits_for_transient_nfs_root(runtime, monkeypatch, case):
 
     with monkeypatch.context() as patch:
         patch.setattr(os, 'rmdir', rmdir)
+        # Python 3.8 pathlib captures os.rmdir at import time.
+        patch.setattr(bridge.Path, 'rmdir', lambda path: rmdir(path))
         patch.setattr(bridge.time, 'monotonic', lambda: clock[0])
         patch.setattr(bridge.time, 'sleep', sleep)
         if case in ('vanished', 'empty'):
