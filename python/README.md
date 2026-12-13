@@ -102,17 +102,26 @@ matching the page and worker. Explicit count arguments override those defaults.
 `reference_mode=True` / `--reference-mode` opts into the FP32 reference
 qualification settings; it is not an accuracy or cross-engine parity guarantee.
 
-For repeated inputs, keep the native process and weights resident:
+For repeated inputs, keep the native process and weights resident, optionally
+starting the GPU server eagerly and pipelining batches:
 
 ```python
 from localfold.annotated_cif import ModelRunner
 
 with ModelRunner('alphafold3', '/weights/af3', ccd='/data/components.cif') as runner:
-    runner.fold('input.cif', 'output', seed=1)
+    runner.start()
+    runner.fold('input.cif', 'output', seeds=[1, 2], num_diffusion_samples=5)
+    runner.fold_batch([
+        {'source': 'a.cif', 'output_dir': 'out_a', 'num_diffusion_samples': 5},
+        {'source': 'b.cif', 'output_dir': 'out_b', 'num_diffusion_samples': 5},
+    ])
 ```
 
-`fold()` also accepts ordinary `.json` requests and sequence-only JSON-mode
-CIFs. Omitting `seed` preserves the request's seed; `--seed` overrides it.
+`fold()` and `fold_batch()` also accept ordinary `.json` requests and sequence-only JSON-mode
+CIFs. Omitting `seed`/`seeds` preserves the request's seed(s); `--seed` / `--seeds` override them.
+On AF3-family ports, multiple `seeds` and `num_diffusion_samples > 1` execute natively in one
+batched diffusion call (`--seeds` / `--samples`), ranking all samples and writing `<name>_ranking_scores.csv`.
+`fold_batch()` overlaps CPU prepare/featurise and output finalisation with resident GPU folding.
 Structural CIFs can supply paired/unpaired MSAs, direct template CIFs with
 query/template mappings, contact/pocket constraints and named crosslinkers
 through the shared `folding_input` controls category. Coordinate targets can
@@ -153,7 +162,7 @@ native topology without changing coordinates. `physicality=` / `--physicality` s
 
 Coordinate templates on ESMFold2 and BioEmu2 are refused. The existing native
 refusals for MSE-as-modification and ESMFold2 job MSAs remain, as does the
-one-seed-per-request limit. Shared source supports CUDA and Metal builds;
+one-seed-per-request limit on non-AF3 ports. Shared source supports CUDA and Metal builds;
 installed inference and accuracy qualification of this new boundary are pending.
 
 `bin_dir` / `--bin-dir` and `featurise_dir` / `--featurise-dir` support a built
