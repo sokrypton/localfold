@@ -28,6 +28,18 @@ def test_directory_is_not_an_executable(tmp_path):
         runtime.featurisers(tmp_path, tmp_path)
 
 
+def test_failed_setup_releases_private_directory(tmp_path, monkeypatch):
+    from localfold import annotated_cif
+
+    monkeypatch.setattr(annotated_cif.tempfile, 'tempdir', str(tmp_path))
+    ccd = tmp_path / 'components.cif'
+    ccd.touch()
+    with pytest.raises(FileNotFoundError, match='cf-fetch') as error:
+        annotated_cif.ModelRunner('af3', tmp_path, bin_dir=tmp_path, ccd=ccd)
+    # Keep the traceback alive so garbage collection cannot hide a leaked directory.
+    assert error.traceback and list(tmp_path.iterdir()) == [ccd]
+
+
 def test_help_does_not_import_optional_dependencies():
     script = """
 import sys

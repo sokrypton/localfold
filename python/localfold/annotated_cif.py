@@ -160,9 +160,13 @@ class ModelRunner:
                                              num_diffusion_samples=num_diffusion_samples)]
         self._temporary = tempfile.TemporaryDirectory(prefix="localfold-annotated-")
         self.directory = Path(self._temporary.name)
-        self.featurise_dir = runtime.featurisers(self.directory, self.bin_dir, featurise_dir)
-        self.log_path = self.directory / "server.log"
-        self.log = self.log_path.open("w")
+        try:
+            self.featurise_dir = runtime.featurisers(self.directory, self.bin_dir, featurise_dir)
+            self.log_path = self.directory / "server.log"
+            self.log = self.log_path.open("w")
+        except BaseException:
+            self._temporary.cleanup()
+            raise
         self.serial = 0
         self.process = None
         self.command = [str(self.bin_dir / f"cf-{self.port}"), "-", *bundles, *flags,
