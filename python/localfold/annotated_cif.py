@@ -297,12 +297,13 @@ class ModelRunner:
 
     def _run_gpu(self, prepared: dict) -> None:
         """Submit one prepared request to the resident GPU server under self._lock."""
+        lines = [str(prepared["data"]), f"--out={prepared['destination']}", *prepared["job_flags"]]
+        if any("\n" in line for line in lines):
+            raise ValueError("Native job arguments cannot contain newlines")
         with self._lock:
-            # Invalid input is refused before the resident GPU process starts.
             self._start()
             self.serial += 1
             request = self.directory / f"{self.serial:08}"
-            lines = [str(prepared["data"]), f"--out={prepared['destination']}", *prepared["job_flags"]]
             request.with_suffix(".tmp").write_text("\n".join(lines) + "\n")
             request.with_suffix(".tmp").rename(request.with_suffix(".job"))
             done_path = request.with_suffix(".done")

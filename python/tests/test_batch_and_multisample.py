@@ -297,12 +297,16 @@ def test_run_gpu_cleans_done_log_and_finds_early_error(tmp_path, monkeypatch):
             "        stem = p.with_suffix('')\n"
             "        p.unlink()\n"
             "        stem.with_suffix('.log').write_text('Error: out of GPU memory\\n' + ('x' * 6000))\n"
-            "        stem.with_suffix('.done').write_text('1')\n"
+            "        stem.with_suffix('.tmp').write_text('1')\n"
+            "        stem.with_suffix('.tmp').rename(stem.with_suffix('.done'))\n"
             "    time.sleep(0.01)\n"
         )
         runner.command = [sys.executable, "-u", "-c", script]
         runner.timeout = 5
         prepared = {"data": tmp_path, "destination": tmp_path / "out.cif", "job_flags": []}
+        with pytest.raises(ValueError, match="newline"):
+            runner._run_gpu(dict(prepared, destination=tmp_path / "two\nlines.cif"))
+        assert runner.process is None
         with pytest.raises(RuntimeError, match="out of GPU memory"):
             runner._run_gpu(prepared)
         assert not list(runner.directory.glob("*.done"))
