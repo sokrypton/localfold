@@ -257,6 +257,17 @@ def test_fold_batch_redteam_producer_error_and_malformed_requests(tmp_path, monk
             assert isinstance(error, (TypeError, RuntimeError, OSError)) and ok is None
 
 
+def test_cli_rejects_invalid_seeds_before_setup(monkeypatch, capsys):
+    from localfold.cli import fold
+
+    args = ["fold", "in", "out", "--model=x", "--model-dir=x", "--ccd=x"]
+    for flags in (["--seed=-1"], ["--seeds=0,-1"], ["--seeds=1,1"], ["--seed=0", "--seeds=1"], ["--seeds=1,"]):
+        monkeypatch.setattr(sys, "argv", args + flags)
+        with pytest.raises(SystemExit) as error:
+            fold()
+        assert error.value.code == 2 and "seed" in capsys.readouterr().err.splitlines()[-1]
+
+
 def test_seed_validation_and_glob_metachar_sidecars(tmp_path, monkeypatch):
     with _make_stub_runner(tmp_path, monkeypatch, model="af3") as runner:
         for bad in ({"seed": -1}, {"seeds": [-1, 2]}, {"seeds": [1, 1]}, {"seeds": "12"}, {"seed": 1, "seeds": [1]}):

@@ -61,16 +61,15 @@ def fold():
     parser.add_argument("--reference-mode", action="store_true", help="Use the explicit FP32 reference qualification settings")
     parser.add_argument("--physicality", default="high_quality", choices=("high_quality", "no_violations", "high_quality_per_residue", "no_filter"))
     args = parser.parse_args()
-    seeds = None
-    if args.seeds is not None:
-        parts = [part.strip() for part in args.seeds.split(",")]
-        if not parts or any(not part for part in parts):
-            parser.error("--seeds must be a comma-separated list of non-negative integers")
-        try:
-            seeds = [int(part) for part in parts]
-        except ValueError:
-            parser.error("--seeds must be a comma-separated list of non-negative integers")
-    from .annotated_cif import ModelRunner
+    from .annotated_cif import ModelRunner, _validate_seeds
+    try:
+        seeds = None if args.seeds is None else [int(part.strip()) for part in args.seeds.split(",")]
+    except ValueError:
+        parser.error("--seeds must be a comma-separated list of non-negative integers")
+    try:
+        _validate_seeds(args.seed, seeds)
+    except ValueError as exc:
+        parser.error(str(exc))
     with ModelRunner(args.model, args.model_dir, ccd=args.ccd, bin_dir=args.bin_dir,
                      featurise_dir=args.featurise_dir, esmc_dir=args.esmc_dir, esm_dir=args.esm_dir,
                      num_recycles=args.num_recycles, num_sampling_steps=args.num_sampling_steps,
