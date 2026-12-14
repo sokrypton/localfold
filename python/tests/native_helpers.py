@@ -15,7 +15,12 @@ def native_binary():
 
 
 def run_native(*args):
-    result = subprocess.run([str(native_binary()), *map(str, args)], capture_output=True, text=True)
+    binary = native_binary()
+    # The wheel's cf-fetch dispatches port tools by argv[0], like the runner's symlinks.
+    argv = list(map(str, args))
+    if not argv[0].endswith('-featurise'):
+        argv.insert(0, str(binary))
+    result = subprocess.run(argv, executable=binary, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 
