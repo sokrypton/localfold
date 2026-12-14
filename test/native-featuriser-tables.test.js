@@ -1,19 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "../js/test/harness.js";
 
-/**
- * cuda/cpp/featurise/bundles.inc and crosslinkers.inc are GENERATED from the page's registry and crosslinker table
- * (tables.inc and dialects.inc were too, until the split: colabfold-cpp maintains them now). Before the split, tables.inc
- * was generated from the JavaScript featuriser's own data - the reference conformers, the
- * element symbols, the MSA alphabet and every family's featuriser conventions (tools/gen-native-featuriser-tables.mjs)
- * - so the native featurisers build what the page builds. A change to any of those without regenerating leaves the
- * native side on the old data while every fold still runs; this fails instead. (The featurisers themselves are held
- * to the JavaScript byte for byte by tools/check-native-featuriser.py.)
- */
+// Compare both pinned releases byte for byte. A missing or extra bundle is a failure.
 describe("the native featurisers' generated tables", () => {
-  it("are current with the JavaScript they are generated from", () => {
-    const run = spawnSync(process.execPath, [...process.execArgv, "tools/gen-native-featuriser-tables.mjs", "--check"],
-                          { cwd: new URL("..", import.meta.url), encoding: "utf8" });
-    expect(`${run.status} ${run.stdout}${run.stderr}`.trim()).toBe("0 cuda/cpp/featurise/bundles.inc and crosslinkers.inc are current");
-  });
+  for (const port of ["cuda", "metal"]) {
+    it(`match the JavaScript registry for ${port}`, () => {
+      const args = [...process.execArgv, "tools/gen-native-featuriser-tables.mjs", "--check"];
+      if (port === "metal") args.push("--metal");
+      const run = spawnSync(process.execPath, args, { cwd: new URL("..", import.meta.url), encoding: "utf8" });
+      expect(`${run.status} ${run.stdout}${run.stderr}`.trim()).toBe(`0 ${port}/cpp/featurise/bundles.inc and crosslinkers.inc are current`);
+    });
+  }
 });

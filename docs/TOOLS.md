@@ -50,7 +50,7 @@ go through CDP, and the deploy.
 - **`entity-popup.py`** - Measure the entity popup as the template source is changed.
 - **`fold-in-page.py`** - Drive a REAL fold in the real page, and report what the frames carry.
 - **`fold-in-safari.py`** - Fold in the real page in the REAL Safari, through safaridriver's WebDriver HTTP API.
-- **`gen-native-featuriser-tables.mjs`** - Generate cuda/cpp/featurise/bundles.inc and crosslinkers.inc - the data the native weight fetch and crosslinks read, from the JavaScript they mirror (tables.inc and dialects.inc were generated here too until the split; colabfold-cpp maintains them now).
+- **`gen-native-featuriser-tables.mjs`** - Generate bundles.inc and crosslinkers.inc for CUDA (default) or Metal (--metal).
 - **`gen-standard-components.mjs`** - Generate js/shared/af3/featurise/standard-components.js - the CCD entries of the 20 standard amino acids and the 8 standard nucleotides, cut down to what parseCcdComponent reads - from ccd/components.cif. Hydrogens are kept: rf3's declared-bond charge counts the bonds an atom still has, a hydrogen's among them.
 - **`heatmap-panel.py`** - Do the heatmap panel's tabs appear, and does OUR map format reach them?
 - **`mobile-layout.py`** - index.html at real phone widths: it must FIT, not merely not overflow.

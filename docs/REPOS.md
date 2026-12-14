@@ -132,7 +132,9 @@ This is the tightest coupling of all, and it runs both ways.
 - **Generated from colabfold-js into colabfold-cpp:** `tools/gen-native-featuriser-tables.mjs` (in LocalFold) writes
   `cpp/featurise/bundles.inc` (the weight bundles and their pinned Hugging Face remotes, from
   `js/shared/bundles/manifests/index.js`) and `crosslinkers.inc` (from `js/shared/chem/crosslinkers.js`).
-  `test/native-featuriser-tables.test.js` fails when they are stale. Re-generate, commit in `cpp/`, push through
+  The CUDA pin includes one more entry from [the Helico release](https://github.com/sokrypton/localfold/commit/8b23ad84b6d3775d1be6c2de1404d02588dbaf35).
+  Remove the temporary entry when the browser pin includes it. Run `--check` for CUDA and `--metal --check` for Metal.
+  `test/native-featuriser-tables.test.js` checks both ports. Re-generate, commit in `cpp/`, push through
   `dev/check_cpp.sh`, bump both port pins, then LocalFold's.
 - **Maintained in colabfold-cpp now:** `tables.inc` and `dialects.inc` (conformers, per-family conventions) were
   generated here until the split and are edited in colabfold-cpp directly.
