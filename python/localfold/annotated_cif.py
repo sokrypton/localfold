@@ -4,12 +4,13 @@ from __future__ import annotations
 import errno
 import json
 import os
-import queue
 import re
 import subprocess
 import tempfile
 import threading
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
@@ -413,111 +414,43 @@ class ModelRunner:
                     errors[idx] = exc
             return errors
 
-        sentinel = object()
-        prepared_q: queue.Queue[object] = queue.Queue(maxsize=1)
-        finalize_q: queue.Queue[object] = queue.Queue(maxsize=1)
-        abort = threading.Event()
-        cancelled = threading.Event()
+        def prepare(item):
+            # items contains our private copies, so consuming this option is safe.
+            save_full = bool(item.pop("save_full_outputs", True))
+            return self._prepare(**item), save_full
 
-        def put_cancellable(q: queue.Queue[object], item: object, stop_check: Callable[[], bool]) -> bool:
-            while not stop_check():
-                try:
-                    q.put(item, timeout=0.05)
-                    return True
-                except queue.Full:
-                    pass
-            return False
-
-        def producer() -> None:
+        def finish_write():
+            if pending_write is None:
+                return
+            index, future = pending_write
             try:
-                for idx, item in enumerate(items):
-                    if cancelled.is_set() or (abort.is_set() and not continue_on_error):
-                        break
-                    opts = dict(item)
-                    save_full = True
-                    try:
-                        save_full = bool(opts.pop("save_full_outputs", True))
-                        source = opts.pop("source")
-                        output_dir = opts.pop("output_dir")
-                        prepared = self._prepare(source, output_dir, **opts)
-                        put_cancellable(prepared_q, (idx, prepared, save_full, None),
-                                        lambda: cancelled.is_set() or (abort.is_set() and not continue_on_error))
-                    except Exception as exc:
-                        # Record error BEFORE signaling abort so fast-fail can never drop it.
-                        errors[idx] = exc
-                        if not continue_on_error:
-                            abort.set()
-                            break
-                        put_cancellable(prepared_q, (idx, None, save_full, exc), cancelled.is_set)
-            finally:
-                put_cancellable(prepared_q, sentinel, cancelled.is_set)
+                future.result()
+            except Exception as exc:
+                if not continue_on_error:
+                    raise
+                errors[index] = exc
 
-        def finalizer() -> None:
-            while True:
-                entry = finalize_q.get()
-                if entry is sentinel:
-                    return
-                idx, prepared, save_full = entry
-                if cancelled.is_set() or (abort.is_set() and not continue_on_error):
-                    continue
+        # Keep at most two preparations and one finalization outstanding. Observe
+        # each future on the caller thread, including the last write in the batch.
+        pending_write = None
+        with ThreadPoolExecutor(max_workers=1) as prep, ThreadPoolExecutor(max_workers=1) as writer:
+            upcoming = deque(prep.submit(prepare, item) for item in items[:2])
+            for idx in range(len(items)):
+                current = upcoming.popleft()
+                if idx + 2 < len(items):
+                    upcoming.append(prep.submit(prepare, items[idx + 2]))
                 try:
-                    self._finalize(prepared, save_full_outputs=save_full)
-                except Exception as exc:
-                    errors[idx] = exc
-                    if not continue_on_error:
-                        abort.set()
-
-        prod_thread = threading.Thread(target=producer, name="localfold-prepare", daemon=True)
-        fin_thread = threading.Thread(target=finalizer, name="localfold-finalize", daemon=True)
-        prod_thread.start()
-        fin_thread.start()
-        try:
-            while True:
-                entry = prepared_q.get()
-                if entry is sentinel:
-                    break
-                idx, prepared, save_full, prep_exc = entry
-                if prep_exc is not None:
-                    errors[idx] = prep_exc
-                    if not continue_on_error:
-                        abort.set()
-                        break
-                    continue
-                if abort.is_set() and not continue_on_error:
-                    break
-                try:
+                    prepared, save_full = current.result()
                     self._run_gpu(prepared)
                 except Exception as exc:
-                    errors[idx] = exc
                     if not continue_on_error:
-                        abort.set()
-                        break
+                        finish_write()  # An earlier request may already have failed.
+                        raise
+                    errors[idx] = exc
                     continue
-                if not put_cancellable(finalize_q, (idx, prepared, save_full), lambda: not fin_thread.is_alive()):
-                    break
-        except BaseException:
-            cancelled.set()
-            abort.set()
-            raise
-        finally:
-            if prod_thread.is_alive():
-                abort.set()
-                # Drain prepared_q while producer is alive so it never blocks on put().
-                while prod_thread.is_alive():
-                    try:
-                        drained = prepared_q.get(timeout=0.05)
-                        if drained is sentinel:
-                            break
-                    except queue.Empty:
-                        pass
-            put_cancellable(finalize_q, sentinel, lambda: not fin_thread.is_alive())
-            prod_thread.join()
-            fin_thread.join()
-
-        if not continue_on_error:
-            for exc in errors:
-                if exc is not None:
-                    raise exc
+                finish_write()
+                pending_write = idx, writer.submit(self._finalize, prepared, save_full_outputs=save_full)
+            finish_write()
         return errors
 
     def close(self) -> None:

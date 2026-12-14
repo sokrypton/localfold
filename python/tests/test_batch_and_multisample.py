@@ -22,59 +22,61 @@ def _make_stub_runner(tmp_path, monkeypatch, model="af3"):
 
 def test_fold_batch_overlaps_prepare_gpu_and_finalize(tmp_path, monkeypatch):
     with _make_stub_runner(tmp_path, monkeypatch) as runner:
+        requests = [{"source": i, "output_dir": tmp_path / str(i)} for i in range(4)]
+        overlap = threading.Barrier(3, timeout=5)
         events = []
-        gpu_active = threading.Event()
-        overlap_seen = {"prepare_during_gpu": False, "finalize_during_gpu": False}
 
-        def fake_prepare(source, output_dir, **kwargs):
-            name = kwargs.get("name") or Path(source).stem
-            events.append(("prepare_start", name))
-            if gpu_active.is_set():
-                overlap_seen["prepare_during_gpu"] = True
-            time.sleep(0.03)
-            events.append(("prepare_end", name))
-            out = Path(output_dir)
-            out.mkdir(parents=True, exist_ok=True)
-            return {"output": out, "data": out / "native_input", "job": out / "job.json",
-                    "request_name": name, "destination": out / f"{name}_model.cif", "job_flags": []}
+        def record(stage, item):
+            # The three stages must actually run together, regardless of thread scheduling.
+            if prefetch and (stage, item) in {("prepare", 2), ("gpu", 1), ("write", 0)}:
+                overlap.wait()
+            time.sleep(0.05 if stage == "gpu" else 0.03)
+            events.append((stage, item))
+            return item
 
-        def fake_gpu(prepared):
-            name = prepared["request_name"]
-            events.append(("gpu_start", name))
-            gpu_active.set()
-            time.sleep(0.05)
-            gpu_active.clear()
-            events.append(("gpu_end", name))
+        monkeypatch.setattr(runner, "_prepare", lambda source, output_dir, **kw: record("prepare", source))
+        monkeypatch.setattr(runner, "_run_gpu", lambda item: record("gpu", item))
+        monkeypatch.setattr(runner, "_finalize", lambda item, **kw: record("write", item))
+        timings = {}
+        for prefetch in (True, False):
+            events.clear()
+            start = time.monotonic()
+            assert runner.fold_batch(requests, prefetch=prefetch) == [None] * len(requests)
+            timings[prefetch] = time.monotonic() - start
+            for stage in ("prepare", "gpu", "write"):
+                assert [item for event, item in events if event == stage] == list(range(4))
+        assert timings[True] < timings[False]
 
-        def fake_finalize(prepared, *, save_full_outputs=True):
-            name = prepared["request_name"]
-            events.append(("finalize_start", name))
-            if gpu_active.is_set():
-                overlap_seen["finalize_during_gpu"] = True
-            time.sleep(0.03)
-            events.append(("finalize_end", name))
 
-        monkeypatch.setattr(runner, "_prepare", fake_prepare)
-        monkeypatch.setattr(runner, "_run_gpu", fake_gpu)
-        monkeypatch.setattr(runner, "_finalize", fake_finalize)
+@pytest.mark.parametrize("later_error", [False, True])
+def test_fold_batch_observes_writes_in_request_order(tmp_path, monkeypatch, later_error):
+    with _make_stub_runner(tmp_path, monkeypatch) as runner:
+        writes = []
 
-        requests = [
-            {"source": tmp_path / f"in_{i}.cif", "output_dir": tmp_path / f"out_{i}", "name": f"job{i}"}
-            for i in range(4)
-        ]
-        t0 = time.monotonic()
-        errors = runner.fold_batch(requests, prefetch=True)
-        pipelined_s = time.monotonic() - t0
-        assert errors == [None, None, None, None]
-        assert sum(1 for ev, _ in events if ev == "finalize_end") == 4
-        assert overlap_seen["prepare_during_gpu"]
-        assert overlap_seen["finalize_during_gpu"]
+        def prepare(source, output_dir):
+            if later_error and source == "last":
+                raise ValueError("later input")
+            return source
 
-        t1 = time.monotonic()
-        errors_serial = runner.fold_batch(requests, prefetch=False)
-        serial_s = time.monotonic() - t1
-        assert errors_serial == [None, None, None, None]
-        assert pipelined_s < serial_s
+        def finalize(name, *, save_full_outputs):
+            writes.append((name, save_full_outputs))
+            if name == ("first" if later_error else "last"):
+                raise OSError("disk full")
+
+        monkeypatch.setattr(runner, "_prepare", prepare)
+        monkeypatch.setattr(runner, "_run_gpu", lambda _: None)
+        monkeypatch.setattr(runner, "_finalize", finalize)
+        requests = [{"source": name, "output_dir": tmp_path / name, "save_full_outputs": False}
+                    for name in ("first", "last")]
+        with pytest.raises(OSError, match="disk full"):
+            runner.fold_batch(requests)
+        first, last = runner.fold_batch(requests, continue_on_error=True)
+        if later_error:
+            assert isinstance(first, OSError) and isinstance(last, ValueError)
+            assert writes == [("first", False)] * 2
+        else:
+            assert first is None and isinstance(last, OSError)
+            assert writes == [("first", False), ("last", False)] * 2
 
 
 def test_fold_batch_continue_on_error_and_reused_dir(tmp_path, monkeypatch):
@@ -218,7 +220,7 @@ def test_fold_batch_redteam_producer_error_and_malformed_requests(tmp_path, monk
                     "request_name": name, "destination": Path(output_dir) / f"{name}_model.cif", "job_flags": []}
 
         def fake_gpu(prepared):
-            # Hold item 0 in GPU while item 1 fills prepared_q and producer fails on item 2.
+            # Hold item 0 while the next two preparations finish.
             gpu_started.set()
             prep_failed.wait(timeout=2)
 
