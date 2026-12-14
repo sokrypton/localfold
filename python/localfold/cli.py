@@ -84,9 +84,13 @@ def main():
     """`localfold <command>`: serve, or one of the ports by name (af3, af2, ef2, bioemu2, fetch)."""
     commands = {"fold": fold, "af3": af3, "af2": af2, "ef2": ef2, "bioemu2": bioemu2, "fetch": fetch}
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        sys.exit("usage: localfold serve [--port N] [--no-open]   the website on this machine, folding natively\n"
+        usage = ("usage: localfold serve [--port N] [--no-open]   the website on this machine, folding natively\n"
                  "       localfold af3|af2|ef2|bioemu2|fetch ...  a port's command (as cf-af3 ...)\n"
                  "       localfold fold --help                 native JSON and annotated CIF folding")
+        if len(sys.argv) < 2:
+            sys.exit(usage)
+        print(usage)
+        return
     name = sys.argv.pop(1)
     if name == "serve":
         from .serve import main as serve_main

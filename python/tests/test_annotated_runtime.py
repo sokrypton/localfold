@@ -28,7 +28,7 @@ def test_directory_is_not_an_executable(tmp_path):
         runtime.featurisers(tmp_path, tmp_path)
 
 
-def test_fold_help_does_not_import_optional_dependencies():
+def test_help_does_not_import_optional_dependencies():
     script = """
 import sys
 class RefuseOptional:
@@ -36,14 +36,15 @@ class RefuseOptional:
         if fullname.split('.')[0] in ('alphafold3', 'numpy', 'biotite'):
             raise AssertionError('optional dependency imported: ' + fullname)
 sys.meta_path.insert(0, RefuseOptional())
-sys.argv = ['localfold', 'fold', '--help']
+sys.argv[0] = 'localfold'
 from localfold.annotated_cif import ModelRunner
 from localfold.cli import main
 main()
 """
-    result = subprocess.run([sys.executable, '-c', script], text=True, capture_output=True)
-    assert result.returncode == 0, result.stderr
-    assert '--model-dir' in result.stdout
+    for args in (['fold', '--help'], ['-h'], ['--help']):
+        result = subprocess.run([sys.executable, '-c', script, *args], text=True, capture_output=True)
+        assert result.returncode == 0, result.stderr
+        assert ('--model-dir' if args[0] == 'fold' else 'localfold fold --help') in result.stdout
 
 
 def test_no_cuda12_dependency():
