@@ -31,6 +31,8 @@ def cif_text(fields):
         categories.setdefault(cat, {})[key] = vals
     out = 'data_prediction\n'
     for columns in categories.values():
+        if len({len(values) for values in columns.values()}) != 1:
+            raise ValueError("fixture columns have different lengths")
         out += 'loop_\n' + '\n'.join(columns) + '\n'
         for row in zip(*columns.values()):
             out += ' '.join(str(v) for v in row) + '\n'
@@ -49,6 +51,8 @@ def cif_fields(path):
         columns = []
         while i < len(tokens) and tokens[i].startswith('_'):
             columns.append(tokens[i]); result[tokens[i]] = []; i += 1
+        if not columns:
+            raise ValueError("fixture loop has no columns")
         while i < len(tokens) and tokens[i] != 'loop_':
             for key in columns:
                 result[key].append(tokens[i]); i += 1
