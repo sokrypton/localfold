@@ -50,10 +50,14 @@ def cif_fields(path):
         i += 1
         columns = []
         while i < len(tokens) and tokens[i].startswith('_'):
+            if tokens[i] in result:
+                raise ValueError(f"duplicate fixture column {tokens[i]}")
             columns.append(tokens[i]); result[tokens[i]] = []; i += 1
         if not columns:
             raise ValueError("fixture loop has no columns")
         while i < len(tokens) and tokens[i] != 'loop_':
             for key in columns:
+                if i == len(tokens) or tokens[i] == 'loop_':
+                    raise ValueError("incomplete fixture row")
                 result[key].append(tokens[i]); i += 1
     return result
