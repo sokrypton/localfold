@@ -101,6 +101,8 @@ class ModelRunner:
         self.ccd = runtime.ccd_path(ccd)
         self.environment = None  # The wheel's CUDA 13 RPATH resolves its existing cuBLAS dependency.
         self.weights = Path(model_dir).resolve()
+        if not 0 < timeout <= threading.TIMEOUT_MAX:
+            raise ValueError(f"timeout must be positive and at most {threading.TIMEOUT_MAX} seconds")
         self.timeout = timeout
         if physicality not in {"high_quality", "no_violations", "high_quality_per_residue", "no_filter"}:
             raise ValueError("Unsupported physicality mode: " + physicality)
@@ -198,14 +200,12 @@ class ModelRunner:
             while not completed():
                 if self.process.poll() is not None or time.monotonic() >= deadline:
                     detail = self.log_path.read_text(errors="replace")[-4000:]
-                    self._reset_worker()
                     raise RuntimeError(f"Native worker stopped or timed out:\n{detail}")
                 time.sleep(delay)
                 if delay < 0.005:
                     delay = min(0.005, delay * 2)
         except BaseException:
-            if self.process is not None:
-                self._reset_worker()
+            self._reset_worker()
             raise
 
     def _reset_worker(self):

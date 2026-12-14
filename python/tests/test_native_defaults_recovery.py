@@ -38,6 +38,12 @@ def test_explicit_counts_override_port(runtime, model, flag):
         assert ('--steps=17' in runner.command) == (runner.port != 'af2')
 
 
+@pytest.mark.parametrize('timeout', [0, -1, float('nan'), float('inf'), 1e100])
+def test_invalid_timeout_is_rejected_before_start(runtime, timeout):
+    with pytest.raises(ValueError, match='timeout'):
+        bridge.ModelRunner('af3', runtime / 'weights', timeout=timeout)
+
+
 @pytest.mark.parametrize('crash', [False, True])
 def test_failed_server_is_stopped_before_next_job(runtime, crash):
     with bridge.ModelRunner('af3', runtime / 'weights', timeout=.1) as runner:
