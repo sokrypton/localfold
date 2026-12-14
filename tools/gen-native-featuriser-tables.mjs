@@ -11,7 +11,7 @@
 // `npm test` (test/native-featuriser-tables.test.js) fails when the file is stale.
 import { readFileSync, writeFileSync } from "node:fs";
 
-const repo = new URL("..", import.meta.url).pathname;
+const repo = new URL("..", import.meta.url);
 const { REFERENCE_CONFORMERS, RESIDUE_TYPES } = await import(`${repo}js/shared/af3/featurise/reference-conformers.js`);
 const { DNA_CONFORMERS, RNA_CONFORMERS } = await import(`${repo}js/shared/af3/featurise/reference-conformers-nucleic.js`);
 const { DIALECTS, DIALECT_ALIASES, featuriserDialect } = await import(`${repo}js/shared/af3/dialect.js`);
@@ -192,23 +192,27 @@ const crosslinkerText = `${xl.join("\n")}\n`;
 // and their headers say LocalFold mirrors them. So this writes and checks only the two files whose source of truth is
 // still here: the page's bundle registry (bundles.inc) and the crosslinkers (crosslinkers.inc). `text` and
 // `dialectText` are still built, as the record of what the JavaScript holds.
-const outputs = [[`${repo}cuda/cpp/featurise/bundles.inc`, bundleText],
-                 [`${repo}cuda/cpp/featurise/crosslinkers.inc`, crosslinkerText]];
+const outputs = [["cuda/cpp/featurise/bundles.inc", bundleText],
+                 ["cuda/cpp/featurise/crosslinkers.inc", crosslinkerText]];
 if (process.argv.includes("--check")) {
-  let stale = false;
   for (const [target, wanted] of outputs) {
-    let current = "";
-    try { current = readFileSync(target, "utf8"); } catch { /* absent is stale */ }
-    if (current !== wanted) {
-      console.error(`${target.slice(repo.length)} is stale: run node --js-float16array tools/gen-native-featuriser-tables.mjs`);
-      stale = true;
+    let current;
+    try { current = readFileSync(new URL(target, repo), "utf8"); } catch (error) {
+      console.error(`Cannot read ${target} (${error.code}).`);
+      process.exitCode = 1;
+      continue;
     }
+    if (current === wanted) continue;
+    const actual = current.split("\n"), expected = wanted.split("\n");
+    let i = 0;
+    while (i < actual.length && actual[i] === expected[i]) i++;
+    console.error(`${target} differs from JavaScript at line ${i + 1}. Check the submodule revisions.`);
+    process.exitCode = 1;
   }
-  if (stale) process.exit(1);
-  console.log("cuda/cpp/featurise/bundles.inc and crosslinkers.inc are current");
+  if (!process.exitCode) console.log("cuda/cpp/featurise/bundles.inc and crosslinkers.inc are current");
 } else {
   for (const [target, wanted] of outputs) {
-    writeFileSync(target, wanted);
-    console.log(`wrote ${target.slice(repo.length)} (${wanted.length} bytes)`);
+    writeFileSync(new URL(target, repo), wanted);
+    console.log(`wrote ${target} (${wanted.length} bytes)`);
   }
 }

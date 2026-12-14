@@ -9,9 +9,8 @@ import { describe, expect, it } from "../js/test/harness.js";
  */
 describe("the wheel's featuriser names", () => {
   it("cover every featuriser the worker runs", () => {
-    const repo = new URL("..", import.meta.url).pathname;
-    const worker = readFileSync(`${repo}python/localfold/worker.py`, "utf8");
-    const serve = readFileSync(`${repo}python/localfold/serve.py`, "utf8");
+    const worker = readFileSync(new URL("../python/localfold/worker.py", import.meta.url), "utf8");
+    const serve = readFileSync(new URL("../python/localfold/serve.py", import.meta.url), "utf8");
     const called = [...new Set([...worker.matchAll(/featuriser\("([a-z0-9-]+)"\)/g)].map((m) => m[1]))].sort();
     const tuple = serve.match(/^FEATURISERS = \(([^)]*)\)/m);
     expect(tuple !== null).toBe(true);

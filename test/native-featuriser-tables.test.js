@@ -12,9 +12,8 @@ import { describe, expect, it } from "../js/test/harness.js";
  */
 describe("the native featurisers' generated tables", () => {
   it("are current with the JavaScript they are generated from", () => {
-    const repo = new URL("..", import.meta.url).pathname;
-    const run = spawnSync(process.execPath, [...process.execArgv, `${repo}tools/gen-native-featuriser-tables.mjs`, "--check"],
-                          { encoding: "utf8" });
+    const run = spawnSync(process.execPath, [...process.execArgv, "tools/gen-native-featuriser-tables.mjs", "--check"],
+                          { cwd: new URL("..", import.meta.url), encoding: "utf8" });
     expect(`${run.status} ${run.stdout}${run.stderr}`.trim()).toBe("0 cuda/cpp/featurise/bundles.inc and crosslinkers.inc are current");
   });
 });
