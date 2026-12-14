@@ -1,5 +1,4 @@
 """Wheel reuse and standard-library imports, without any GPU or shared-directory writes."""
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -21,6 +20,12 @@ def test_private_aliases_reuse_one_binary(tmp_path):
         assert {p.name for p in aliases.iterdir()} == {
             'af3-featurise', 'af2-featurise', 'ef2-featurise', 'bioemu2-featurise'}
         assert all(p.resolve() == target for p in aliases.iterdir())
+
+
+def test_directory_is_not_an_executable(tmp_path):
+    (tmp_path / 'cf-fetch').mkdir()
+    with pytest.raises(FileNotFoundError, match='cf-fetch'):
+        runtime.featurisers(tmp_path, tmp_path)
 
 
 def test_fold_help_does_not_import_optional_dependencies():
@@ -49,5 +54,7 @@ def test_no_cuda12_dependency():
 
 @pytest.mark.parametrize('platform', ['linux', 'darwin'])
 def test_runtime_directory_uses_the_installed_platform(monkeypatch, tmp_path, platform):
-    monkeypatch.setattr(runtime.sys, 'platform', platform)
+    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(runtime, 'BIN', str(tmp_path.parent))
+    assert runtime.runtime_directory() == tmp_path.parent
     assert runtime.runtime_directory(tmp_path) == tmp_path

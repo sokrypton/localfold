@@ -1,7 +1,6 @@
 """Actual per-request native feature isolation through one Helico runner, before GPU start."""
 import json
 import os
-from pathlib import Path
 import struct
 
 import pytest

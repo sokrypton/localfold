@@ -1,7 +1,6 @@
 """Native defaults and recovery after an actual resident-process failure."""
 import errno
 import os
-from pathlib import Path
 import sys
 
 import pytest

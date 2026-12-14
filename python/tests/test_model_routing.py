@@ -1,7 +1,6 @@
 """The resident wrapper preserves each native port's command protocol."""
 from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 import json
 import threading
 

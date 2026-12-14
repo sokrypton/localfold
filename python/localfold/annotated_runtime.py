@@ -1,7 +1,6 @@
 """Locate the existing wheel binaries without building or downloading another runtime."""
 from pathlib import Path
 import os
-import sys
 
 from . import BIN
 
@@ -14,10 +13,9 @@ def runtime_directory(explicit=None):
 
 
 def ccd_path(explicit=None):
-    value = explicit
-    if value is None or not Path(value).is_file():
+    if explicit is None or not Path(explicit).is_file():
         raise FileNotFoundError("Pass ccd= or --ccd with a full components.cif")
-    return Path(value).resolve()
+    return Path(explicit).resolve()
 
 
 def featurisers(private_directory, bin_dir, explicit=None):
@@ -25,7 +23,7 @@ def featurisers(private_directory, bin_dir, explicit=None):
     if explicit:
         return Path(explicit).resolve()
     target = bin_dir / "cf-fetch"
-    if not os.access(target, os.X_OK):
+    if not target.is_file() or not os.access(target, os.X_OK):
         raise FileNotFoundError(f"LocalFold's bundled featuriser is missing or not executable: {target}")
     directory = private_directory / "featurise"
     directory.mkdir()

@@ -3,7 +3,6 @@
 import json
 import os
 import threading
-from types import SimpleNamespace
 
 import pytest
 from native_helpers import cif_text, cif_fields, run_native, native_binary
@@ -21,7 +20,7 @@ def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outp
     if port != 'af2':
         payload.update(bondedAtomPairs=[[['X', 1, 'N'], ['Y', 1, 'C']]], bondedAtomOrders=['doub'])
     source.write_text(json.dumps(payload))
-    executable = native_binary()
+    native_binary()
     runner = bridge.ModelRunner.__new__(bridge.ModelRunner)
     runner.model, runner.port, runner.esm, runner.family = model, port, False, 'af3'
     runner.bin_dir = runner.featurise_dir = runner.weights = tmp_path
