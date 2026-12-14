@@ -394,7 +394,7 @@ class ModelRunner:
         ``fold()`` keyword arguments. Returns one ``None`` or caught ``Exception`` per
         request when ``continue_on_error=True``; otherwise raises the first error.
         """
-        items = [dict(req) for req in requests]
+        items = [dict(req) if isinstance(req, Mapping) else req for req in requests]
         if not items:
             return []
         errors: list[Exception | None] = [None] * len(items)
@@ -402,7 +402,7 @@ class ModelRunner:
         try:
             out_dirs = [os.path.normcase(str(Path(item["output_dir"]).resolve())) for item in items]
             can_pipeline = prefetch and len(items) > 1 and len(set(out_dirs)) == len(out_dirs)
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError):
             can_pipeline = False
         if not can_pipeline:
             for idx, item in enumerate(items):

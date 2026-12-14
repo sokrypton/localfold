@@ -211,6 +211,7 @@ def test_fold_batch_redteam_producer_error_and_malformed_requests(tmp_path, monk
         prep_failed = threading.Event()
 
         def fake_prepare(source, output_dir, **kwargs):
+            Path(output_dir).mkdir(exist_ok=True)
             name = kwargs["name"]
             if name == "bad":
                 gpu_started.wait(timeout=2)
@@ -247,6 +248,13 @@ def test_fold_batch_redteam_producer_error_and_malformed_requests(tmp_path, monk
         assert isinstance(errs[0], (KeyError, TypeError))
         assert isinstance(errs[1], (KeyError, TypeError))
         assert errs[2] is None
+
+        loop = tmp_path / "loop"
+        loop.symlink_to(loop)
+        broken = dict(bad_reqs[-1], output_dir=loop)
+        for bad in (None, broken):
+            error, ok = runner.fold_batch([bad, bad_reqs[-1]], continue_on_error=True)
+            assert isinstance(error, (TypeError, RuntimeError, OSError)) and ok is None
 
 
 def test_seed_validation_and_glob_metachar_sidecars(tmp_path, monkeypatch):
