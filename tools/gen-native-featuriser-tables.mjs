@@ -163,10 +163,10 @@ const bl = [
   "inline const std::vector<BundleEntry>& bundleTable() {",
   "  static const std::vector<BundleEntry> table = {",
 ];
-// CUDA already ships the Helico release from sokrypton/localfold@8b23ad84.
+// Both native pins ship the Helico release from sokrypton/localfold@8b23ad84.
 // Keep its JS manifest fields in release order until the browser pin includes it.
 const bundles = Object.entries(MODEL_BUNDLES);
-if (!metal && !Object.hasOwn(MODEL_BUNDLES, "helico")) {
+if (!Object.hasOwn(MODEL_BUNDLES, "helico")) {
   const index = bundles.findIndex(([key]) => key === "intellifold2");
   if (index < 0) throw new Error("Cannot place helico in the native bundle registry");
   bundles.splice(index, 0, ["helico", {
