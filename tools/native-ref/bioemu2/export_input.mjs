@@ -230,6 +230,16 @@ for (let s = 0; s < S; s += 1) {
   let any = false; for (let t = 0; t < T; t += 1) any = any || f.msa_mask[s * T + t] !== 0;
   nValid += any ? 1 : 0;
 }
+// the job's first modelSeed, recorded as job.seed: the port folds with it unless --seed (colabfold-cpp 632fc48)
+{
+  const seeds = json.modelSeeds;
+  const first = Array.isArray(seeds) ? seeds[0] : seeds;
+  if (first !== undefined && first !== null) {
+    const v = Number(first);
+    if (!Number.isFinite(v) || v < 0) throw new Error(`modelSeeds: ${v} is not a seed`);
+    entries.push(["m", "job.seed", Math.floor(v)]);
+  }
+}
 entries.push(["m", "meta/tokens", T], ["m", "meta/atoms", N], ["m", "meta/real_atoms", realAtoms],
              ["m", "meta/msa_rows", S], ["m", "meta/n_valid_rows", Math.max(nValid, 1)],
              ["m", "meta/mode", mode === "equilibrium" ? 1 : 0], ["m", "meta/dt", f.dt],

@@ -36,12 +36,14 @@ if (!out || out.startsWith("--") || (sequence === "" && option("job", "") === ""
 const { ccdUrl, parseCcdComponent, ligandChain } = await import("../../../js/shared/af3/featurise/ccd-component.js");
 const { nameSmilesLigands, smilesComponent } = await import("../../../js/shared/chem/component.js");
 let kinds = option("kinds", ""), jobRequest = null;
+let jobSeed;            // the job's first modelSeed, recorded as job.seed: the port folds with it unless --seed (colabfold-cpp 632fc48)
 const userComponents = new Map();
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
   const { jobFromJson } = await import("../../../js/fold/input/job-json.js");
   const { expandEntities } = await import("../../../js/fold/input/entities.js");
   const job = jobFromJson(readFileSync(option("job", ""), "utf8"));
+  jobSeed = job.seed;
   for (const note of job.notes) console.log(`job: ${note}`);
   // the page's rule (app/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
   // --a3m names an alignment instead
@@ -177,6 +179,7 @@ flt("ref_pos", f.refPos); flt("ref_charge", f.refCharge); flt("atom_mask", f.mas
 int("ref_element", f.refElement); int("ref_atom_name_chars", f.refAtomNameChars);
 int("ref_space_uid", f.refSpaceUid); int("atom_to_token", f.atomToToken);
 int("lm/ids", lm.ids); int("lm/sequence_id", lm.sequenceId); int("lm/token_to_row", lm.tokenToRow);
+if (jobSeed !== undefined) entries.push(["m", "job.seed", jobSeed]);
 entries.push(["m", "meta/tokens", T], ["m", "meta/atoms", A], ["m", "meta/lm_rows", lm.ids.length],
              ["m", "meta/classes", f.aatype.length / T]);
 
