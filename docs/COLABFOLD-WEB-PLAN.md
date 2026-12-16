@@ -74,7 +74,7 @@ The page and everything that is about serving it or connecting it to native back
 wheel), `notebooks/`, `cuda/` and `metal/` submodules, colabfold-web as a third submodule at `web/`, the site build
 (`build_site.py`, `deploy.py`), and the **integration gates** - every check that needs two repositories or the page:
 `test:featurise`, `test:standalone`, `test:native`, `test:bridge`, `test:t4-build`, `test:site`, `test:pending`,
-`test:switch`, `fold-in-page.py` and its arms, `check-job-archive.py`, the native-featuriser-tables test,
+`test:switch`, `fold-in-page.py` and its arms, `check-job-archive.py`, the native-tables drift check (`check-native-tables.mjs`),
 `check:python`, and the docs `WEB.md`, `RUNNING.md`, `REPOS.md`, `DESIGN*.md`.
 
 ### rfd4-proteina-webgpu
@@ -114,9 +114,8 @@ AlphaFold 3's refold.
    constructed paths included.
 6. **Delete the moved files from LocalFold** in the same commit that adds the submodule, so there is never a moment
    with two copies.
-7. **Generated tables:** `gen-native-featuriser-tables.mjs` reads the registry and the crosslinkers from
-   colabfold-web and writes colabfold-cpp's `bundles.inc`/`crosslinkers.inc`; it moves to colabfold-web with a
-   `--cpp=<checkout>` argument, and LocalFold's staleness test keeps checking the three pins agree.
+7. **Generated tables:** superseded 2026-12-16 - colabfold-cpp owns its tables (crosslinkers.inc generated there from
+   af3-any-model), and LocalFold's `tools/check-native-tables.mjs` holds colabfold-web's copies to them.
 
 ## The pin discipline (as for cuda/ and metal/)
 

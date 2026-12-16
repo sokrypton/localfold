@@ -44,7 +44,7 @@
     "test:bridge": "python3 tools/check-native-bridge.py",
     "test:native": "python3 tools/check-native-worker.py",
     "test:t4-build": "python3 tools/check-t4-build.py",
-    "test:featurise": "bash cuda/build.sh featurise && python3 tools/check-native-featuriser.py",
+    "test:featurise": "bash cuda/build.sh featurise && node --js-float16array tools/check-native-tables.mjs && python3 tools/check-native-featuriser.py",
     "test:standalone": "bash cuda/build.sh && python3 tools/check-standalone.py",
     "//test:pending": "A result belongs to the model that made it: switching the model row veils the structure and the map and takes the confidence numbers away, rather than leaving the previous model's answer under the new model's name. It borrows python/localfold/server.py as a FIXTURE to get a prediction onto a page without weights, and measures the veil as pixels.",
     "test:pending": "python3 tools/check-model-pending.py",

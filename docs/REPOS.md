@@ -129,13 +129,13 @@ This is the tightest coupling of all, and it runs both ways.
   C++ twin in `cuda/cpp/featurise/` on the same job and requires the **same bytes**: `model.idx`, every `model.bin`
   entry, the PDB records, and an identical refusal sentence. A featuriser change made in one language and not the
   other fails it - so a change to `js/shared/` that touches featurisation is checked here before its pin is bumped.
-- **Generated from colabfold-js into colabfold-cpp:** `tools/gen-native-featuriser-tables.mjs` (in LocalFold) writes
-  `cpp/featurise/bundles.inc` (the weight bundles and their pinned Hugging Face remotes, from
-  `js/shared/bundles/manifests/index.js`) and `crosslinkers.inc` (from `js/shared/chem/crosslinkers.js`).
-  `test/native-featuriser-tables.test.js` fails when they are stale. Re-generate, commit in `cpp/`, push through
-  `dev/check_cpp.sh`, bump both port pins, then LocalFold's.
-- **Maintained in colabfold-cpp now:** `tables.inc` and `dialects.inc` (conformers, per-family conventions) were
-  generated here until the split and are edited in colabfold-cpp directly.
+- **Owned by colabfold-cpp, never written from here:** `tables.inc` and `dialects.inc` (conformers, per-family
+  conventions) are edited there, `dialects.inc` held to af3-any-model's `model_config.py` by `featurise/check_dialects.py`;
+  `crosslinkers.inc` is generated there from af3-any-model by `featurise/gen_crosslinkers.py`. Data flows one way -
+  af3-any-model, colabfold-cpp, colabfold-js - so colabfold-js's copies are CHECKED, not generated:
+  `tools/check-native-tables.mjs` (in `test:featurise`) compares them with `featurise dump-tables`, value by value.
+  (Until 2026-12-16 LocalFold's `gen-native-featuriser-tables.mjs` wrote crosslinkers.inc and bundles.inc from the
+  JavaScript; the bundles went with LocalFold's weight bundles.)
 - **Math must match V8, not glibc:** `cpp/featurise/jsmath.h` ports V8's `sin/cos/asin/acos/atan/hypot/round`, and the
   featuriser builds with `-ffp-contract=off`, so a distance-geometry conformer comes out identical to the page's.
 - **Going forward,** new input features belong in colabfold-cpp, checked against colabfold-jax (see below), with the
@@ -232,7 +232,7 @@ All native binaries and LocalFold's worker share one cache, `~/.cache/localfold`
 | `npm test` (`test/imports-resolve.test.js`) | every import of the page, the tools and `js/` resolves in the composed tree | LocalFold |
 | `npm run test:site` | `dist/` assembles from `app/` and `js/`, and its own unresolved-import check passes | LocalFold |
 | `npm run test:featurise` | colabfold-js's JS featuriser = colabfold-cpp's C++ featurisers, byte for byte | LocalFold (builds `cuda/cpp/featurise`) |
-| `npm test` (`test/native-featuriser-tables.test.js`) | `bundles.inc`/`crosslinkers.inc` in `cuda/cpp` match colabfold-js's registry | LocalFold |
+| `npm run test:featurise` (`tools/check-native-tables.mjs`) | colabfold-js's featuriser tables match `cuda/cpp/featurise/featurise dump-tables` | LocalFold |
 | `npm run test:standalone` | each `cf-<port>` given a job = featuriser binary + port, same PDB bytes | LocalFold (builds `cuda/`) |
 | `npm run test:native` | the worker folds a reader's jobs through `cuda/` (or `metal/` on a Mac) and the real page | LocalFold |
 | `npm run test:t4-build` | the CUDA ports still compile for sm_75 | LocalFold |
