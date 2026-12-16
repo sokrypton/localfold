@@ -589,7 +589,7 @@ def main():
                 # (the native featuriser reads af3-any-model's checkpoint of the same model since colabfold-cpp ae42108 - LocalFold's
                 # bundles are not read natively - so it is handed that file's directory, where the JavaScript keeps its bundle)
                 blob = os.path.expanduser(os.path.join("~/.cache/localfold", "af3am-model_1_ptm" if family == "monomer" else "af3am-model_1_multimer_v3"))
-                nv_common = [f"--bundle={blob}", *common[1:]]
+                nv_common = [f"--weights={blob}", *common[1:]]
                 nv_code, nv_said, nv_s = run([native.replace("af3-featurise", "af2-featurise"), base + "/native", *nv_common])
             else:
                 common = ["--no-weights", f"--family={family}", f"--job={job_path}", "--max-msa=512", *args]
