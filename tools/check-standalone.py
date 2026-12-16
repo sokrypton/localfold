@@ -27,6 +27,8 @@ FIX = os.path.join(REPO, "js", "tools", "fixtures")
 JOBS = os.path.join(FIX, "af3-jobs")
 # colabfold-cuda's process flags (--ccd-dir, --msa-server, --accept-model-terms) replaced its environment variables in
 # b351032; the pinned submodule's own front end says which kind it is
+# where the ports fetch af3-any-model's files by default (cuda/cpp/featurise/fetch.h home())
+WEIGHTS = os.path.join(os.path.expanduser("~"), ".cache", "localfold")
 S6 = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE"
 
 
@@ -59,8 +61,8 @@ def standalone(port, args, out, env=None):
 
 def main():
     network = "--network" in sys.argv[1:]
-    home = REPO
-    af3 = lambda m: [f"--bundle={home}/af3am-{m}", f"--family={m}", "--fold", "--fast"]
+    home = WEIGHTS     # (where the standalone command fetched them: the two-step path reads the same directories)
+    af3 = lambda m: [f"--weights={home}/af3am-{m}", f"--family={m}", "--fold"]
     cases = [
         # name, port, input flags, model, featuriser extras, fold extras (both two-step)
         ("af3 kras (covalent ligand, job)", "af3", [f"--job={JOBS}/kras_g12c_sotorasib.json"], "af3",
@@ -68,32 +70,31 @@ def main():
         ("boltz2 6mrr + GOL + SEP3", "af3", [f"--sequence={S6}", "--ligands=GOL", "--modify=SEP@3"], "boltz2",
          ["--no-weights", "--family=boltz2"], af3("boltz2")),
         ("chai1 streptavidin (SMILES)", "af3", [f"--job={JOBS}/streptavidin_biotin_smiles.json"], "chai1",
-         ["--no-weights", "--family=chai1"], af3("chai1") + [f"--esm-bundle={home}/af3am-esm2"]),
+         ["--no-weights", "--family=chai1"], af3("chai1") + [f"--esm-weights={home}/af3am-esm2"]),
         ("af3 barnase-barstar, barnase's crystal as a template, 2 samples", "af3",
          [f"--job={JOBS}/barnase_barstar.json", "--template=" + os.path.join(FIX, "1brs-crystal.pdb") + ":A@0",
           "--samples=2"], "af3", ["--no-weights", "--family=af3"], af3("af3") + ["--samples=2"]),
-        ("af2 monomer model 3 (a delta), 1 recycle", "af2", [f"--sequence={S6}", "--recycles=1"], "model_3_ptm",
-         [f"--bundle={home}/model", "--recycles=1"], [f"--bundle={home}/model", f"--delta={home}/model-mono-3-delta", "--fast", "--recycles=1"]),
+        ("af2 monomer model 3, 1 recycle", "af2", [f"--sequence={S6}", "--recycles=1"], "model_3_ptm",
+         [f"--weights={home}/af3am-model_3_ptm", "--recycles=1"], [f"--weights={home}/af3am-model_3_ptm", "--recycles=1"]),
         ("af2 multimer barnase-barstar (job)", "af2", [f"--job={JOBS}/barnase_barstar.json"], "model_1_multimer_v3",
-         [f"--bundle={home}/model-multimer"], [f"--bundle={home}/model-multimer", "--fast"]),
+         [f"--weights={home}/af3am-model_1_multimer_v3"], [f"--weights={home}/af3am-model_1_multimer_v3"]),
         ("ef2 600M calmodulin (job, ions)", "ef2", [f"--job={JOBS}/calmodulin_4calcium.json"], "ef2-fast-600m",
-         [f"--fold-bundle={home}/model-esmfold2-int5"], [f"--fold-bundle={home}/model-esmfold2-int5", f"--esmc-bundle={home}/model-esmc-600m-int3", "--fast",
-          "--steps=64"]),      # (the per-atom floor the worker applies: four calcium ions are four atom tokens)
+         [f"--weights={home}/af3am-esmfold2_lm600m"], [f"--weights={home}/af3am-esmfold2_lm600m", f"--esmc-weights={home}/af3am-esmc_600m"]),
         ("ef2 300M 6mrr, seed 7", "ef2", [f"--sequence={S6}", "--seed=7"], "ef2-fast-300m",
-         [f"--fold-bundle={home}/model-ef2-fast-300m-int5"], [f"--fold-bundle={home}/model-ef2-fast-300m-int5", f"--esmc-bundle={home}/model-esmc-300m-int3", "--fast", "--seed=7"]),
+         [f"--weights={home}/af3am-esmfold2_lm300m"], [f"--weights={home}/af3am-esmfold2_lm300m", f"--esmc-weights={home}/af3am-esmc_300m", "--seed=7"]),
         # BioEmu2: every sample compared (an ensemble is the point), its featuriser's own flags kept off the fold's line
         ("bioemu2 6mrr + GOL + SEP3 (job), 2 samples", "bioemu2",
          [f"--job={FIX}/bioemu2/6mrr-gol-sep.json", "--samples=2", "--steps=50", "--seed=3"], "bioemu2",
-         [], [f"--weights={home}/af3am-bioemu2", "--fast", "--samples=2", "--steps=50", "--seed=3"]),
+         [], [f"--weights={home}/af3am-bioemu2", "--samples=2", "--steps=50", "--seed=3"]),
         ("bioemu2 6mrr propagated from a sample, 2 steps of 1 ns", "bioemu2",
          [f"--job={FIX}/bioemu2/6mrr.json", f"--propagate-from={FIX}/bioemu2/6mrr-sample.pdb", "--lag-ns=1",
           "--propagation-steps=2", "--samples=1", "--steps=50"], "bioemu2",
-         [], [f"--weights={home}/af3am-bioemu2", "--fast", "--samples=1", "--steps=50"]),
+         [], [f"--weights={home}/af3am-bioemu2", "--samples=1", "--steps=50"]),
         # ...steered: the standalone asks its featuriser for the steering tables, and the host's threads keep each
         # particle's arithmetic what it is, so the bytes still match
         ("bioemu2 6mrr + NAG + retinal, edm_fk, 2 particles", "bioemu2",
          [f"--job={FIX}/bioemu2/6mrr-nag-ret.json", "--sampler=edm_fk", "--samples=2", "--steps=50"], "bioemu2",
-         ["--steering"], [f"--weights={home}/af3am-bioemu2", "--fast", "--samples=2", "--steps=50", "--sampler=edm_fk"]),
+         ["--steering"], [f"--weights={home}/af3am-bioemu2", "--samples=2", "--steps=50", "--sampler=edm_fk"]),
     ]
     failed = 0
     with tempfile.TemporaryDirectory(dir="/tmp") as work:
@@ -147,8 +148,8 @@ def main():
         # --weights-dir names where the weights live (here: links to this checkout's)
         alt = os.path.join(work, "weights")
         os.makedirs(alt)
-        for d in ("model-ef2-fast-300m-int5", "model-esmc-300m-int3"):
-            os.symlink(os.path.join(REPO, d), os.path.join(alt, d))
+        for d in ("af3am-esmfold2_lm300m", "af3am-esmc_300m"):
+            os.symlink(os.path.join(WEIGHTS, d), os.path.join(alt, d))
         r = run([binary("ef2"), f"--sequence={S6}", "--model=ef2-fast-300m",
                  f"--weights-dir={alt}", f"--out={work}/h.pdb"])
         ok = r.returncode == 0 and open(f"{work}/h.pdb", "rb").read() == open(f"{work}/standalone-300m.pdb", "rb").read()
@@ -173,7 +174,7 @@ def main():
         standalone("af3", [f"--job={JOBS}/calmodulin_4calcium.json", f"--ccd={tiny}", "--steps=20", *cache], f"{work}/ccd.pdb", env)
         bare = os.path.join(work, "weights-without-ccd")    # (the RCSB arm: a weights dir with no ccd/ beside it)
         os.makedirs(bare)
-        os.symlink(os.path.join(REPO, "af3am-af3"), os.path.join(bare, "af3am-af3"))
+        os.symlink(os.path.join(WEIGHTS, "af3am-af3"), os.path.join(bare, "af3am-af3"))
         standalone("af3", [f"--job={JOBS}/calmodulin_4calcium.json", "--steps=20", f"--weights-dir={bare}"], f"{work}/rcsb.pdb")
         same = open(f"{work}/ccd.pdb", "rb").read() == open(f"{work}/rcsb.pdb", "rb").read()
         ok = same and not os.listdir(empty)
