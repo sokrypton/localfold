@@ -6,7 +6,6 @@ conditioning tensors, not GPU inference or cross-engine chemical policies.
 import json
 import os
 from pathlib import Path
-import threading
 
 import pytest
 np = pytest.importorskip("numpy")
@@ -16,7 +15,7 @@ from alphafold3.constants import residue_names
 from atomworks.io import CIFWriteConfig, atom_array_to_file
 from biotite.structure import BondType, concatenate
 from biotite.structure.info import residue
-from localfold.annotated_cif import ModelRunner
+from native_helpers import run_native
 
 SEQUENCE, HIT = 'AKGSKAAGSKGA', 'AKGSKAAGSKGG'
 
@@ -71,26 +70,15 @@ def test_native_json_cif_conditioning(tmp_path, model):
         folding_controls=dict(chains={'A': fields}, constraints=constraints, modelSeeds=[7]))
     annotated = ac.annotated_cif_to_input(source, model=model)
 
-    runner = ModelRunner.__new__(ModelRunner)
-    runner.model, runner.port, runner.esm = model, 'af3', False
-    runner.family = 'af3' if model == 'alphafold3' else model
-    runner.bin_dir = runner.featurise_dir = Path(os.environ['LOCALFOLD_TEST_FEATURISERS'])
-    runner.ccd = Path(os.environ['LOCALFOLD_TEST_CCD'])
-    runner.timeout, runner.environment = 120, None
-    runner.serial, runner._lock = 0, threading.Lock()
-    runner.directory = tmp_path / 'worker'
-    runner.directory.mkdir()
-    class StopBeforeGPU(Exception):
-        pass
-    def stop(_):
-        raise StopBeforeGPU
-    runner._start = lambda: stop(None)
     for label, inp in [('json', ordinary), ('cif', annotated)]:
-        with pytest.raises(StopBeforeGPU):
-            source = tmp_path / f'{label}.json' if label == 'json' else tmp_path / 'input.cif'
-            if label == 'json':
-                source.write_text(inp.to_json())
-            runner.fold(source, tmp_path / label)
+        source = tmp_path / f'{label}.json' if label == 'json' else tmp_path / 'input.cif'
+        if label == 'json':
+            source.write_text(inp.to_json())
+        data = tmp_path / label / 'native_input'
+        run_native('prepare-input', f'--input={source}', f'--out={data}', f'--family={model}')
+        flags = json.loads((data / 'featurise-flags.json').read_text())
+        run_native('af3-featurise', data, f'--job={data / "job.json"}', f'--family={model}',
+                   '--no-weights', '--wide-tokens', f'--ccd={os.environ["LOCALFOLD_TEST_CCD"]}', *flags)
         payload = json.loads((tmp_path / label / 'native_input/job.json').read_text())
         assert payload.get('_bondsAreTopology', False) is (label == 'cif')
         if inp.bonds_are_topology:

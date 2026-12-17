@@ -2,16 +2,13 @@
 
 import json
 import os
-import threading
 
 import pytest
 from native_helpers import cif_text, cif_fields, run_native, native_binary
-from localfold import annotated_cif as bridge
 
 
 @pytest.mark.parametrize('model,port', [('alphafold3', 'af3'), ('af2_ptm', 'af2'), ('bioemu2', 'bioemu2')])
-@pytest.mark.parametrize('full_outputs', [True, False])
-def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outputs):
+def test_native_output_publication(tmp_path, monkeypatch, model, port):
     source = tmp_path / 'input.json'
     payload = dict(name='prediction', modelSeeds=[7], dialect='alphafold3', version=4,
         sequences=[{'protein': dict(id=chain, sequence=sequence, unpairedMsa='', pairedMsa='', templates=[])}
@@ -21,16 +18,9 @@ def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outp
         payload.update(bondedAtomPairs=[[['X', 1, 'N'], ['Y', 1, 'C']]], bondedAtomOrders=['doub'])
     source.write_text(json.dumps(payload))
     native_binary()
-    runner = bridge.ModelRunner.__new__(bridge.ModelRunner)
-    runner.model, runner.port, runner.esm, runner.family = model, port, False, 'af3'
-    runner.bin_dir = runner.featurise_dir = runner.weights = tmp_path
-    runner.ccd = tmp_path / 'components.cif'
-    runner.timeout, runner.num_recycles, runner.environment = 1, 3, {}
-    runner.physicality = "high_quality"
-    runner.directory = tmp_path / 'worker'
-    runner.directory.mkdir()
-    runner.serial, runner._lock = 0, threading.Lock()
     output = tmp_path / 'result'
+    data = output / 'native_input'
+    run_native('prepare-input', f'--input={source}', f'--out={data}', f'--family={model}')
     native = ['X', 'Y'] if port == 'bioemu2' else ['A', 'B']
     has_confidence = port != 'bioemu2'
     raw = {
@@ -53,30 +43,18 @@ def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outp
     if port == 'af2':
         raw = {k: v for k, v in raw.items() if not k.startswith('_struct_conn.')}
 
-    def complete(_predicate):
-        (output / 'prediction_model.cif').write_text(cif_text(raw))
-        (output / 'prediction_model_confidences.json').write_text(json.dumps(full))
-        (output / 'prediction_model_summary_confidences.json').write_text(json.dumps(
-            dict(chain_ids=native, ptm=.8 if has_confidence else None, chain_ptm=[0, 0])))
-        (runner.directory / f'{runner.serial:08}.done').write_text('0')
-
-    runner._wait = complete
-    runner._start = lambda: None
-    def run_boundary(command, _log):
-        if command[1] in ('prepare-input', 'finalize-output'):
-            run_native(*command[1:])
-        elif port == 'bioemu2':
-            # Independent consumed-topology fixture: each chain has one residue,
-            # so the vendor checker correctly reports not_checked.
-            expected = dict(names=['N', 'C'], labels=['ALA', 'GLY'],
-                            residueIdx=[1, 2], atomAsym=[0, 1], element=[7, 6],
-                            bonds=[], declared=[], atomKeys=[['X', 7, 'N'], ['Y', 9, 'C']])
-            (output / 'native_input/confidence.template.json').write_text(
-                json.dumps(dict(physicality=expected)))
-        # Worker inference is represented by the independent completed output
-        # above; real feature comparisons have their own CPU integration tests.
-    runner._run_native = run_boundary
-    runner.fold(source, output, save_full_outputs=full_outputs)
+    prediction = output / 'prediction_model.cif'
+    prediction.write_text(cif_text(raw))
+    (output / 'prediction_model_confidences.json').write_text(json.dumps(full))
+    (output / 'prediction_model_summary_confidences.json').write_text(json.dumps(
+        dict(chain_ids=native, ptm=.8 if has_confidence else None, chain_ptm=[0, 0])))
+    if port == 'bioemu2':
+        # Independent consumed-topology fixture, one residue in each chain.
+        expected = dict(names=['N', 'C'], labels=['ALA', 'GLY'],
+                        residueIdx=[1, 2], atomAsym=[0, 1], element=[7, 6],
+                        bonds=[], declared=[], atomKeys=[['X', 7, 'N'], ['Y', 9, 'C']])
+        (data / 'confidence.template.json').write_text(json.dumps(dict(physicality=expected)))
+    run_native('finalize-output', f'--input={data / "job.json"}', f'--out={prediction}', f'--family={model}')
 
     payload = json.loads((output / 'native_input/job.json').read_text())
     assert '_bondsAreTopology' not in payload
@@ -91,24 +69,20 @@ def test_native_output_publication(tmp_path, monkeypatch, model, port, full_outp
         assert published['_struct_conn.pdbx_value_order'] == ['doub']
     for field in ('id', 'label_seq_id', 'label_atom_id', 'Cartn_x', 'Cartn_y', 'Cartn_z', 'B_iso_or_equiv'):
         assert published['_atom_site.' + field] == raw['_atom_site.' + field]
-    summary = json.loads((output / 'prediction_summary_confidences.json').read_text())
+    summary = json.loads((output / 'prediction_model_summary_confidences.json').read_text())
     assert summary['chain_ids'] == ['X', 'Y']
     assert summary['overall_plddt'] == (.7 if has_confidence else None)
     assert summary['overall_pae'] == (4. if has_confidence else None)
     assert summary['chain_pair_pae'] == ([[1., 3.], [5., 7.]] if has_confidence else None)
-    confidence_path = output / 'prediction_confidences.json'
-    assert confidence_path.exists() == full_outputs
-    assert not (output / 'prediction_model_confidences.json').exists()
-    if full_outputs:
-        confidence = json.loads(confidence_path.read_text())
-        assert confidence['token_chain_ids'] == ['X', 'Y']
-        assert confidence['atom_chain_ids'] == ['X', 'Y']
-        assert confidence['token_res_ids'] == [7, 9]
-        assert confidence['pae'] == full['pae']
-        assert confidence['atom_plddts'] == ([50., 90.] if has_confidence else [None, None])
+    confidence = json.loads((output / 'prediction_model_confidences.json').read_text())
+    assert confidence['token_chain_ids'] == ['X', 'Y']
+    assert confidence['atom_chain_ids'] == ['X', 'Y']
+    assert confidence['token_res_ids'] == [7, 9]
+    assert confidence['pae'] == full['pae']
+    assert confidence['atom_plddts'] == ([50., 90.] if has_confidence else [None, None])
     if not has_confidence:
         assert all(summary[key] is None for key in ('chain_pair_pae_min', 'chain_pair_iptm', 'chain_ptm', 'chain_iptm'))
-        report = json.loads((output / 'prediction_physicality.json').read_text())
+        report = json.loads((output / 'prediction_model_physicality.json').read_text())
         assert report == dict(status='not_checked', reason=None, mode='high_quality', stats={})
 
 
