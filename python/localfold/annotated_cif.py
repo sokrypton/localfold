@@ -34,7 +34,9 @@ def supported_models() -> tuple[str, ...]:
     return tuple(sorted(_NATIVE_AF3 | _NATIVE_ESM | {"bioemu2", "af2_ptm", "af2_multimer"}))
 
 
-def _validate_counts(*, port=None, model=None, num_recycles=None, num_sampling_steps=None, num_diffusion_samples=None) -> None:
+def _count_flags(port: str, model: str, *, num_recycles=None, num_sampling_steps=None,
+                 num_diffusion_samples=None) -> list[str]:
+    """Validate requested budgets before translating them to native flags."""
     for key, value, minimum in (("num_recycles", num_recycles, 0),
                                 ("num_sampling_steps", num_sampling_steps, 1),
                                 ("num_diffusion_samples", num_diffusion_samples, 1)):
@@ -42,10 +44,6 @@ def _validate_counts(*, port=None, model=None, num_recycles=None, num_sampling_s
             raise ValueError(f"{key} must be an integer >= {minimum}")
     if port in {"ef2", "af2", "bioemu2"} and num_diffusion_samples not in (None, 1):
         raise ValueError(f"The native {model} port accepts one sample per job")
-
-
-def _count_flags(port: str, model: str, *, num_recycles=None, num_sampling_steps=None,
-                 num_diffusion_samples=None) -> list[str]:
     flags: list[str] = []
     if num_sampling_steps is not None and port != "af2":
         flags.append(f"--steps={num_sampling_steps}")
@@ -117,9 +115,9 @@ class ModelRunner:
             num_recycles = 19 if self.esm else _REFERENCE_RECYCLES.get(self.model, 10)
         if reference_mode and num_sampling_steps is None:
             num_sampling_steps = _REFERENCE_STEPS.get(self.model, 14 if self.esm else 200)
-        _validate_counts(port=self.port, model=self.model, num_recycles=num_recycles,
-                         num_sampling_steps=num_sampling_steps,
-                         num_diffusion_samples=num_diffusion_samples)
+        count_flags = _count_flags(self.port, self.model, num_recycles=num_recycles,
+                                   num_sampling_steps=num_sampling_steps,
+                                   num_diffusion_samples=num_diffusion_samples)
         self.num_recycles = num_recycles
         self._lock = threading.Lock()
         if self.port == "af2":
@@ -132,10 +130,8 @@ class ModelRunner:
                 self.weights = next((self.weights / name for name in (selected, f"af2_{selected}")
                                      if (self.weights / name / "model.idx").is_file()), self.weights)
             bundles = [f"--weights={self.weights}"]
-            flags = ["--exact", f"--recycles={num_recycles}"] if reference_mode else []
         elif self.port == "bioemu2":
             bundles = [f"--weights={self.weights}"]
-            flags = ["--exact", f"--steps={num_sampling_steps}", f"--passes={num_recycles + 1}", "--samples=1"] if reference_mode else []
         else:
             if self.esm:
                 tower = ("esmc_600m" if self.model.endswith("lm600m") else "esmc_300m" if self.model.endswith("lm300m") else "esmc")
@@ -145,19 +141,14 @@ class ModelRunner:
                 bundles = [f"--bundle={self.weights}", f"--family={self.family}"]
                 if self.model == "chai1":
                     bundles.append(f"--esm-bundle={_companion_path(self.weights, 'esm2', esm_dir)}")
-            flags = (["--exact", "--no-fp8", "--update=euler", "--schedule=karras",
-                     f"--steps={num_sampling_steps}",
-                     f"--passes={num_recycles + 1}" if self.esm else f"--recycles={num_recycles + int(self.model == 'chai1')}",
-                     "--msa-draw=native" if self.esm else "--msa-draw=pass"] if reference_mode else [])
-            if reference_mode and self.model == "chai1":
+        # Match the page/worker unless reference settings are explicitly requested.
+        flags = ["--exact" if reference_mode else "--fast"]
+        if reference_mode and self.port in {"af3", "ef2"}:
+            flags += ["--no-fp8", "--update=euler", "--schedule=karras",
+                      "--msa-draw=native" if self.esm else "--msa-draw=pass"]
+            if self.model == "chai1":
                 flags.append("--chai-second-order")
-            if reference_mode and not self.esm:
-                flags.append(f"--samples={num_diffusion_samples}")
-        if not reference_mode:
-            # Match the page/worker: the port owns its precision, sampler and defaults.
-            flags = ["--fast", *_count_flags(self.port, self.model, num_recycles=num_recycles,
-                                             num_sampling_steps=num_sampling_steps,
-                                             num_diffusion_samples=num_diffusion_samples)]
+        flags += count_flags
         self._temporary = tempfile.TemporaryDirectory(prefix="localfold-annotated-")
         self.directory = Path(self._temporary.name)
         try:
@@ -234,9 +225,9 @@ class ModelRunner:
                  num_recycles: int | None = None, num_sampling_steps: int | None = None) -> dict:
         """Run CPU prepare-input and native featurise outside the GPU lock."""
         port = getattr(self, "port", "af3")
-        _validate_counts(port=port, model=self.model, num_recycles=num_recycles,
-                         num_sampling_steps=num_sampling_steps,
-                         num_diffusion_samples=num_diffusion_samples)
+        count_flags = _count_flags(port, self.model, num_recycles=num_recycles,
+                                   num_sampling_steps=num_sampling_steps,
+                                   num_diffusion_samples=num_diffusion_samples)
         requested_seeds = _validate_seeds(seed, seeds)
         if requested_seeds is not None and len(requested_seeds) > 1 and port != "af3":
             raise ValueError(f"The native {self.model} port accepts one seed per job")
@@ -287,9 +278,7 @@ class ModelRunner:
             job_flags.append("--seeds=" + ",".join(str(s) for s in effective_seeds))
         elif port != "af2":
             job_flags.append(f"--seed={request_seed}")
-        job_flags.extend(_count_flags(port, self.model, num_recycles=num_recycles,
-                                      num_sampling_steps=num_sampling_steps,
-                                      num_diffusion_samples=num_diffusion_samples))
+        job_flags.extend(count_flags)
         return {
             "output": output,
             "data": data,
