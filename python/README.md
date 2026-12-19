@@ -80,3 +80,52 @@ The guides for each family - inputs, options, outputs, intermediate results with
 repository: [cuda/af3](https://github.com/sokrypton/localfold/tree/main/cuda/af3),
 [cuda/af2](https://github.com/sokrypton/localfold/tree/main/cuda/af2),
 [cuda/ef2](https://github.com/sokrypton/localfold/tree/main/cuda/ef2).
+
+## Resident folding from Python
+
+The native commands accept annotated CIF and JSON inputs. `localfold.folding`
+provides a standard-library client for the same `--serve` / `--server` interface:
+
+```python
+from localfold.folding import ModelRunner
+
+with ModelRunner('alphafold3', '/weights/af3') as runner:
+    runner.fold('input.cif', 'out/model.cif', ccd='/data/components.cif',
+                seeds=[1, 2], samples=5)
+    results = runner.fold_batch([
+        dict(source='a.cif', output='a/model.cif', seed=7),
+        dict(source='b.cif', output='b/model.cif', seed=8),
+    ], continue_on_error=True)
+```
+
+Options use native names with underscores: `max_template_date` passes
+`--max-template-date`. Constructor options configure the resident model;
+request options configure one fold. Counts retain their native meaning and
+defaults. Specify companion weights with `esm_weights` (Chai) or `esmc_weights`
+(ESMFold2). `bin_dir` selects locally built binaries.
+
+The native ports prepare inputs and publish structures, confidence, ranking and
+BioEmu2 physicality sidecars. The client saves the resolved input as
+`<output_stem>_input.cif` (override with `prepared=`). File-backed controls remain
+readable after relocation. Supply precomputed alignments and resolved templates;
+unsupported chemistry, conditioning and search requests raise errors.
+
+AF3-family models support multiple seeds and samples per request. Other ports
+accept one seed; BioEmu2 also supports multiple samples. `fold_batch()` overlaps
+at most two native clients, keeps result order, and serializes requests sharing
+an output directory. With `continue_on_error=True`, each outcome is `None` or
+its exception. Use `start()` to load the model eagerly; failed workers restart
+on the next request. The context manager releases processes and temporary files.
+
+Build matching native binaries before using this development API. CPU tests:
+
+```sh
+PYTHONPATH=python python -m pytest python/tests
+python3 tools/check-python-portability.py
+```
+
+Set `LOCALFOLD_TEST_NATIVE` to the built featurizer and `LOCALFOLD_TEST_CCD` to
+`components.cif` for real native boundary tests. Conditioning tensor comparisons
+also use the JAX adapter and AtomWorks in the test environment; set
+`LOCALFOLD_TEST_FEATURISERS` to enable them. These checks complement GPU inference
+and chemistry qualification; they do not establish cross-model accuracy parity.
