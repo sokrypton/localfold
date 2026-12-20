@@ -194,6 +194,9 @@ for (const [kind, name, value] of entries) {
   offset += value.length;
 }
 closeSync(fd);
+// chain_ids.txt: the job's chain ids in asym order, one a line - what the native writers name chains by (colabfold-cpp
+// standalone.h writeChainIds); always written, empty for a --sequence input
+writeFileSync(`${out}/chain_ids.txt`, (jobRequest?.chainIds ?? []).map((id) => `${id}\n`).join(""));
 writeFileSync(`${out}/model.idx.tmp`, lines.join("\n") + "\n");
 renameSync(`${out}/model.idx.tmp`, `${out}/model.idx`);
 // the structure's records, from the page's own writer (residue and atom names, chains, HETATM, CONECT),
@@ -203,6 +206,6 @@ renameSync(`${out}/model.idx.tmp`, `${out}/model.idx`);
   const coordinates = new Float32Array(A * 3);
   for (let atom = 0; atom < A; atom += 1) { coordinates[atom * 3] = Math.floor(atom / 1000); coordinates[atom * 3 + 1] = atom % 1000; }
   writeFileSync(`${out}/pdb.template`, toPdb(f.batch, toDensePositions(f, coordinates), undefined,
-                                                    { links: jobRequest?.bonds }) + "\n");
+                                                    { links: jobRequest?.bonds, chainIds: jobRequest?.chainIds }) + "\n");
 }
 console.log(`${T} tokens, ${A} atoms (${f.liveAtoms} live), ${lm.ids.length} tower rows -> ${out}`);

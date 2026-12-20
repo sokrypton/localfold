@@ -71,6 +71,7 @@ let sequence = option("sequence", "").trim().toUpperCase();
 // The templates the job carries inline (a protein chain's `templates`, each with its mapping), lifted
 // out before the page's reader sees the job - which would otherwise carry them as nothing here
 const jobTemplates = [];
+let jobChainIds = [];                  // (the job's chain ids, for chain_ids.txt)
 let jobSeed = 0;                       // (the job's first modelSeed, unless --seed names one: colabfold-cpp 2c72d3a)
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
@@ -96,6 +97,7 @@ if (option("job", "") !== "") {
     throw new Error("the job's own alignments are AlphaFold 3's - fold it with cf-af3, or name an alignment with --a3m or --search");
   }
   sequence = request.sequence;
+  jobChainIds = request.chainIds;
 }
 const a3mPath = option("a3m", "");
 if (sequence === "" && a3mPath === "") throw new Error("--sequence or --a3m names the input");
@@ -295,6 +297,9 @@ for (const [kind, name, value] of entries) {
   offset += value.length;
 }
 closeSync(fd);
+// chain_ids.txt: the job's chain ids in asym order, one a line - what the native writers name chains by (colabfold-cpp
+// standalone.h writeChainIds); always written, empty for a --sequence input
+writeFileSync(`${out}/chain_ids.txt`, jobChainIds.map((id) => `${id}\n`).join(""));
 writeFileSync(`${out}/model.idx.tmp`, lines.join("\n") + "\n");
 renameSync(`${out}/model.idx.tmp`, `${out}/model.idx`);
 console.log(`${L} residues, ${first.msaSequences} MSA rows, ${first.extraSequences} extra, ${features.length} passes -> ${out}`);

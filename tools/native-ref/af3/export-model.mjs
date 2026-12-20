@@ -613,6 +613,9 @@ if (dialect.chiralCentres === true) {
   add("template.featureWidth", width);
   add("template.outerResidual", dialect.templateStackOuterResidual === true);
 }
+// chain_ids.txt: the job's chain ids in asym order, one a line - what the native writers name chains by (colabfold-cpp
+// standalone.h writeChainIds); always written, empty for a --sequence input
+writeFileSync(`${out}/chain_ids.txt`, (jobRequest?.chainIds ?? []).map((id) => `${id}\n`).join(""));
 // The PDB's records as the page writes them (js/webgpu/af3/fold.js toPdb: chains, HETATM ligands under
 // their codes, modified residues, CONECT), with each atom's dense slot as its x coordinate so the
 // native writer knows which coordinates go where.
@@ -621,7 +624,7 @@ try {
   const slots = new Float32Array(batch.tokens * batch.dense * 3);
   for (let i = 0; i < batch.tokens * batch.dense; i += 1) slots[i * 3] = i;
   // (and the job's declared bonds as LINK records: the native writer copies them, so the fold's PDB draws them)
-  writeFileSync(`${out}/template.pdb`, toPdb(batch, slots, null, { links: jobRequest?.bonds }) + "\n");
+  writeFileSync(`${out}/template.pdb`, toPdb(batch, slots, null, { links: jobRequest?.bonds, chainIds: jobRequest?.chainIds }) + "\n");
 } catch (error) {
   console.log(`no PDB template (${error.message}); the native writer will name residues itself`);
 }
