@@ -57,6 +57,16 @@ def _flags(options):
     return flags
 
 
+def _is_cif(path):
+    """The native ports' own test (folding_input.h isCifPath): .cif or .mmcif, optionally .gz/.zst/.xz."""
+    name = str(path).lower()
+    for ext in ('.gz', '.zst', '.xz'):
+        if name.endswith(ext):
+            name = name[:-len(ext)]
+            break
+    return name.endswith(('.cif', '.mmcif'))
+
+
 class ModelRunner:
     """One resident model, using the same options as ``cf-<port>``.
 
@@ -153,7 +163,10 @@ class ModelRunner:
         if {'serve', 'server', 'batch', 'job', 'out', 'weights', 'model'} & options.keys():
             raise ValueError('Pass source/output to fold(); model and weights belong to ModelRunner')
         output = Path(output).resolve()
-        options.setdefault('prepared', output.with_name(output.stem + '_input.cif'))
+        # A CIF job is always prepared (its annotations need it); a JSON job folds as `cf-<port> --job` does unless the
+        # caller asks for prepared=, since preparing a JSON job is a separate, stricter path.
+        if _is_cif(source):
+            options.setdefault('prepared', output.with_name(output.stem + '_input.cif'))
         command = [str(self.binary), f'--server={self.directory}',
                    *_flags(dict(job=Path(source).resolve(), out=output, **options))]
         with tempfile.TemporaryFile(mode='w+') as log:

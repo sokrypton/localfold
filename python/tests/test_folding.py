@@ -33,6 +33,15 @@ def test_request_flags_and_output_reuse(runtime, model, native):
             assert flags['max-template-date'] == '2020-01-01'
 
 
+def test_json_jobs_are_not_prepared_by_default(runtime):
+    with bridge.ModelRunner('af3', runtime, bin_dir=runtime) as runner:
+        output = runtime / 'result.cif'
+        runner.fold(runtime / 'input.json', output, seed=7)
+        assert 'prepared' not in json.loads(output.read_text())
+        runner.fold(runtime / 'input.json', output, seed=7, prepared=runtime / 'p.cif')
+        assert json.loads(output.read_text())['prepared'] == str(runtime / 'p.cif')
+
+
 @pytest.mark.parametrize('options', [dict(samples=0), dict(recycles=-1), dict(seed=True), dict(steps=1.5),
     dict(seeds=[]), dict(seeds=[1, 1]), dict(seed=1, seeds=[2]), dict(prepared='a\nb'), dict(model='af3')])
 def test_invalid_options_never_launch(runtime, monkeypatch, options):

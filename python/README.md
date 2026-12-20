@@ -105,8 +105,9 @@ defaults. Specify companion weights with `esm_weights` (Chai) or `esmc_weights`
 (ESMFold2). `bin_dir` selects locally built binaries.
 
 The native ports prepare inputs and publish structures, confidence, ranking and
-BioEmu2 physicality sidecars. The client saves the resolved input as
-`<output_stem>_input.cif` (override with `prepared=`). File-backed controls remain
+BioEmu2 physicality sidecars. For a CIF job the client saves the resolved input as
+`<output_stem>_input.cif` (override with `prepared=`); a JSON job folds as `cf-<port> --job`
+does and is prepared only when `prepared=` is given. File-backed controls remain
 readable after relocation. Supply precomputed alignments and resolved templates;
 unsupported chemistry, conditioning and search requests raise errors.
 
