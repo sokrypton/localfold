@@ -190,3 +190,13 @@ export FOLD_MATRIX_OUTPUT="$(mktemp -d)"
 
 Set `FOLD_MATRIX_CROPS=1` to run or replay only the two dimer controls,
 `context` and `bare`, with and without the full chain context, respectively.
+
+For a comparison to FastPLMs on `esmfold2_lm300m` or `esmfold2_lm600m`,
+add `--fastplms-reference` to the standalone generation command. It sets
+`--lm-dropout=0.0`, matching the experimental checkpoint configuration.
+The default CUDA command follows Biohub's processor and retains LM dropout
+on builds with [CUDA #67](https://github.com/sokrypton/colabfold-cuda/pull/67).
+Earlier builds use zero on these models and reject the explicit flag. Run
+those builds without the switch. Record the effective dropout, seed, number
+of passes, sampling steps and sample count before comparing manifests.
+Use separate output directories for controls and default runs.

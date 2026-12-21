@@ -275,3 +275,20 @@ def test_crop_context(model, tmp_path):
             np.testing.assert_array_equal(np.diff(idx[11:]), np.ones(19))
         else:
             np.testing.assert_array_equal(idx, np.array(rows) - 1)
+
+
+@pytest.mark.parametrize('model', supported_models())
+def test_fastplms_reference_options(model, monkeypatch):
+    """Check command construction only. No weights, binaries or worker."""
+    from generate_native_folds import generation_options
+    from localfold.folding import _flags
+
+    monkeypatch.delenv('ESM_WEIGHTS', raising=False)
+    monkeypatch.setenv('ESMC_WEIGHTS', '/fake/esmc')
+    assert _flags(generation_options(model)) == ['--esmc-weights=/fake/esmc']
+    if model in ('esmfold2_lm300m', 'esmfold2_lm600m'):
+        assert _flags(generation_options(model, fastplms=True)) == [
+            '--esmc-weights=/fake/esmc', '--lm-dropout=0.0']
+    else:
+        with pytest.raises(ValueError, match='FastPLMs'):
+            generation_options(model, fastplms=True)
