@@ -176,6 +176,12 @@ Missing predictions fail. For older files with no metadata, set
 Existing metadata must still match. No worker, weights or GPU are needed
 for replay.
 
+The offline reader also accepts `.mmcif` and `.bcif`, plus `.gz`, `.gzip`,
+`.xz` and `.zst` on any of the three formats. Keep a single file per stem.
+Append `.json` to its complete filename, for example
+`bare/bare_model.cif.gz.json`. The digests cover the stored bytes.
+The native generator still uses the original annotated `.cif` fixtures.
+
 ```bash
 export FOLD_MATRIX_MODEL=alphafold3
 export FOLD_MATRIX_OUTPUT=/path/to/saved/candidates

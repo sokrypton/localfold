@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from check_atomworks_matrix import LINKS, refusal
-from dev.atomworks_matrix import quality, replay
+from dev.atomworks_matrix import cif_paths, quality, replay
 from localfold.folding import supported_models
 
 MODEL = os.environ['FOLD_MATRIX_MODEL']
@@ -24,7 +24,7 @@ def prediction():
 
     def recorded(case):
         return replay.load(
-            SOURCES / f'{case}.cif', output, engine='cuda', model=MODEL,
+            cif_paths.find(SOURCES, case), output, engine='cuda', model=MODEL,
             allow_unverified=os.environ.get('FOLD_MATRIX_ALLOW_UNVERIFIED') == '1')
 
     return recorded
@@ -32,5 +32,5 @@ def prediction():
 
 @pytest.mark.parametrize('case', NAMES)
 def test_native_prediction(prediction, case, record_property):
-    source = SOURCES / f'{case}.cif'
+    source = cif_paths.find(SOURCES, case)
     quality.assess(source, prediction(case), MODEL, record_property)
