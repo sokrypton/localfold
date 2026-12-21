@@ -161,6 +161,11 @@ check indexing, topology, chain numbering, template coordinates and packed
 tensor ranges. Large binary files are discarded after each test. The suite is
 explicitly invoked so ordinary pytest discovery stays small.
 
+An additional 20 tests use the companion builder's `crops/context.cif`.
+They check a 31-residue two-chain crop, including full-sequence row offsets
+for ESM-C and ESM2. These require a build with the
+[context reader](https://github.com/sokrypton/colabfold-cpp/pull/49).
+
 For a real resident worker, use a compatible GPU, matching port binaries and
 the appropriate local weight directory. Set `LOCALFOLD_BIN` for a custom binary
 directory, and `ESM_WEIGHTS` or `ESMC_WEIGHTS` when needed for the selected port.
@@ -178,3 +183,5 @@ companion geometry and RMSD checks on supported cases. Set
 `FOLD_MATRIX_REPLAY=1` to rescore existing `<case>/<case>_model.cif` files
 under the same output directory without a model. Prediction failures remain
 visible separately from preparation or export failures.
+Set `FOLD_MATRIX_CROPS=1` to run or replay only the two dimer controls,
+`context` and `bare`, with and without the full chain context, respectively.

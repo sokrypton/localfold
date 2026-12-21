@@ -11,6 +11,11 @@ from localfold.folding import ModelRunner, supported_models
 MODEL = os.environ['FOLD_MATRIX_MODEL']
 if MODEL not in supported_models():
     raise pytest.UsageError(f'Unknown LocalFold model {MODEL!r}')
+CROPS = os.environ.get('FOLD_MATRIX_CROPS') == '1'
+NAMES = ['context', 'bare'] if CROPS else [name for name in LINKS if not refusal(MODEL, name)]
+SOURCES = Path(os.environ['ATOMWORKS_CASES'])
+if CROPS:
+    SOURCES = SOURCES / 'crops'
 
 
 @pytest.fixture(scope='module')
@@ -31,14 +36,14 @@ def prediction():
             folder = output / case
             folder.mkdir(parents=True, exist_ok=False)
             path = folder / f'{case}_model.cif'
-            runner.fold(Path(os.environ['ATOMWORKS_CASES']) / f'{case}.cif', path, ccd=ccd, seed=1)
+            runner.fold(SOURCES / f'{case}.cif', path, ccd=ccd, seed=1)
             assert (folder / f'{case}_model_input.cif').is_file()
             return path.resolve(strict=True)
 
         yield predict
 
 
-@pytest.mark.parametrize('case', [name for name in LINKS if not refusal(MODEL, name)])
+@pytest.mark.parametrize('case', NAMES)
 def test_native_prediction(prediction, case, record_property):
-    source = Path(os.environ['ATOMWORKS_CASES']) / f'{case}.cif'
+    source = SOURCES / f'{case}.cif'
     quality.assess(source, prediction(case), MODEL, record_property)

@@ -232,3 +232,46 @@ def test_native_model(model, case):
         assert result.returncode == 0, result.stderr
         check_job(folder, case, source)
         check_tensors(folder, case, model, source)
+
+
+@pytest.mark.parametrize('model', supported_models())
+def test_crop_context(model, tmp_path):
+    """A discontinuous crop of chain A followed by an untouched chain B."""
+    binary = Path(os.environ['LOCALFOLD_TEST_NATIVE']).resolve(strict=True)
+    ccd = Path(os.environ['LOCALFOLD_TEST_CCD']).resolve(strict=True)
+    source = (Path(os.environ['ATOMWORKS_CASES']) / 'crops/context.cif').resolve(strict=True)
+    result = run(binary, binary, 'prepare-input', f'--input={source}', f'--out={tmp_path}',
+                 f'--family={model}', f'--ccd={ccd}')
+    assert result.returncode == 0, result.stderr
+    job = json.loads((tmp_path / 'job.json').read_text())
+    residue_ids = [2, 3, 4, 5, 10, 11, 12, 13, 17, 18, 19]
+    positions = [x - 1 for x in residue_ids]
+    assert job['residueNumbering']['A'] == residue_ids
+    assert job['modelResidueNumbering']['A'] == positions
+    result = export(binary, ccd, model, tmp_path)
+    assert result.returncode == 0, result.stderr
+    arrays = {}
+    for line in (tmp_path / 'model.idx').read_text().splitlines():
+        kind, name, *fields = line.split()
+        if kind == 'i':
+            offset, count = map(int, fields)
+            arrays[name] = np.fromfile(tmp_path / 'model.bin', dtype='<i4', count=count, offset=4 * offset)
+
+    if model.startswith('esmfold2'):
+        # Both 20-residue ESM-C sequences include a start and end marker.
+        np.testing.assert_array_equal(arrays['lm/token_to_row'], residue_ids + list(range(23, 43)))
+        np.testing.assert_array_equal(arrays['lm/sequence_id'], [0] * 22 + [1] * 22)
+    elif model == 'chai1':
+        np.testing.assert_array_equal(arrays['esm.tokenRow'], positions + list(range(20, 40)))
+        np.testing.assert_array_equal(arrays['esm.chainLengths'], [20, 20])
+
+    rows = positions + list(range(1, 21))
+    if 'batch.residueIndex' in arrays:
+        np.testing.assert_array_equal(arrays['batch.residueIndex'], rows)
+    else:
+        idx = arrays['residue_index']
+        if model.startswith('af2_') or model == 'bioemu2':
+            np.testing.assert_array_equal(np.diff(idx[:11]), np.diff(residue_ids))
+            np.testing.assert_array_equal(np.diff(idx[11:]), np.ones(19))
+        else:
+            np.testing.assert_array_equal(idx, np.array(rows) - 1)
