@@ -140,6 +140,10 @@ same Python 3.12 environment for pytest, NumPy and Biotite. Set `JAX_TREE` to th
 checkout containing the fixture builder. The native CPU test reads the resulting
 CIFs directly and never calls JAX or loads checkpoints.
 
+The two retinal checks require the [annotated AF3 ligand fix](https://github.com/sokrypton/colabfold-cpp/pull/50).
+With the older pinned parser they expose a spurious O1 token. To verify a build
+of the fix, point `LOCALFOLD_TEST_NATIVE` at that build's `featurise` binary.
+
 From the LocalFold repository root on Linux, with submodules initialized, run
 
 ```bash
