@@ -130,3 +130,47 @@ Set `LOCALFOLD_TEST_NATIVE` to the built featurizer and `LOCALFOLD_TEST_CCD` to
 also use the JAX adapter and AtomWorks in the test environment; set
 `LOCALFOLD_TEST_FEATURISERS` to enable them. These checks complement GPU inference
 and chemistry qualification; they do not establish cross-model accuracy parity.
+
+### Optional AtomWorks matrix
+
+[35 reproducible assemblies and setup](https://github.com/sokrypton/colabfold-jax/pull/41)
+live in the companion JAX test suite. Follow its `dev/atomworks_matrix/README.md`
+through the build step and keep the environment variables exported. Use the
+same Python 3.12 environment for pytest, NumPy and Biotite. Set `JAX_TREE` to the
+checkout containing the fixture builder. The native CPU test reads the resulting
+CIFs directly and never calls JAX or loads checkpoints.
+
+From the LocalFold repository root on Linux, with submodules initialized, run
+
+```bash
+(cd cuda && bash build.sh featurise)
+export LOCALFOLD_TEST_NATIVE="$PWD/cuda/cpp/featurise/featurise"
+export LOCALFOLD_TEST_CCD="$LIBCIFPP_DATA_DIR/components.cif"
+export PYTHONPATH="$PWD/python:$JAX_TREE"
+"$JAX_TREE/.venv/bin/python" -m pytest -q python/tests/check_atomworks_matrix.py
+```
+
+The current 20 models × 35 inputs give 323 feature exports and 377 required
+refusals. A refusal must exit with status 1 and identify the expected unsupported
+feature. Both preparation and export can reject an input. Successful cases
+check indexing, topology, chain numbering, template coordinates and packed
+tensor ranges. Large binary files are discarded after each test. The suite is
+explicitly invoked so ordinary pytest discovery stays small.
+
+For a real resident worker, use a compatible GPU, matching port binaries and
+the appropriate local weight directory. Set `LOCALFOLD_BIN` for a custom binary
+directory, and `ESM_WEIGHTS` or `ESMC_WEIGHTS` when needed for the selected port.
+
+```bash
+export FOLD_MATRIX_MODEL=alphafold3
+export FOLD_MATRIX_WEIGHTS=/path/to/native/weights
+export FOLD_MATRIX_OUTPUT="$(mktemp -d)"
+"$JAX_TREE/.venv/bin/python" -m pytest -q python/tests/check_native_folds.py \
+  --junitxml="$FOLD_MATRIX_OUTPUT/quality.xml" -o junit_family=legacy
+```
+
+Repeat per model with a fresh output directory. The prediction tests use the
+companion geometry and RMSD checks on supported cases. Set
+`FOLD_MATRIX_REPLAY=1` to rescore existing `<case>/<case>_model.cif` files
+under the same output directory without a model. Prediction failures remain
+visible separately from preparation or export failures.
