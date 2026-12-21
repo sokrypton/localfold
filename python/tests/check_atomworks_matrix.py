@@ -132,7 +132,58 @@ def check_job(folder, case, source):
                                        rtol=0, atol=0.00051)
 
 
-def check_tensors(folder, case):
+def check_af3_tensors(binary, tensors, meta, source):
+    def read(key, dtype='<i4'):
+        offset, count = tensors[key]
+        return np.fromfile(binary, dtype=dtype, count=count, offset=4 * offset)
+
+    sites = CIFFile.read(source).block['atom_site']
+    chains = sites['label_asym_id'].as_array(str)
+    names = sites['label_atom_id'].as_array(str)
+    n = int(meta['batch.tokens'])
+    bonds = read('batch.bondMatrix', '<f4').reshape(n, n)
+    if source.stem in RETINAL:
+        # The CCD retains a terminal leaving O1 absent from the linked product.
+        dense = int(meta['batch.dense'])
+        chars = read('batch.refAtomNameChars').reshape(n, dense, 4)
+        ligand = [''.join(chr(v + 32) for v in row).strip()
+                  for row in chars[read('batch.asymId') == 2, 0]]
+        assert sorted(ligand) == sorted(names[chains == 'P'])
+        assert bonds[3, 7 + ligand.index('C15')] == 1
+        return
+
+    # Source rows are residue ordered, including the two modified residues
+    # expanded into 10 and 11 atom tokens in the second chain.
+    repeats = np.ones(64, dtype=int)
+    repeats[59:61] = [10, 11]
+    ids = sites['auth_seq_id'].as_array(int)[names == 'CA']
+    ids[:56] -= ids[0] - 1
+    np.testing.assert_array_equal(read('batch.features.residueIndex'), np.repeat(ids, repeats))
+    np.testing.assert_array_equal(read('batch.features.tokenIndex'), np.arange(1, 84))
+    asym = np.repeat([1, 2], [56, 27])
+    for key in ('asymId', 'entityId'):
+        np.testing.assert_array_equal(read('batch.features.' + key), asym)
+    np.testing.assert_array_equal(read('batch.features.symId'), np.ones(83))
+    assert bonds.sum() == 22 and bonds[58, 59] == bonds[63, 69] == bonds[78, 80] == 1
+
+    # Reconstruct every distance bin independently from the authored atoms.
+    # AlphaFold 3 uses CA for glycine and CB for the other residues here.
+    gly = sites['label_comp_id'].as_array(str) == 'GLY'
+    beta = np.where(gly, names == 'CA', names == 'CB')
+    positions = np.stack([sites[f'Cartn_{a}'].as_array(float)[beta] for a in 'xyz'], axis=1)
+    points = np.repeat(positions, repeats, axis=0)
+    same = asym[:, None] == asym[None, :]
+    distance = np.linalg.norm(points[:, None] - points[None, :], axis=-1)
+    bins = np.searchsorted(np.linspace(3.25, 50.75, 39), distance) - 1
+    np.testing.assert_array_equal(read('template.0.distogramBin').reshape(n, n), np.where(same, bins, -1))
+    for key in ('backboneMask2d', 'pseudoBetaMask2d'):
+        np.testing.assert_array_equal(read('template.0.' + key, '<f4').reshape(n, n), same)
+    assert (meta['template.0.repeat'], meta['template.1.repeat']) == ('1', '3')
+    np.testing.assert_array_equal(read('template.0.aatype'), read('batch.aatype'))
+    np.testing.assert_array_equal(read('template.1.aatype'), np.zeros(n))
+
+
+def check_tensors(folder, case, model, source):
     binary = folder / 'model.bin'
     tensors, meta = {}, {}
     end = 0
@@ -149,6 +200,8 @@ def check_tensors(folder, case):
     assert binary.stat().st_size == 4 * end > 0
     tokens = int(meta.get('batch.tokens', meta.get('meta/tokens', '0')))
     assert tokens > 0
+    if model == 'alphafold3' and case in RETINAL | {'cropped_2w3o'}:
+        check_af3_tensors(binary, tensors, meta, source)
     if case in LINEAR:
         assert tokens == (40 if case == 'linear_protein_dimer' else 20)
     if case in TEMPLATES:
@@ -178,4 +231,4 @@ def test_native_model(model, case):
             return
         assert result.returncode == 0, result.stderr
         check_job(folder, case, source)
-        check_tensors(folder, case)
+        check_tensors(folder, case, model, source)
