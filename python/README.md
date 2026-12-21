@@ -166,9 +166,15 @@ They check a 31-residue two-chain crop, including full-sequence row offsets
 for ESM-C and ESM2. These require a build with the
 [context reader](https://github.com/sokrypton/colabfold-cpp/pull/49).
 
-The prediction tests only read saved `<case>/<case>_model.cif` files.
-They use the companion geometry and RMSD checks. A missing prediction
-fails the test. No model worker, weights or GPU are needed for replay.
+Use the replay helper from [colabfold-jax #41](https://github.com/sokrypton/colabfold-jax/pull/41).
+The prediction tests read saved `<case>/<case>_model.cif` files and the
+adjacent `<case>_model.cif.json` written by the collector. Before scoring,
+they check the CUDA engine, model, case, seed and SHA-256 digests of the
+input, output and any alignment. This catches swapped crop files, too.
+Missing predictions fail. For older files with no metadata, set
+`FOLD_MATRIX_ALLOW_UNVERIFIED=1` to run geometry checks with a warning.
+Existing metadata must still match. No worker, weights or GPU are needed
+for replay.
 
 ```bash
 export FOLD_MATRIX_MODEL=alphafold3

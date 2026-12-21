@@ -20,6 +20,8 @@ def generation_options(model, *, fastplms=False):
 
 
 def main():
+    from dev.atomworks_matrix import replay
+
     model = os.environ['FOLD_MATRIX_MODEL']
     if model not in supported_models():
         raise ValueError(f'Unknown LocalFold model {model!r}')
@@ -44,6 +46,7 @@ def main():
             path = folder / f'{case}_model.cif'
             runner.fold(sources / f'{case}.cif', path, ccd=ccd, seed=1)
             assert (folder / f'{case}_model_input.cif').is_file()
+            replay.save(sources / f'{case}.cif', path, engine='cuda', model=model)
             return path.resolve(strict=True)
 
         for case in args.cases:
