@@ -398,7 +398,14 @@ def cases():
         ("ef2-biotin-smiles", "ef2", job("t", [protein("A", SEQ_6MRR),
                                                     {"ligand": {"id": "B", "smiles": "OC(=O)CCCC[C@@H]1SC[C@@H]2NC(=O)N[C@H]12"}}]), [], EF),
         ("ef2-1brs-a3m", "ef2", job("t", [protein("A", brs_a), protein("D", brs_d)]), [f"--a3m={sa},{sd}"], EF),
-        ("ef2-inline-msa-refused", "ef2", job("t", [protein("A", SEQ_6MRR, unpairedMsa=f">q\n{SEQ_6MRR}\n")]), [], EF),
+        # a job's own alignment is read as esm reads ProteinInput.msa (colabfold-cpp #58): paired rows, then unpaired
+        # past a shared query; a nucleic chain's is refused (ESMFold2 has no encoder for it)
+        ("ef2-inline-msa", "ef2", job("t", [protein("A", SEQ_6MRR, unpairedMsa=f">q\n{SEQ_6MRR}\n")]), [], EF),
+        ("ef2-inline-msa-paired", "ef2", job("t", [protein("A", "MKTAYIAKQRQISFVKSHFSRQ",
+                                                          pairedMsa=">q\nMKTAYIAKQRQISFVKSHFSRQ\n>p\nMKTAYIAKQRQ-SFVKSHFSRQ\n",
+                                                          unpairedMsa=">q\nMKTAYIAKQRQISFVKSHFSRQ\n>u\nMKTAYaIAKQRQISFVKAHFSRQ\n")]), [], EF),
+        ("ef2-rna-inline-msa-refused", "ef2", job("t", [protein("A", SEQ_6MRR),
+                                                        {"rna": {"id": "R", "sequence": "ACGU", "unpairedMsa": ">q\nACGU\n>h\nACGA\n"}}]), [], EF),
         # the page's Max MSA as an override of ESMFold2's own 16384 rows, and a value that is not a row count
         ("ef2-1brs-a3m-max-msa", "ef2", job("t", [protein("A", brs_a), protein("D", brs_d)]),
          [f"--a3m={sa},{sd}", "--max-msa=7"], EF),

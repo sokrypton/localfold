@@ -35,7 +35,7 @@ if (!out || out.startsWith("--") || (sequence === "" && option("job", "") === ""
 // and bases, declared bonds and userCCD)
 const { ccdUrl, parseCcdComponent, ligandChain } = await import("../../../js/shared/af3/featurise/ccd-component.js");
 const { nameSmilesLigands, smilesComponent } = await import("../../../js/shared/chem/component.js");
-let kinds = option("kinds", ""), jobRequest = null;
+let kinds = option("kinds", ""), jobRequest = null, jobAlignments = null;
 let jobSeed;            // the job's first modelSeed, recorded as job.seed: the port folds with it unless --seed (colabfold-cpp 632fc48)
 const userComponents = new Map();
 if (option("job", "") !== "") {
@@ -45,17 +45,35 @@ if (option("job", "") !== "") {
   const job = jobFromJson(readFileSync(option("job", ""), "utf8"));
   jobSeed = job.seed;
   for (const note of job.notes) console.log(`job: ${note}`);
-  // the page's rule (app/app.js): a job's own alignments are AlphaFold 3's - refused, not dropped in silence;
-  // --a3m names an alignment instead
-  if (job.alignments !== undefined && option("a3m", "") === "") {
-    throw new Error("the job's own alignments are AlphaFold 3's - fold it with cf-af3, or name an alignment with --a3m");
-  }
+  // a job's own alignments are read as biohub's esm reads ProteinInput.msa (each chain's pairedMsa, then its
+  // unpairedMsa past a shared query row); --a3m, when given, names the alignment instead (colabfold-cpp #58)
+  if (job.alignments !== undefined && option("a3m", "") === "") jobAlignments = job.alignments;
   jobRequest = expandEntities(job.entities);
+  // (refused where the job's alignments used to refuse it first: colabfold-cpp's exporter, the same sentence)
+  if (jobRequest.templates.some((t) => t.kind === "upload")) throw new Error("ESMFold2 takes no template; this job has one");
   sequence = jobRequest.sequence;
   kinds = jobRequest.chainKinds.join(",");
   for (const block of (job.userCcd ?? "").split(/^(?=data_)/m).filter((b) => b.trim().startsWith("data_"))) {
     const component = parseCcdComponent(block);
     userComponents.set(component.code.toUpperCase(), component);
+  }
+}
+// the experimental tier (esmfold2_lm600m / _lm300m, Synthyra's: msa_encoder.enabled false, disable_msa_features
+// true) reads no alignment: one is refused, not dropped, when --fold-bundle names that checkpoint (*.bin.zst, or the
+// one .source names - colabfold-cpp's checkpointName); a bundle that names none cannot say, and the port refuses there
+{
+  const bundle = args.find((a) => a.startsWith("--fold-bundle=") || a.startsWith("--weights="))?.replace(/^--[a-z-]+=/, "");
+  if (bundle && (jobAlignments !== null || option("a3m", "") !== "")) {
+    const { readdirSync, existsSync } = await import("node:fs");
+    let blobs = readdirSync(bundle).filter((n) => n.length > 8 && n.endsWith(".bin.zst"));
+    if (blobs.length > 1 && existsSync(`${bundle}/.source`)) {
+      const named = readFileSync(`${bundle}/.source`, "utf8").trimEnd().split("/").pop();
+      if (blobs.includes(named)) blobs = [named];
+    }
+    const base = blobs.length === 1 ? blobs[0].slice(0, -8).replace(/\.(int8|fp16|bf16)$/, "") : "";
+    if (base === "esmfold2_lm300m" || base === "esmfold2_lm600m") {
+      throw new Error(`${base} folds from the sequence alone (it reads no alignment)`);
+    }
   }
 }
 const ccd = async (code) => {
@@ -142,11 +160,33 @@ int("distogram_atom_idx", representativeAtoms(f, T));
   const asyms = [...firstToken.keys()];
   const chainMsa = new Map();
   let proteinAt = 0;
+  const sameRow = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
   for (let c = 0; c < chainSeqs.length; c += 1) {
-    if (chainKinds[c] !== "protein") continue;
+    const ownPaired = jobAlignments?.paired[c] || "", ownUnpaired = jobAlignments?.unpaired[c] || "";
+    if (chainKinds[c] !== "protein") {
+      if (ownPaired || ownUnpaired) throw new Error(`ESMFold2 has no encoder for supplied ${chainKinds[c].toUpperCase()} MSA`);
+      continue;
+    }
     const path = a3ms[proteinAt++] ?? "";
-    const msa = path !== "" ? parseA3m(readFileSync(path, "utf8"))
-      : { rows: [[...chainSeqs[c]].map(code)], dels: [new Array(chainSeqs[c].length).fill(0)] };
+    let msa;
+    if (path !== "") msa = parseA3m(readFileSync(path, "utf8"));
+    else if (ownPaired || ownUnpaired) {
+      // the chain's paired rows first, then its unpaired ones, the unpaired query dropped where it repeats the paired
+      msa = ownPaired ? parseA3m(ownPaired) : { rows: [], dels: [] };
+      if (ownUnpaired) {
+        const u = parseA3m(ownUnpaired);
+        if (msa.rows.length === 0) msa = u;
+        else {
+          const start = u.rows.length > 0 && sameRow(u.rows[0], msa.rows[0]) ? 1 : 0;
+          msa.rows.push(...u.rows.slice(start)); msa.dels.push(...u.dels.slice(start));
+        }
+      }
+    } else msa = { rows: [[...chainSeqs[c]].map(code)], dels: [new Array(chainSeqs[c].length).fill(0)] };
+    const query = [...chainSeqs[c]].map(code);
+    if (msa.rows.length === 0 || !sameRow(msa.rows[0], query)) {
+      throw new Error("ESMFold2 MSA query is not its sequence (expected an ungapped query)");
+    }
+    if (msa.rows.some((row) => row.length !== query.length)) throw new Error("ESMFold2 MSA row has wrong aligned length");
     chainMsa.set(asyms[c], msa);
   }
   // (16384 rows, or the page's Max MSA where it overrides that: the first rows, the query among them - the encoder

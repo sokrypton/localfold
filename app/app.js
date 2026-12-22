@@ -5188,6 +5188,15 @@ async function fold(event) {
     // 🔴 A JOB'S OWN ALIGNMENTS COVER EVERY POLYMER CHAIN, nucleic ones too, so
     // they bypass the protein-only path below and reach the featuriser with
     // each column's alphabet (mergeJobAlignments, the native exporter's too).
+    // 🔴 msaMode() ANSWERS "single" FOR ESMFold2's EXPERIMENTAL TIER (EF2-fast 600M/300M), so a job's own alignment
+    // never reached the refusal below and was DROPPED there in silence. That tier reads no alignment - Synthyra's
+    // checkpoint rejects ProteinInput.msa, and the native featuriser refuses one by this sentence (colabfold-cpp #58)
+    // - so it is asked off the select itself. The released ESMFold2 reads a job's alignment but folds natively,
+    // where foldOnBackend refuses a job's alignments for every model.
+    if (readsNoAlignment(family) && element("msa-mode").value === "upload" && uploadedMsas?.inline !== undefined) {
+      throw new Error(`${MODEL_LABELS[family] ?? family} folds from the sequence alone (it reads no alignment)`
+        + " - set the MSA to none, or choose a model that reads one");
+    }
     const inlineMsas = msaMode() === "upload" ? uploadedMsas?.inline : undefined;
     if (inlineMsas !== undefined) {
       if (!isAf3Family(family)) {
