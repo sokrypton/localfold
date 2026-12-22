@@ -240,6 +240,43 @@ def cases():
         ("free-mse", "af3", job("t", [protein("A", "MKTAYIAKQR"), {"ligand": {"id": "B", "ccdCodes": ["MSE"]}},
                                       {"ligand": {"id": "C", "ccdCodes": ["DA"]}}, {"ligand": {"id": "D", "ccdCodes": ["ALA"]}}]),
          [], [*AF3_FAMILIES, "mol1"]),
+        # (rf3's charges at a declared bond, atomworks 3.0.4's link chemistry: a Lys NZ on ATP's PG gives NZ +1 and O1G -1,
+        # the pair given twice one bond; a declared DOUBLE is read as one, and NZ=PG has no valid valence - refused by
+        # both twins in atomworks' words; the other families read neither order nor charge)
+        ("rf3-link-charge", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ATP"]}}],
+                                       bondedAtomPairs=[[["A", 6, "NZ"], ["B", 1, "PG"]], [["B", 1, "PG"], ["A", 6, "NZ"]]]),
+         [], AF3_FAMILIES),
+        ("rf3-link-double", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ATP"]}}],
+                                       bondedAtomPairs=[[["A", 6, "NZ"], ["B", 1, "PG"]]], bondedAtomOrders=["doub"]),
+         [], AF3_FAMILIES),
+        # (a cacodylate's O1 leaves with its double bond and O2 takes it back: O2 -1 -> 0)
+        ("rf3-link-cac", "af3", job("t", [protein("A", "MKTAYIACQRQISFVK"), {"ligand": {"id": "B", "ccdCodes": ["CAC"]}}],
+                                    bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "AS"]]]), [], AF3_FAMILIES),
+        # (an order left to atomworks, "?", is inferred from the CCD - infer_link_order - and "arom" is refused for rf3, as
+        # atomworks' bonds.py refuses it; the other families read no order)
+        ("rf3-link-infer", "af3", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ATP"]}},
+                                            {"ligand": {"id": "C", "ccdCodes": ["CAC"]}}],
+                                      bondedAtomPairs=[[["A", 6, "NZ"], ["B", 1, "PG"]], [["A", 8, "SG"], ["C", 1, "AS"]]],
+                                      bondedAtomOrders=["?", "?"]), [], AF3_FAMILIES),
+        ("rf3-link-arom", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ATP"]}}],
+                                     bondedAtomPairs=[[["A", 6, "NZ"], ["B", 1, "PG"]]], bondedAtomOrders=["arom"]),
+         [], AF3_FAMILIES),
+        # (rf3's MSA entity: chain type, sequence AND modifications, the modifications in any listed order one entity)
+        ("rf3-msa-ptm-order", "af3", job("t", [
+            protein("A", "MKTSYTAKQR", unpairedMsa=">q\nMKTSYTAKQR\n>h\nMKTAYTAKQR\n", pairedMsa="",
+                    modifications=[{"ptmType": "SEP", "ptmPosition": 4}, {"ptmType": "TPO", "ptmPosition": 6}]),
+            protein("B", "MKTSYTAKQR", unpairedMsa=">q\nMKTSYTAKQR\n>h\nMKTSYAAKQR\n", pairedMsa="",
+                    modifications=[{"ptmType": "TPO", "ptmPosition": 6}, {"ptmType": "SEP", "ptmPosition": 4}]),
+            protein("C", "MKTSYTAKQR", unpairedMsa=">q\nMKTSYTAKQR\n>h\nAKTSYTAKQR\n", pairedMsa="")]),
+         [], AF3_FAMILIES),
+        # (rf3's stereocentres of a userCCD component written with no pdbx_stereo_config: RDKit's possible centres - a
+        # custom amino acid's CA in a chain, and a heavy-atom-only ligand's C2 with RDKit's implicit hydrogens; stock RF3
+        # gives each three rows)
+        ("rf3-userccd-stereo", "af3", job("t", [protein("A", "AAAAA", modifications=[{"ptmType": "ZAA", "ptmPosition": 2}]),
+                                                protein("B", "AANAA"), {"ligand": {"id": "C", "ccdCodes": ["XG1"]}}],
+                                          bondedAtomPairs=[[["B", 3, "ND2"], ["C", 1, "C1"]]],
+                                          userCCD="data_ZAA\n_chem_comp.id ZAA\n_chem_comp.name 'Custom chiral modified AA'\n_chem_comp.type 'L-peptide linking'\n_chem_comp.mon_nstd_parent_comp_id ALA\n_chem_comp.one_letter_code A\n_chem_comp.formula 'C3 H6 F N O2'\n_chem_comp.formula_weight 107.08\n_chem_comp.pdbx_synonyms ?\nloop_\n_chem_comp_atom.comp_id\n_chem_comp_atom.atom_id\n_chem_comp_atom.type_symbol\n_chem_comp_atom.charge\n_chem_comp_atom.pdbx_leaving_atom_flag\n_chem_comp_atom.pdbx_model_Cartn_x_ideal\n_chem_comp_atom.pdbx_model_Cartn_y_ideal\n_chem_comp_atom.pdbx_model_Cartn_z_ideal\nZAA N   N 0 N  1.200  0.200  0.000\nZAA CA  C 0 N  0.000  0.000  0.000\nZAA C   C 0 N -0.600  1.300  0.200\nZAA O   O 0 N -0.100  2.300 -0.200\nZAA OXT O 0 Y -1.800  1.400  0.700\nZAA CB  C 0 N -0.500 -0.900  1.100\nZAA CG  F 0 N -1.700 -1.300  0.800\nZAA HA  H 0 N -0.200 -0.400 -0.980\nloop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\n_chem_comp_bond.pdbx_aromatic_flag\nZAA N  CA  SING N\nZAA CA C   SING N\nZAA C  O   DOUB N\nZAA C  OXT SING N\nZAA CA CB  SING N\nZAA CB CG  SING N\nZAA CA HA  SING N\ndata_XG1\n_chem_comp.id XG1\n_chem_comp.name 'Heavy-atom-only custom ligand'\n_chem_comp.type 'NON-POLYMER'\n_chem_comp.mon_nstd_parent_comp_id ?\n_chem_comp.one_letter_code ?\n_chem_comp.formula 'C3 O2'\n_chem_comp.formula_weight 68.03\n_chem_comp.pdbx_synonyms ?\nloop_\n_chem_comp_atom.comp_id\n_chem_comp_atom.atom_id\n_chem_comp_atom.type_symbol\n_chem_comp_atom.charge\n_chem_comp_atom.pdbx_leaving_atom_flag\n_chem_comp_atom.pdbx_model_Cartn_x_ideal\n_chem_comp_atom.pdbx_model_Cartn_y_ideal\n_chem_comp_atom.pdbx_model_Cartn_z_ideal\nXG1 C1 C 0 N 0.000 0.000 0.000\nXG1 C2 C 0 N 1.500 0.000 0.000\nXG1 C3 C 0 N 2.250 1.300 0.000\nXG1 O1 O 0 Y -0.700 1.200 0.000\nXG1 O2 O 0 N 1.500 -1.400 0.000\nloop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\n_chem_comp_bond.pdbx_aromatic_flag\nXG1 C1 C2 SING N\nXG1 C2 C3 SING N\nXG1 C1 O1 SING N\nXG1 C2 O2 SING N\n"),
+         [], AF3_FAMILIES),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
