@@ -204,6 +204,13 @@ def cases():
         # (the unknown nucleotide, N: AF3's restype 30 and its backbone, its pseudo-beta the first held atom)
         ("unknown-nucleotide", "af3", job("t", [{"dna": {"id": "A", "sequence": "NACGNTACGTN"}},
                                                 {"rna": {"id": "B", "sequence": "NACGNUACGUN"}}]), [], AF3_FAMILIES),
+        # (Protenix-2, Mol-1 and OpenDDE keep a DNA unknown apart from RNA's: a DNA N is MSA slot 31 where an RNA N stays
+        # 30 - protenixDnClass, protenix_pool.h - and its restype and profile entries reach target_feat's columns 447
+        # and 448 in the ports, from the aatype, profile and isDna held here)
+        ("dna-unknown-protenix", "af3", job("t", [protein("A", "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE"),
+                                                  {"dna": {"id": "B", "sequence": "ACGNTAGC"}},
+                                                  {"rna": {"id": "C", "sequence": "ACGNUAGC"}}]), [],
+         ["protenix2", "mol1", "opendde"]),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
