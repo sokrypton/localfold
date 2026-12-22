@@ -573,7 +573,7 @@ if (dialect.chiralCentres === true) {
       add(`template.${k}.featuresK`, K);
     } else if (real) {
       const g = templateGeometry(geometrySlot(pass.slot, templatePolicyFor(dialect)), pass.mask, batch.tokens, undefined,
-                                 { chai: dialect.chaiTemplates === true });
+                                 { ...templatePolicyFor(dialect), chai: dialect.chaiTemplates === true });
       // the distogram as each pair's bin (-1 for none): it is one-hot, and as 4-byte floats it was 156 bytes a pair -
       // 160 MB at 1,020 tokens, whose conversion, copy and write were 0.63 s of the export where the geometry is 0.16
       const bins = g.distogram.length / (batch.tokens * batch.tokens), bin = new Int32Array(batch.tokens * batch.tokens).fill(-1);
