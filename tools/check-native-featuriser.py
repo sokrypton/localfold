@@ -227,6 +227,12 @@ def cases():
                                  bondedAtomPairs=[[["B", 3, "SG"], ["C", 1, "C1"]], [["D", 1, "O4"], ["E", 1, "C1"]],
                                                   [["A", 3, "CB"], ["F", 1, "C1"]], [["A", 3, "SG"], ["G", 1, "C1"]]]),
          [], ["rosettafold3"]),
+        # (selenomethionine as each family's own featuriser reads it: MET for boltz2, intellifold2, protenix2, mol1, opendde;
+        # atomised for openbind0, rf3, chai1; AlphaFold 3's one token refused until written - and a bond to its SE)
+        ("mse", "af3", job("t", [protein("A", "GSKTAMIAKQRQISFVK", modifications=[{"ptmType": "MSE", "ptmPosition": 6}]),
+                                 {"ligand": {"id": "B", "ccdCodes": ["GOL"]}}],
+                           bondedAtomPairs=[[["A", 6, "SE"], ["B", 1, "C1"]]]),
+         [], [*AF3_FAMILIES, "mol1"]),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
@@ -410,6 +416,11 @@ def cases():
     EF = ["ef2"]
     out += [
         ("ef2-6mrr", "ef2", job("t", [protein("A", SEQ_6MRR)]), [], EF),
+        # (esm's tokenize_ligand_ccd: a ligand chain a covalent bond names drops EVERY CCD leaving atom - CAC keeps AS C1 C2;
+        # and MSE atomised)
+        ("ef2-cac-bonded", "ef2", job("t", [protein("A", "MKTAYIACQRQISFVKSHFSRQ"), {"ligand": {"id": "B", "ccdCodes": ["CAC"]}}],
+                                      bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "AS"]]]), [], EF),
+        ("ef2-mse", "ef2", job("t", [protein("A", "GSKTAMIAKQRQISFVK", modifications=[{"ptmType": "MSE", "ptmPosition": 6}])]), [], EF),
         # (the unknown nucleotide: res_type 27 / 32 and its backbone at the origin, as esm's tokenize_nucleotide)
         ("ef2-unknown-nucleotide", "ef2", job("t", [protein("A", SEQ_6MRR), {"dna": {"id": "B", "sequence": "NACGNTACGTN"}},
                                                     {"rna": {"id": "C", "sequence": "NACGNUACGUN"}}]), [], EF),
