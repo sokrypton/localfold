@@ -211,6 +211,22 @@ def cases():
                                                   {"dna": {"id": "B", "sequence": "ACGNTAGC"}},
                                                   {"rna": {"id": "C", "sequence": "ACGNUAGC"}}]), [],
          ["protenix2", "mol1", "opendde"]),
+        # (round two: a free standard residue - an amino acid, a nucleotide, their unknowns - beside a protein. The
+        # Protenix family makes it one token of its residue's restype, as Protenix 2.0.0 and OpenDDE 1.1.0 do; rf3
+        # atomises it and types every atom by its residue name, as atomworks does; the rest keep it a ligand)
+        ("free-residues", "af3", job("t", [protein("A", "MKTAYIAKQR"),
+                                           *({"ligand": {"id": c, "ccdCodes": [code]}} for c, code in
+                                             zip("BCDEFGHI", ["DA", "A", "ALA", "DT", "N", "DN", "UNK", "GLY"]))]),
+         [], [*AF3_FAMILIES, "mol1"]),
+        # (rf3: ligand chains a declared bond joins are one unit, its asym_ids dense after the merge, and an atomised
+        # residue bonded to two ligands ends in the unit of its LAST declared bond - atomworks reassigns at each bond, in
+        # the job's order - and is one copy of its entity; each moved residue's copy ranks by its unit)
+        ("rf3-units", "af3", job("t", [protein(["A", "B"], "MKCVLAAGE"), {"ligand": {"id": "C", "ccdCodes": ["NAG"]}},
+                                       {"ligand": {"id": "D", "ccdCodes": ["NAG"]}}, {"ligand": {"id": "E", "ccdCodes": ["NAG"]}},
+                                       {"ligand": {"id": "F", "ccdCodes": ["BNZ"]}}, {"ligand": {"id": "G", "ccdCodes": ["NAG"]}}],
+                                 bondedAtomPairs=[[["B", 3, "SG"], ["C", 1, "C1"]], [["D", 1, "O4"], ["E", 1, "C1"]],
+                                                  [["A", 3, "CB"], ["F", 1, "C1"]], [["A", 3, "SG"], ["G", 1, "C1"]]]),
+         [], ["rosettafold3"]),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
