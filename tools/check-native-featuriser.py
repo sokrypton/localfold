@@ -233,6 +233,13 @@ def cases():
                                  {"ligand": {"id": "B", "ccdCodes": ["GOL"]}}],
                            bondedAtomPairs=[[["A", 6, "SE"], ["B", 1, "C1"]]]),
          [], [*AF3_FAMILIES, "mol1"]),
+        # (...the residue MET whatever the sequence's letter - colabfold-jax _mse_to_met - and a free MSE LIGAND a free MET
+        # in the Protenix family: one token, MSE's atom order, its selenium SD, as stock Protenix 2.0.0 and OpenDDE 1.1.0)
+        ("mse-off-letter", "af3", job("t", [protein("A", "GSKTAAIAKQRQISFVK", modifications=[{"ptmType": "MSE", "ptmPosition": 6}])]),
+         [], [*AF3_FAMILIES, "mol1"]),
+        ("free-mse", "af3", job("t", [protein("A", "MKTAYIAKQR"), {"ligand": {"id": "B", "ccdCodes": ["MSE"]}},
+                                      {"ligand": {"id": "C", "ccdCodes": ["DA"]}}, {"ligand": {"id": "D", "ccdCodes": ["ALA"]}}]),
+         [], [*AF3_FAMILIES, "mol1"]),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
