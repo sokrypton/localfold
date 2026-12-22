@@ -123,19 +123,20 @@ const pairedA3ms = alignmentsOf(option("paired-a3m", ""));
 if (pairedA3ms !== null && unpairedA3ms === null) throw new Error("--paired-a3m needs --a3m beside it");
 if (unpairedA3ms !== null) {
   if (option("a3m", "").split(",").length === 1) {
-    // (a homomer's alignment may be one copy wide: the later pieces are empty - colabfold-cpp 19481ee)
+    // each copy reads its own columns; a copy whose columns are empty (a homomer's alignment may be one copy wide:
+    // colabfold-cpp 19481ee) reads the FIRST copy of its sequence that has rows (colabfold-cpp #57)
+    const hasRows = proteins.map((c, at) => a3mRows(unpairedA3ms[at]).length > 0);
     const bySequence = new Map();
     proteins.forEach((c, at) => {
-      if (a3mRows(unpairedA3ms[at]).length > 0) {
-        bySequence.set(c.sequence.toUpperCase(), { unpaired: unpairedA3ms[at], paired: pairedA3ms?.[at] ?? null });
-      }
+      if (hasRows[at] && !bySequence.has(c.sequence.toUpperCase())) bySequence.set(c.sequence.toUpperCase(), at);
     });
-    for (const chain of proteins) {
-      const found = bySequence.get(chain.sequence.toUpperCase());
-      if (found === undefined) throw new Error(`the merged alignment has no columns for chain ${chain.id}`);
-      chain.unpairedMsa = found.unpaired;
-      chain.pairedMsa = found.paired;
-    }
+    proteins.forEach((chain, at) => {
+      const first = bySequence.get(chain.sequence.toUpperCase());
+      if (first === undefined) throw new Error(`the merged alignment has no columns for chain ${chain.id}`);
+      const from = hasRows[at] ? at : first;
+      chain.unpairedMsa = unpairedA3ms[from];
+      chain.pairedMsa = pairedA3ms === null ? null : pairedA3ms[a3mRows(pairedA3ms[at]).length === 0 ? from : at];
+    });
   } else {
     proteins.forEach((chain, at) => { chain.unpairedMsa = unpairedA3ms[at]; chain.pairedMsa = pairedA3ms?.[at] ?? null; });
   }
@@ -145,35 +146,144 @@ let { features: f, atomKeys, tokens: T, atoms: realAtoms, atomsPadded: N, topolo
   featuriseBioemu2(job, { ccd, mode, contacts, smilesTemplates,
     ...(option("max-msa", "") === "" ? {} : { maxMsa: Number(option("max-msa", "")) }) });
 
-// ---- propagation: the starting frame, every atom read by (chain, residue, name) from a PDB or an mmCIF
+const CHAIN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+// ---- the job's residue numbering (colabfold-cpp af3_export.h residueNumbers): modelResidueNumbering moves a polymer
+// residue's residue_index (a gap inside a chain; the chain's own origin is kept, colabfold-cpp #57), residueNumbering
+// is the number the output labels it with. Each maps a polymer chain id to one number a residue.
+const residueNumbers = (field) => {
+  const numbering = json[field];
+  const byChain = new Map();
+  if (numbering === undefined || numbering === null) return byChain;
+  if (typeof numbering !== "object" || Array.isArray(numbering)) throw new Error(`${field} must map chain IDs to residue numbers`);
+  for (const entry of json.sequences) {
+    const [kind, body] = Object.entries(entry)[0];
+    if (kind !== "protein" && kind !== "rna" && kind !== "dna") continue;
+    for (const id of Array.isArray(body.id) ? body.id : [body.id]) {
+      const values = numbering[id];
+      if (values === undefined) continue;
+      if (!Array.isArray(values) || values.length !== body.sequence.length) throw new Error(`${field} length differs from sequence for ${id}`);
+      const numbers = [];
+      for (const value of values) {
+        if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${field} must contain integers`);
+        if (field === "modelResidueNumbering") {
+          if (value < 1 || value > 99999 || (numbers.length && value <= numbers.at(-1))) {
+            throw new Error(`${field} must contain increasing integers in 1..99999`);
+          }
+        } else if (value < -9999 || value > 99999 || numbers.includes(value)) {
+          throw new Error(`${field} must contain distinct integers in -9999..99999`);
+        }
+        numbers.push(value);
+      }
+      byChain.set(id, numbers);
+    }
+  }
+  return byChain;
+};
+const modelNumbers = residueNumbers("modelResidueNumbering");
+const outputNumbers = residueNumbers("residueNumbering");
+const polymerChain = new Set(job.chains.filter((c) => ["protein", "rna", "dna"].includes(c.kind)).map((c) => c.id));
+const outputResidue = (chain, residue) => {
+  const n = polymerChain.has(chain) ? outputNumbers.get(chain) : undefined;
+  return n === undefined ? residue : n[residue - 1];
+};
+atomKeys.forEach(([chain, residue], atom) => {
+  const n = polymerChain.has(chain) ? modelNumbers.get(chain) : undefined;
+  if (n !== undefined) f.residue_index[topology.tokenIdxAtAtom[atom]] = topology.residueIdx[atom] + (n[residue - 1] - n[0]) - (residue - 1);
+});
+
+// ---- propagation: the starting frame, every atom read by (chain, residue, name) from a PDB or an mmCIF. An mmCIF's
+// atom is found by its position (label_seq_id), or for a residue the job renumbers by its OUTPUT number (auth_seq_id,
+// the job's residueNumbering) first; a PDB's by its output number, else its position, else under the chain's
+// one-letter name (colabfold-cpp #57)
 const propagateFrom = option("propagate-from", "");
 const propagationSteps = Number(option("propagation-steps", "1"));
 let x0 = null;
 if (propagateFrom !== "") {
   if (mode !== "structure" && mode !== "equilibrium") throw new Error("unreachable");
   const text = readFileSync(propagateFrom, "utf8");
-  const where = new Map();
-  if (/^data_/m.test(text) && /_atom_site\./.test(text)) {
-    const columns = [...text.matchAll(/^_atom_site\.(\S+)/gm)].map((m) => m[1]);
+  const where = new Map(), whereLabel = new Map();
+  const cif = /^data_/m.test(text) && /_atom_site\./.test(text);
+  const key = (chain, residue, name) => `${chain}|${residue}|${name}`;
+  if (cif) {
+    // the atom_site loop's own rows (one table, quoted values kept whole)
+    const columns = [], rows = [];
+    let inAtomSite = false;
+    for (const raw of text.split("\n")) {
+      const line = raw.trim();
+      if (line === "" || line[0] === "#") { if (rows.length) inAtomSite = false; continue; }
+      if (line.startsWith("_atom_site.")) {
+        if (rows.length) break;
+        inAtomSite = true;
+        columns.push(line.slice(11).split(/[ \t]/)[0]);
+        continue;
+      }
+      if (!inAtomSite) continue;
+      if (line === "loop_" || line[0] === "_" || line.startsWith("data_")) { inAtomSite = false; continue; }
+      rows.push(line);
+    }
     const col = (name) => columns.indexOf(name);
-    for (const line of text.split("\n")) {
-      if (!/^(ATOM|HETATM)\s/.test(line)) continue;
-      const v = line.trim().split(/\s+/);
-      const chain = v[col("auth_asym_id") >= 0 ? col("auth_asym_id") : col("label_asym_id")];
-      const seq = v[col("label_seq_id")] !== "." && col("label_seq_id") >= 0 ? v[col("label_seq_id")] : v[col("auth_seq_id")];
-      const name = v[col("label_atom_id")].replace(/^"|"$/g, "");
-      where.set(`${chain}|${Number(seq)}|${name}`, [Number(v[col("Cartn_x")]), Number(v[col("Cartn_y")]), Number(v[col("Cartn_z")])]);
+    const cGroup = col("group_PDB"), cAuthAsym = col("auth_asym_id"), cLabelAsym = col("label_asym_id");
+    const cAuthSeq = col("auth_seq_id"), cLabelSeq = col("label_seq_id"), cAtom = col("label_atom_id");
+    const cX = col("Cartn_x"), cY = col("Cartn_y"), cZ = col("Cartn_z");
+    for (const line of rows) {
+      const v = [];
+      for (let i = 0; i < line.length;) {
+        while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
+        if (i >= line.length) break;
+        if (line[i] === "'" || line[i] === '"') {
+          const q = line[i++], start = i;
+          while (i < line.length && !(line[i] === q && (i + 1 === line.length || line[i + 1] === " " || line[i + 1] === "\t"))) i += 1;
+          v.push(line.slice(start, i));
+          if (i < line.length) i += 1;
+        } else {
+          const start = i;
+          while (i < line.length && line[i] !== " " && line[i] !== "\t") i += 1;
+          v.push(line.slice(start, i));
+        }
+      }
+      const at = (i) => (i >= 0 && i < v.length ? v[i] : "");
+      if (cGroup >= 0 && at(cGroup) !== "ATOM" && at(cGroup) !== "HETATM") continue;
+      if (v.length < columns.length) continue;
+      const chain = at(cAuthAsym >= 0 ? cAuthAsym : cLabelAsym);
+      const labelChain = cLabelAsym >= 0 ? at(cLabelAsym) : chain;
+      const authSeq = cAuthSeq >= 0 ? at(cAuthSeq) : "", labelSeq = cLabelSeq >= 0 ? at(cLabelSeq) : "";
+      const name = at(cAtom);
+      const xyz = [Number(at(cX)), Number(at(cY)), Number(at(cZ))];
+      const given = (s) => s !== "" && s !== "." && s !== "?";
+      if (given(authSeq)) {
+        where.set(key(chain, Number(authSeq), name), xyz);
+        if (labelChain !== chain) where.set(key(labelChain, Number(authSeq), name), xyz);
+      }
+      if (given(labelSeq)) {
+        whereLabel.set(key(chain, Number(labelSeq), name), xyz);
+        if (labelChain !== chain) whereLabel.set(key(labelChain, Number(labelSeq), name), xyz);
+        if (!given(authSeq)) where.set(key(chain, Number(labelSeq), name), xyz);
+      }
     }
   } else {
     for (const line of text.split("\n")) {
       if (!/^(ATOM  |HETATM)/.test(line)) continue;
-      where.set(`${line[21]}|${Number(line.slice(22, 26))}|${line.slice(12, 16).trim()}`,
+      // (a five-digit residue number runs into the insertion-code column, as this exporter writes one)
+      const seqEnd = /[0-9]/.test(line[26] ?? "") ? 27 : 26;
+      where.set(key(line[21] ?? "undefined", Number(line.slice(22, seqEnd)), line.slice(12, 16).trim()),
                 [Number(line.slice(30, 38)), Number(line.slice(38, 46)), Number(line.slice(46, 54))]);
     }
   }
-  const missing = atomKeys.filter((k) => !where.has(k.join("|")));
+  const chainLetter = new Map(job.chains.map((c, i) => [c.id, c.id.length === 1 ? c.id : CHAIN_CHARACTERS[i % CHAIN_CHARACTERS.length]]));
+  const missing = [], found = [];
+  for (const [c, r, n] of atomKeys) {
+    const outR = outputResidue(c, r);
+    // (an mmCIF's label_seq_id is the position, so it comes first unless the job renumbers this residue: a deposited
+    // file's auth_seq_id may be offset from it)
+    const lookup = (ch) => (cif && outR === r ? whereLabel.get(key(ch, r, n)) : undefined) ?? where.get(key(ch, outR, n))
+      ?? (cif ? whereLabel.get(key(ch, r, n)) : outR !== r ? where.get(key(ch, r, n)) : undefined);
+    let xyz = lookup(c);
+    if (xyz === undefined && !cif && chainLetter.has(c) && chainLetter.get(c) !== c) xyz = lookup(chainLetter.get(c));
+    if (xyz === undefined) missing.push([c, outR, n]); else found.push(xyz);
+  }
   if (missing.length) throw new Error(`${propagateFrom} lacks ${missing.length} atom(s) of this input, e.g. ${JSON.stringify(missing.slice(0, 3))}`);
-  const flat = Float32Array.from(atomKeys.flatMap((k) => where.get(k.join("|"))));
+  const flat = Float32Array.from(found.flat());
   f = addPropagation(f, flat, Number(option("lag-ns", "1")));
   x0 = new Float32Array(N * 3); x0.set(flat);
 }
@@ -271,7 +381,6 @@ const atomMetadata = [], atomOrder = new Map();
 const polymer = new Map(job.chains.map((c) => [c.id, ["protein", "rna", "dna"].includes(c.kind)]));
 const modified = new Map(job.chains.map((c) => [c.id, new Set((c.modifications ?? []).map((m) => m.position))]));
 let serial = 1;
-const CHAIN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 chainOrder.forEach((id, c) => {
   const atoms = atomsOfChain.get(id);
   const letter = id.length === 1 ? id : CHAIN_CHARACTERS[c % CHAIN_CHARACTERS.length];
@@ -280,7 +389,7 @@ chainOrder.forEach((id, c) => {
     const [, residue, name] = atomKeys[atom];
     const token = topology.tokenIdxAtAtom[atom];
     tokenChain[token] = c;
-    if (token !== lastToken) { outTokens.push(token); tokenChainIds.push(id); tokenResIds.push(residue); lastToken = token; }
+    if (token !== lastToken) { outTokens.push(token); tokenChainIds.push(id); tokenResIds.push(outputResidue(id, residue)); lastToken = token; }
     const het = !polymer.get(id) || modified.get(id).has(residue);
     let resName = topology.labels[atom];
     const kind = job.chains[c].kind;
@@ -289,9 +398,9 @@ chainOrder.forEach((id, c) => {
     const symbol = element.length === 1 ? element : element[0] + element.slice(1).toLowerCase();
     const field = name.length < 4 && symbol.length === 1 ? ` ${name}`.padEnd(4) : name.padEnd(4).slice(0, 4);
     atomOrder.set(`${id}\u0000${residue}\u0000${name}`, atomOrder.size);
-    atomMetadata.push([atom, id, residue, resName, name, symbol.toUpperCase(), topology.molType[atom] + 1, het ? 1 : 0]);
+    atomMetadata.push([atom, id, outputResidue(id, residue), resName, name, symbol.toUpperCase(), topology.molType[atom] + 1, het ? 1 : 0]);
     records.push((het ? "HETATM" : "ATOM  ") + String(serial % 100000).padStart(5) + " " + field + " "
-      + resName.slice(0, 3).padStart(3) + " " + letter + String(residue).padStart(4) + "    "
+      + resName.slice(0, 3).padStart(3) + " " + letter + String(outputResidue(id, residue)).padStart(4).padEnd(8)
       + Math.floor(atom / 1000).toFixed(3).padStart(8) + (atom % 1000).toFixed(3).padStart(8) + (0).toFixed(3).padStart(8)
       + "  1.00  0.00          " + symbol.toUpperCase().padStart(2));
     serial += 1;
@@ -302,7 +411,7 @@ chainOrder.forEach((id, c) => {
 // the native port copies every line that is not an atom record, so the fold's PDB carries them
 const letterOf = new Map(chainOrder.map((id, c) => [id, id.length === 1 ? id : CHAIN_CHARACTERS[c % CHAIN_CHARACTERS.length]]));
 const links = pdbLinkRecords(records, (job.bondedAtomPairs ?? []).map((pair) =>
-  pair.map(([id, residue, atom]) => [letterOf.get(id) ?? id, residue, atom])));
+  pair.map(([id, residue, atom]) => [letterOf.get(id) ?? id, outputResidue(id, residue), atom])));
 const pdb = [...links, ...records].join("\n") + "\nEND\n";
 writeFileSync(`${out}/pdb.template`, pdb);
 writeFileSync(`${out}/confidence.template.json`, JSON.stringify({

@@ -47,6 +47,50 @@ TEST_QUERY = open(os.path.join(FIX, "test.a3m")).read().split(">")[1].splitlines
 AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1"]
 
 
+# BioEmu2's numbering and merged-alignment cases (colabfold-cpp #57): inputs made here, into WORK
+HOMOMER = "MKTAYIAKQRQISFVKSHFSRQ"
+# two copies wide: a row for the first copy, one for the second, one for both (a homomer of three: the third is empty)
+HOMOMER_MERGED = (f">101\n{HOMOMER}{HOMOMER}\n>h1\nMKTAYIAKQRQISFVKSHFSRA{'-' * 22}\n"
+                  f">h2\n{'-' * 22}MKSAYIAKQRQISFVKSHFSRQ\n>h3\nMKTAWIAKQRQISFVKSHFSRQMKTAYIAKQRQIGFVKSHFSRQ\n")
+
+
+def generated(name, text):
+    path = os.path.join(WORK, "generated", name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    return path
+
+
+def shifted_cif(by):
+    # 6mrr-sample.cif with auth_seq_id (the 16th atom_site column) moved by `by`, label_seq_id kept
+    out = []
+    for line in open(os.path.join(FIX, "bioemu2", "6mrr-sample.cif")).read().split("\n"):
+        if line.startswith(("ATOM ", "HETATM ")):
+            v = line.split()
+            v[15] = str(int(v[15]) + by)
+            line = " ".join(v)
+        out.append(line)
+    return "\n".join(out)
+
+
+def shifted_pdb(by):
+    out = []
+    for line in open(os.path.join(FIX, "bioemu2", "6mrr-sample.pdb")).read().split("\n"):
+        if line.startswith(("ATOM  ", "HETATM")):
+            line = line[:22] + f"{int(line[22:26]) + by:>4}" + line[26:]
+        out.append(line)
+    return "\n".join(out)
+
+
+def numbered_6mrr():
+    j = json.load(open(os.path.join(FIX, "bioemu2", "6mrr.json")))
+    n = len(j["sequences"][0]["protein"]["sequence"])
+    j["residueNumbering"] = {"A": list(range(101, 101 + n))}
+    j["modelResidueNumbering"] = {"A": [*range(1, 31), *range(41, 41 + n - 30)]}
+    return j
+
+
 def job(name, sequences, **extra):
     return {"name": name, "modelSeeds": [1], "dialect": "alphafold3", "version": 1, "sequences": sequences, **extra}
 
@@ -369,6 +413,7 @@ def cases():
     # templates and alignment split (js/shared/bioemu2/inputs.js)
     B = ["bioemu2"]
     BF = os.path.join(FIX, "bioemu2")
+    NUMBERED_6MRR = numbered_6mrr()
     out += [(f"bioemu2-{n}", "bioemu2", os.path.join(BF, f"{n}.json"), [], B)
             for n in ("6mrr", "6mrr-gol-sep", "rna-dna", "smiles", "6mrr-nag-ret", "heteromer")]
     out += [
@@ -404,6 +449,32 @@ def cases():
         ("bioemu2-a3m-unpaired-max-msa", "bioemu2", os.path.join(BF, "heteromer-nomsa.json"),
          [f"--a3m={BF}/msa/u0.a3m,{BF}/msa/u1.a3m,{BF}/msa/u2.a3m", "--max-msa=3"], B),
         ("bioemu2-max-msa-refused", "bioemu2", os.path.join(BF, "6mrr.json"), ["--max-msa=0"], B),
+        # a homomer's merged alignment two copies wide over three copies (colabfold-cpp #57): each copy reads its own
+        # columns, and the third, whose columns are empty, the FIRST copy's - not every copy the last one's
+        ("bioemu2-a3m-merged-homomer", "bioemu2", job("t", [protein(["A", "B", "C"], HOMOMER)]),
+         [f"--a3m={generated('homomer-merged.a3m', HOMOMER_MERGED)}"], B),
+        # the job's residue numbering (colabfold-cpp #57): residueNumbering labels the output - negative, and past 9999
+        # where the PDB's residue field runs into the insertion-code column, a LINK record among them - and
+        # modelResidueNumbering moves residue_index by its gaps, keeping each chain's own origin
+        ("bioemu2-numbering", "bioemu2", job("t", [protein("A", HOMOMER), protein("B", "GSKELAAKLGKEAYEK"),
+                                                   {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}],
+                                             bondedAtomPairs=[[["A", 13, "OG"], ["C", 1, "C1"]]],
+                                             residueNumbering={"A": list(range(9990, 10012)), "B": list(range(-8, 8))},
+                                             modelResidueNumbering={"A": [*range(5, 15), *range(20, 32)],
+                                                                    "B": list(range(3, 19))}), [], B),
+        ("bioemu2-numbering-duplicate-refused", "bioemu2",
+         job("t", [protein("A", "GSKELAAK")], residueNumbering={"A": [1, 2, 3, 3, 4, 5, 6, 7]}), [], B),
+        ("bioemu2-model-numbering-decreasing-refused", "bioemu2",
+         job("t", [protein("A", "GSKELAAK")], modelResidueNumbering={"A": [1, 2, 3, 9, 8, 10, 11, 12]}), [], B),
+        # ...and a starting frame numbered as the job labels its output: an mmCIF (auth_seq_id the label, label_seq_id
+        # the position) and a PDB; and an mmCIF whose auth_seq_id is offset from its positions in a job that numbers
+        # nothing, which must be read by position (label_seq_id) - not its neighbours' atoms by auth number
+        ("bioemu2-numbering-propagate-cif", "bioemu2", NUMBERED_6MRR,
+         [f"--propagate-from={generated('6mrr-sample+100.cif', shifted_cif(100))}"], B),
+        ("bioemu2-numbering-propagate-pdb", "bioemu2", NUMBERED_6MRR,
+         [f"--propagate-from={generated('6mrr-sample+100.pdb', shifted_pdb(100))}"], B),
+        ("bioemu2-propagate-cif-offset-auth", "bioemu2", os.path.join(BF, "6mrr.json"),
+         [f"--propagate-from={generated('6mrr-sample-3.cif', shifted_cif(-3))}"], B),
     ]
     # ...and the steering potentials' tables (--steering: js/shared/bioemu2/steering-tables.js, the CCD's ligand half too),
     # over the stereochemistry the vendor ships (fetched once into ~/.cache/alphafold3/bioemu2)
