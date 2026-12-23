@@ -99,6 +99,29 @@ def protein(chain, sequence, **extra):
     return {"protein": {"id": chain, "sequence": sequence, **extra}}
 
 
+# (R)-2-butanol as a userCCD component, three ways rf3's stereo rule has to read alike to stock atomworks 3.0.4: with
+# its hydrogens and a pdbx_stereo_config column of N, heavy atoms only with that column, and its hydrogens with no
+# column on flat (z = 0) coordinates - C2 a centre in all three
+def butanol(code, hydrogens=True, stereo_column=True, flat=False):
+    atoms = [("C1", "C", 1.822, -0.426, -0.077), ("C2", "C", 0.528, 0.349, -0.070), ("O1", "O", 0.429, 1.045, 1.115),
+             ("C3", "C", -0.642, -0.620, -0.136), ("C4", "C", -1.961, 0.147, -0.129)]
+    hs = [("H1", "C1", 2.638, 0.184, 0.334), ("H2", "C1", 2.076, -0.687, -1.123), ("H3", "C1", 1.694, -1.367, 0.510),
+          ("H4", "C2", 0.454, 1.052, -0.925), ("H5", "O1", 1.034, 1.833, 1.088), ("H6", "C3", -0.585, -1.273, -1.032),
+          ("H7", "C3", -0.643, -1.234, 0.795), ("H8", "C4", -2.048, 0.751, 0.800), ("H9", "C4", -2.013, 0.837, -0.982),
+          ("H10", "C4", -2.782, -0.594, -0.167)]
+    rows = atoms + ([(n, "H", x, y, z) for n, _, x, y, z in hs] if hydrogens else [])
+    bonds = [("C1", "C2"), ("C2", "O1"), ("C2", "C3"), ("C3", "C4")] + ([(h, a) for h, a, *_ in hs] if hydrogens else [])
+    columns = ["comp_id", "atom_id", "type_symbol", "charge", "pdbx_leaving_atom_flag"] + (["pdbx_stereo_config"] if stereo_column else []) \
+        + [f"pdbx_model_Cartn_{a}_ideal" for a in "xyz"]
+    text = f"data_{code}\n_chem_comp.id {code}\n_chem_comp.name 'test'\n_chem_comp.type 'NON-POLYMER'\n" \
+        "_chem_comp.mon_nstd_parent_comp_id ?\n_chem_comp.one_letter_code ?\nloop_\n" + "".join(f"_chem_comp_atom.{c}\n" for c in columns)
+    for name, element, x, y, z in rows:
+        text += f"{code} {name} {element} 0 N " + ("N " if stereo_column else "") + f"{x:.3f} {y:.3f} {0.0 if flat else z:.3f}\n"
+    text += "loop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n" \
+        "_chem_comp_bond.value_order\n_chem_comp_bond.pdbx_aromatic_flag\n"
+    return text + "".join(f"{code} {a} {b} SING N\n" for a, b in bonds)
+
+
 def chain_sequence(name, chain):
     """A crystal's chain, one letter a residue, from its CA records"""
     three = {"ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C", "GLN": "Q", "GLU": "E", "GLY": "G", "HIS": "H",
@@ -276,6 +299,13 @@ def cases():
                                                 protein("B", "AANAA"), {"ligand": {"id": "C", "ccdCodes": ["XG1"]}}],
                                           bondedAtomPairs=[[["B", 3, "ND2"], ["C", 1, "C1"]]],
                                           userCCD="data_ZAA\n_chem_comp.id ZAA\n_chem_comp.name 'Custom chiral modified AA'\n_chem_comp.type 'L-peptide linking'\n_chem_comp.mon_nstd_parent_comp_id ALA\n_chem_comp.one_letter_code A\n_chem_comp.formula 'C3 H6 F N O2'\n_chem_comp.formula_weight 107.08\n_chem_comp.pdbx_synonyms ?\nloop_\n_chem_comp_atom.comp_id\n_chem_comp_atom.atom_id\n_chem_comp_atom.type_symbol\n_chem_comp_atom.charge\n_chem_comp_atom.pdbx_leaving_atom_flag\n_chem_comp_atom.pdbx_model_Cartn_x_ideal\n_chem_comp_atom.pdbx_model_Cartn_y_ideal\n_chem_comp_atom.pdbx_model_Cartn_z_ideal\nZAA N   N 0 N  1.200  0.200  0.000\nZAA CA  C 0 N  0.000  0.000  0.000\nZAA C   C 0 N -0.600  1.300  0.200\nZAA O   O 0 N -0.100  2.300 -0.200\nZAA OXT O 0 Y -1.800  1.400  0.700\nZAA CB  C 0 N -0.500 -0.900  1.100\nZAA CG  F 0 N -1.700 -1.300  0.800\nZAA HA  H 0 N -0.200 -0.400 -0.980\nloop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\n_chem_comp_bond.pdbx_aromatic_flag\nZAA N  CA  SING N\nZAA CA C   SING N\nZAA C  O   DOUB N\nZAA C  OXT SING N\nZAA CA CB  SING N\nZAA CB CG  SING N\nZAA CA HA  SING N\ndata_XG1\n_chem_comp.id XG1\n_chem_comp.name 'Heavy-atom-only custom ligand'\n_chem_comp.type 'NON-POLYMER'\n_chem_comp.mon_nstd_parent_comp_id ?\n_chem_comp.one_letter_code ?\n_chem_comp.formula 'C3 O2'\n_chem_comp.formula_weight 68.03\n_chem_comp.pdbx_synonyms ?\nloop_\n_chem_comp_atom.comp_id\n_chem_comp_atom.atom_id\n_chem_comp_atom.type_symbol\n_chem_comp_atom.charge\n_chem_comp_atom.pdbx_leaving_atom_flag\n_chem_comp_atom.pdbx_model_Cartn_x_ideal\n_chem_comp_atom.pdbx_model_Cartn_y_ideal\n_chem_comp_atom.pdbx_model_Cartn_z_ideal\nXG1 C1 C 0 N 0.000 0.000 0.000\nXG1 C2 C 0 N 1.500 0.000 0.000\nXG1 C3 C 0 N 2.250 1.300 0.000\nXG1 O1 O 0 Y -0.700 1.200 0.000\nXG1 O2 O 0 N 1.500 -1.400 0.000\nloop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\n_chem_comp_bond.pdbx_aromatic_flag\nXG1 C1 C2 SING N\nXG1 C2 C3 SING N\nXG1 C1 O1 SING N\nXG1 C2 O2 SING N\n"),
+         [], AF3_FAMILIES),
+        # (rf3's stereocentres of a CCD component as stock atomworks finds them - RDKit's perception on its conformer,
+        # every possible centre where it has no hydrogens or no usable conformer: C2 of (R)-2-butanol in all three)
+        ("rf3-stereo-quadrants", "af3", job("t", [protein("A", "GAG"), {"ligand": {"id": "B", "ccdCodes": ["XB2"]}},
+                                                  {"ligand": {"id": "C", "ccdCodes": ["XB3"]}}, {"ligand": {"id": "D", "ccdCodes": ["XB4"]}}],
+                                            userCCD=butanol("XB2") + butanol("XB3", hydrogens=False)
+                                            + butanol("XB4", stereo_column=False, flat=True)),
          [], AF3_FAMILIES),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
