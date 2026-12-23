@@ -9,7 +9,7 @@
  * guarded rather than asserted.
  *
  * @param {{meanPlddt?: number, ptm?: number, iptm?: number,
- *          multimerScore?: number}} [confidence] absent hides the card
+ *          multimerScore?: number, rankingScore?: number, hasClash?: boolean}} [confidence] absent hides the card
  */
 export function updateScoresCard(confidence) {
   const box = document.getElementById("predictionScoresBox");
@@ -39,9 +39,10 @@ export function updateScoresCard(confidence) {
 
   // AlphaFold-Multimer's ranking score, which is what orders a set of
   // predictions rather than describing one.
-  const ranking = real(confidence.multimerScore)
-    ? confidence.multimerScore
-    : (real(confidence.iptm) && real(confidence.ptm)
+  const score = confidence.rankingScore ?? confidence.multimerScore;
+  const ranking = real(score)
+    ? score
+    : (!confidence.hasClash && real(confidence.iptm) && real(confidence.ptm)
       ? 0.8 * Number(confidence.iptm) + 0.2 * Number(confidence.ptm)
       : undefined);
   cell("metricMultimerCell", real(ranking));

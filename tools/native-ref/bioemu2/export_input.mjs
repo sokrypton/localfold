@@ -32,6 +32,7 @@
 // tokens in job order, as BioEmu2 tokens, with their chain and residue ids).
 import { readFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync, renameSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { chainLetter } from "../../../js/fold/input/entities.js";
 import { join, dirname } from "node:path";
 import { featuriseBioemu2, bioemu2DeclaredBonds, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD, a3mRows } from "../../../js/shared/bioemu2/featurise.js";
 import { ccdUrl, ELEMENT_SYMBOLS } from "../../../js/shared/af3/featurise/ccd-component.js";
@@ -52,7 +53,7 @@ if (!out || out.startsWith("--") || (option("job", "") === "" && option("sequenc
 let json;
 if (option("job", "") !== "") json = JSON.parse(readFileSync(option("job", ""), "utf8"));
 else {
-  json = { sequences: option("sequence", "").split(":").map((s, i) => ({ protein: { id: String.fromCharCode(65 + i), sequence: s.toUpperCase() } })) };
+  json = { sequences: option("sequence", "").split(":").map((s, i) => ({ protein: { id: chainLetter(i), sequence: s.toUpperCase() } })) };
 }
 const job = bioemu2JobFromAf3Json(json, { a3mGiven: option("a3m", "") !== "", pairedA3mGiven: option("paired-a3m", "") !== "" });
 // (--propagate-from samples in equilibrium mode, its default there: colabfold-cpp 3b6b4f1)

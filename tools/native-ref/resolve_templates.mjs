@@ -20,6 +20,9 @@ const { templates } = expandEntities(request.entities ?? []);
 mkdirSync(out, { recursive: true });
 const resolved = [];
 for (const [k, template] of (templates ?? []).entries()) {
+  if (["mapping", "queryIndices", "templateIndices"].some(key => key in template)) {
+    throw new Error("Native template uploads cannot preserve explicit residue mappings");
+  }
   const kind = templateKind(template);
   const source = (template.source ?? "").trim();
   if (kind === "search") { resolved.push({ chain: template.chain, kind }); continue; }

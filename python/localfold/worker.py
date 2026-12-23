@@ -40,6 +40,11 @@ import sys
 import time
 import traceback
 
+if __package__:
+    from ._numbering import author_ids
+else:
+    from _numbering import author_ids
+
 # the checkout (python/localfold/ is two below it) - or, installed, whatever `localfold serve` says
 REPO = os.environ.get("LOCALFOLD_REPO") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 CUDA = os.path.join(REPO, "cuda")
@@ -338,11 +343,16 @@ def protein_chain_count(job_json):
                for e in spec.get("sequences", []) if "protein" in e)
 
 
-def pdb_atoms(pdb):
+def pdb_atoms(pdb, chain_ids=None):
     atoms = []
     for line in pdb.splitlines():
         if line.startswith(("ATOM", "HETATM")) and len(line) >= 66:
             atoms.append({"chain": line[21].strip(), "res": line[22:26].strip(), "b": float(line[60:66])})
+    if chain_ids is not None:
+        if len(chain_ids) != len(atoms):
+            raise ValueError("atom_chain_ids count differs from PDB atom count")
+        for atom, chain in zip(atoms, chain_ids):
+            atom["chain"] = chain
     return atoms
 
 
@@ -609,8 +619,9 @@ def _validate_bioemu2(job, controls):
     sampler = controls.get("bioemu2-sampler") or "edm"
     if sampler not in ("edm", "edm_gd", "edm_fk", "edm_fkc"):
         raise Refused(f"BioEmu2 sampler {sampler}: edm, edm_gd, edm_fk or edm_fkc")
-    if sampler != "edm" and choice == "propagate":
-        raise Refused("BioEmu2 propagation runs unsteered here; use the edm sampler to propagate")
+    if (choice == "propagate" and sampler in ("edm_fk", "edm_fkc")
+            and int(controls.get("bioemu2-propagation-steps") or 1) > 1):
+        raise Refused(f"BioEmu2 {sampler} supports only one propagation step")
     frame = None
     lag = None
     if choice == "propagate":
@@ -670,6 +681,8 @@ def _validate_fold_request(job):
     family = job.get("family") or controls.get("model-family", "af3")
     if not isinstance(family, str):
         raise Refused("the fold request family must be a string")
+    family = {"esmfold2_lm600m": "ef2-fast-600m", "esmfold2_lm300m": "ef2-fast-300m",
+              "protenix_v2": "protenix2"}.get(family, family)
     # 🔴 AF2's FAMILY CARRIES ITS MODEL NUMBER (the page resolves the number box into `monomer-2`,
     # `multimer-5`): models 2-5 are published as deltas on model 1 and read as the page reads them
     # (common.cuh's loadBundle --delta, bit-exact against js/shared/bundles/delta-tensor-store.js)
@@ -683,6 +696,8 @@ def _validate_fold_request(job):
         if not 1 <= af2_model <= 5:
             raise Refused(f"AlphaFold 2 has models 1 to 5, not {af2_model}")
         family = base
+    if family in ("protenix1", "protenix_v1"):
+        raise Refused(f"{family} is unavailable. Only protenix2 is supported")
     if family in AF3_FAMILIES:
         port = "af3"
     elif family in ("monomer", "multimer"):
@@ -744,6 +759,8 @@ def _validate_fold_request(job):
         if template is not None:
             if not isinstance(template, dict):
                 raise Refused("the fold request entity template must be a JSON object")
+            if any(k in template for k in ("mapping", "queryIndices", "templateIndices")):
+                raise Refused("native template uploads cannot preserve explicit residue mappings")
             tpl_kind = template.get("kind")
             if tpl_kind is not None and not isinstance(tpl_kind, str):
                 raise Refused("the fold request entity template kind must be a string")
@@ -1017,7 +1034,7 @@ class Worker:
                 key = ("af2", family, af2_model)
                 server = self.server_for(key, lanes[0], residues)
             export = [featuriser("af2-featurise"), inputs, f"--bundle={bundle}", f"--job={job_path}",
-                      f"--max-msa={508 if requested == 512 else requested}", f"--max-extra={extra}", f"--seed={seed}", *flags]
+                      f"--max-msa={508 if templates and requested == 512 else requested}", f"--max-extra={extra}", f"--seed={seed}", *flags]
             if recycles not in (None, ""):
                 export.append(f"--recycles={int(recycles)}")
             at = time.time()
@@ -1068,9 +1085,7 @@ class Worker:
             # floor for per-atom tokens - a ligand or a modified residue is torn at 11 steps and whole at 45 - and for
             # a long input, whose backbone 11 steps leave short (ESMFOLD2_LONG_RESIDUES)
             # (js/fold/esmfold2/model.js, ESMFOLD2_ATOMISED_STEPS) - applied here too, for a job no page sent
-            steps = int((job.get("schedule") or {}).get("steps") or 0)
-            if atomised_job(job["job"]) or job_residues(job["job"]) > ESMFOLD2_LONG_RESIDUES:
-                steps = max(steps or ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS)
+            steps = _ef2_steps(job, family)
             if steps:
                 fold.append(f"--steps={steps}")
             total = 0
@@ -1304,7 +1319,12 @@ class Worker:
         summary = json.load(open(f"{stem}_summary_confidences.json"))
         chain_ids = confidences["token_chain_ids"]
         res_ids = confidences["token_res_ids"]
-        plddt = confidences.get("token_plddts") or ([0] if port == "bioemu2" else token_plddt(pdb_atoms(pdb), chain_ids, res_ids))
+        if port == "ef2":
+            res_ids = author_ids(json.loads(job["job"]), chain_ids, res_ids)
+        plddt = confidences.get("token_plddts") or ([0] if port == "bioemu2" else None)
+        atoms = pdb_atoms(pdb, None if plddt else confidences.get("atom_chain_ids"))
+        if not plddt:
+            plddt = token_plddt(atoms, chain_ids, res_ids)
 
         raw = {}
 
@@ -1322,6 +1342,10 @@ class Worker:
         }
         if summary.get("iptm") is not None:
             confidence["iptm"] = summary["iptm"]
+        if summary.get("ranking_score") is not None:
+            confidence["rankingScore"] = confidence["multimerScore"] = summary["ranking_score"]
+        if summary.get("has_clash") is not None:
+            confidence["hasClash"] = summary["has_clash"]
         confidence.update(chain_scores(summary))
         mean = confidence["meanPlddt"]
         if port == "bioemu2":
@@ -1337,7 +1361,7 @@ class Worker:
             return {
                 "native": NATIVE, "model": f"{NATIVE} {port}", "family": family, "pdb": pdb, "samples": samples,
                 "confidence": confidence, "tokens": {"chainIds": chain_ids, "resIds": res_ids},
-                "chains": polymer_chains(job["job"]), "msas": {}, "atoms": len(pdb_atoms(pdb)),
+                "chains": polymer_chains(job["job"]), "msas": {}, "atoms": len(atoms),
                 "status": f"{family} on {NATIVE_NAME} ({self.device}) · done in {seconds:.1f} s · {len(samples)} sample"
                           f"{'' if len(samples) == 1 else 's'} · no confidence head",
                 "_raw": raw,
@@ -1347,10 +1371,19 @@ class Worker:
             "pdb": pdb, "confidence": confidence,
             "tokens": {"chainIds": chain_ids, "resIds": res_ids},
             "chains": polymer_chains(job["job"]), "msas": {},
-            "atoms": len(pdb_atoms(pdb)),
+            "atoms": len(atoms),
             "status": f"{family} on {NATIVE_NAME} ({self.device}) · done in {seconds:.1f} s · pLDDT {mean:.1f}",
             "_raw": raw,
         }
+
+
+def _ef2_steps(job, family):
+    steps = int((job.get("schedule") or {}).get("steps") or 0)
+    if not steps and family in ("ef2-fast-600m", "ef2-fast-300m"):
+        return 200
+    if atomised_job(job["job"]) or job_residues(job["job"]) > ESMFOLD2_LONG_RESIDUES:
+        return max(steps or ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS)
+    return steps
 
 
 def chain_scores(summary):
