@@ -272,6 +272,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
           delete template.source;
           delete template.text;
           delete template.filename;
+          delete template.mapping;
           delete template.status;
           delete template.statusError;
           delete template.fetched;
@@ -294,6 +295,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             ? "PDB entry" : "UniProt accession");
           source.addEventListener("input", () => {
             template.source = source.value;
+            delete template.mapping;
             // A fetch answered a different id, so what it said no longer
             // describes this box. Written into the status line by hand rather
             // than through draw(), which would replace this input mid-word.
@@ -328,6 +330,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             template.status = `Fetching ${parsed.id}…`;
             delete template.statusError;
             delete template.fetched;
+            delete template.mapping;
             draw();
             try {
               const structure = await fetchStructure(typed, { kind });
@@ -373,6 +376,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             chainMenu.value = current;
             chainMenu.addEventListener("change", () => {
               template.source = `${fetched.id}_${chainMenu.value}`;
+              delete template.mapping;
               template.status = fetchedStatus(template);
               draw();
               notify();
@@ -400,6 +404,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             if (chosen === undefined) return;
             template.filename = chosen.name;
             template.text = await chosen.text();
+            delete template.mapping;
             delete template.status;
             draw();
             notify();
@@ -412,6 +417,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
           chain.setAttribute("aria-label", "Which chain of the file");
           chain.addEventListener("input", () => {
             template.source = chain.value;
+            delete template.mapping;
             notify();
           });
           const line = document.createElement("div");

@@ -31,13 +31,13 @@ export function templateSourceCommon(template) {
     chain: template.chain,
     spanChains: template.spanChains === true,
     origin: template.origin,
-    ...(template.mapping === undefined ? {} : { mapping: template.mapping }),
-    ...(template.minConfidence === undefined ? {} : { minConfidence: template.minConfidence }),
+    ...(template.mapping == null ? {} : { mapping: template.mapping }),
+    ...(template.minConfidence == null ? {} : { minConfidence: template.minConfidence }),
   };
 }
 
 /**
- * Serializable AF3 trunk-cache key entry for one template source, including `mapping`.
+ * Serializable AF3 trunk-cache key entry for one template source, including `mapping` and `minConfidence`.
  *
  * @param {Record<string, unknown>} template
  * @param {(text: string) => unknown} hash
@@ -50,12 +50,13 @@ export function af3TemplateKeyEntry(template, hash) {
     template.chainId ?? null,
     template.spanChains === true,
     template.text === undefined ? null : hash(template.text),
-    template.mapping === undefined ? null : template.mapping,
+    template.mapping == null ? null : template.mapping,
+    template.minConfidence ?? 0,
   ];
 }
 
 /**
- * Deterministic AF2 template cache key text covering structure text, chain selection and `mapping`.
+ * Deterministic AF2 template cache key text covering structure text, chain selection, `mapping` and `minConfidence`.
  *
  * @param {Array<Record<string, unknown>>} templateSources
  * @returns {string}
@@ -63,5 +64,6 @@ export function af3TemplateKeyEntry(template, hash) {
 export function af2TemplateKeyText(templateSources) {
   return templateSources.map((source) =>
     `${source.chain ?? ""}\u0000${source.text}\u0000${source.chainId ?? ""}`
-    + `\u0000${source.mapping === undefined ? "auto" : JSON.stringify(source.mapping)}`).join("\u0001");
+    + `\u0000${source.mapping == null ? "auto" : JSON.stringify(source.mapping)}`
+    + `\u0000${source.minConfidence ?? 0}`).join("\u0001");
 }

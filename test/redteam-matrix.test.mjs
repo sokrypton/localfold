@@ -23,6 +23,7 @@ import { featuriseProtein } from "../js/shared/af3/featurise/featurise.js";
 import {
   af2TemplateKeyText, af3TemplateKeyEntry, esmfold2ModificationKeys, templateSourceCommon,
 } from "../app/fold-keys.js";
+import { createEntityList } from "../app/entity-ui.js";
 import { clearSession } from "../app/fold-session.js";
 import { buildLinkField, linkParts, linkText } from "../app/link-builder.js";
 import { updateScoresCard } from "../app/scores-card.js";
@@ -49,16 +50,66 @@ function synthStruct(chains, fmt) {
 
 function fakeEl(tag = "div") {
   const attrs = new Map(), on = new Map(), cls = new Set();
-  return {
-    tagName: tag.toUpperCase(), style: {}, dataset: {}, value: "", textContent: "", hidden: false,
-    children: [], options: [], focus() {}, querySelector: () => null, querySelectorAll: () => [], closest: () => null,
-    setAttribute: (k, v) => attrs.set(k, String(v)), getAttribute: (k) => attrs.get(k),
-    append(...ns) { this.children.push(...ns); for (const n of ns) if (n?.tagName === "OPTION") this.options.push(n); },
-    replaceChildren(...ns) { this.children = [...ns]; this.options = ns.filter((n) => n?.tagName === "OPTION"); },
-    addEventListener: (k, fn) => (on.get(k) ?? on.set(k, []).get(k)).push(fn),
-    dispatchEvent: (ev) => { for (const fn of on.get(ev.type) ?? []) fn(ev); },
-    insertBefore(n) { this.children.unshift(n); }, classList: { toggle: (c, b) => (b ? cls.add(c) : cls.delete(c)) },
+  const matches = (el, sel) => {
+    if (!el || typeof el !== "object") return false;
+    if (sel.startsWith(".")) {
+      const want = sel.slice(1);
+      return (el.className ?? "").split(/\s+/).includes(want) || el._cls?.has(want);
+    }
+    const attr = sel.match(/^\[([^=\]]+)="([^"]*)"\]$/);
+    if (attr) return el.getAttribute?.(attr[1]) === attr[2];
+    return el.tagName === sel.toUpperCase();
   };
+  const walk = (root, sel, all) => {
+    const out = [];
+    for (const c of root.children ?? []) {
+      if (matches(c, sel)) { if (!all) return c; out.push(c); }
+      const nested = walk(c, sel, all);
+      if (!all && nested) return nested;
+      if (all) out.push(...nested);
+    }
+    return all ? out : null;
+  };
+  const el = {
+    tagName: tag.toUpperCase(), className: "", style: {}, dataset: {}, value: "", textContent: "", innerHTML: "",
+    hidden: false, disabled: false, scrollTop: 0, parent: null, _cls: cls,
+    children: [], options: [], focus() {}, closest: () => null,
+    get lastElementChild() { return this.children[this.children.length - 1] ?? null; },
+    querySelector(sel) { return walk(this, sel, false); },
+    querySelectorAll(sel) { return walk(this, sel, true); },
+    setAttribute: (k, v) => attrs.set(k, String(v)), getAttribute: (k) => attrs.get(k),
+    append(...ns) {
+      for (const n of ns) {
+        if (n && typeof n === "object") n.parent = el;
+        this.children.push(n);
+        if (n?.tagName === "OPTION") this.options.push(n);
+      }
+    },
+    replaceChildren(...ns) {
+      this.children = [];
+      this.options = [];
+      this.append(...ns);
+    },
+    remove() {
+      if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
+      this.parent = null;
+    },
+    addEventListener: (k, fn) => (on.get(k) ?? on.set(k, []).get(k)).push(fn),
+    removeEventListener: (k, fn) => { const list = on.get(k); if (list) on.set(k, list.filter((f) => f !== fn)); },
+    dispatchEvent: (ev) => {
+      const event = { stopPropagation() {}, preventDefault() {}, ...ev };
+      const results = [];
+      for (const fn of on.get(event.type) ?? []) results.push(fn(event));
+      return Promise.all(results);
+    },
+    insertBefore(n) { if (n && typeof n === "object") n.parent = el; this.children.unshift(n); },
+    classList: {
+      add: (...cs) => cs.forEach((c) => cls.add(c)),
+      remove: (...cs) => cs.forEach((c) => cls.delete(c)),
+      toggle: (c, b) => (b ? cls.add(c) : cls.delete(c)),
+    },
+  };
+  return el;
 }
 
 describe("Red-team matrix: PDB/mmCIF templates, JSON dialects, A3M, archives & models", () => {
@@ -191,8 +242,8 @@ describe("Red-team regressions: app, tools & Python backend fixes", () => {
       "with tempfile.TemporaryDirectory() as td:",
       " e=Path(td)/'cf-af3'; e.write_text('#!/bin/sh\\nexit 0\\n'); e.chmod(0o755)",
       " for bt in (True,False,'10',0,-1,float('nan'),float('inf')): must(ValueError, folding.ModelRunner, 'af3', td, bin_dir=td, timeout=bt)",
-      "class FW(server.Worker):", " def fold(self,p): raise OSError('broken')",
-      "w=FW(); assert (w._next_seq(),w._next_seq())==(0,1); w.stop(); assert w._next_seq()==3",
+      "class FW(server.Worker):", " def fold(self,p,expected_gen=None): raise OSError('broken')",
+      "w=FW(); assert not hasattr(w,'_next_seq'); assert w.stop() is True and w.seq==1",
       "h=server.serve(0,'tok','127.0.0.1',w,{},local=False); port=h.server_address[1]; threading.Thread(target=h.serve_forever,daemon=True).start()",
       "try:", " def post(raw,cl=None):",
       "  c=http.client.HTTPConnection('127.0.0.1',port,timeout=5); hdr={'X-LocalFold-Token':'tok','Content-Type':'application/json'}",
@@ -290,10 +341,127 @@ describe("Red-team regressions: app, tools & Python backend fixes", () => {
       af2TemplateKeyText([mapping === undefined ? base : { ...base, mapping }]));
     assert.equal(new Set(af2Keys).size, 4);
 
+    // Both AF3 and AF2 template cache keys distinguish minConfidence 0 vs 50 (where coverage changes 8 -> 6)
+    const mixedPdb = synthStruct([["A", "ACDESGKL"]], "pdb").split("\n").map((line) => {
+      if (!line.startsWith("ATOM")) return line;
+      const resSeq = Number.parseInt(line.slice(22, 26), 10);
+      return resSeq <= 2 ? `${line.slice(0, 60)} 20.00${line.slice(66)}` : line;
+    }).join("\n");
+    assert.equal(buildTemplate({ text: mixedPdb, chain: "A", query: "ACDESGKL", tokens: 8, minConfidence: 0 }).slot.covered, 8);
+    assert.equal(buildTemplate({ text: mixedPdb, chain: "A", query: "ACDESGKL", tokens: 8, minConfidence: 50 }).slot.covered, 6);
+    const baseConf = { chain: 0, kind: "upload", source: "mixed.pdb", chainId: "A", text: mixedPdb };
+    assert.deepEqual(
+      af3TemplateKeyEntry(baseConf, hash),
+      af3TemplateKeyEntry({ ...baseConf, minConfidence: 0 }, hash),
+    );
+    assert.notDeepEqual(
+      af3TemplateKeyEntry({ ...baseConf, minConfidence: 0 }, hash),
+      af3TemplateKeyEntry({ ...baseConf, minConfidence: 50 }, hash),
+    );
+    assert.equal(
+      af2TemplateKeyText([baseConf]),
+      af2TemplateKeyText([{ ...baseConf, minConfidence: 0 }]),
+    );
+    assert.notEqual(
+      af2TemplateKeyText([{ ...baseConf, minConfidence: 0 }]),
+      af2TemplateKeyText([{ ...baseConf, minConfidence: 50 }]),
+    );
+
     const app = readFileSync(join(ROOT, "app/app.js"), "utf8");
     assert.match(app, /const common = templateSourceCommon\(template\)/);
     assert.match(app, /af3TemplateKeyEntry\(template,\s*cheapHash\)/);
     assert.match(app, /af2TemplateKeyText\(templateSources\)/);
+  });
+
+  it("entity-ui clears imported template.mapping when template file, chain, source, or kind is replaced", async () => {
+    const prev = { document: globalThis.document };
+    const docListeners = new Map();
+    globalThis.document = {
+      createElement: fakeEl,
+      createTextNode: (t) => ({ textContent: t }),
+      addEventListener: (k, fn) => (docListeners.get(k) ?? docListeners.set(k, []).get(k)).push(fn),
+      removeEventListener: (k, fn) => {
+        const list = docListeners.get(k);
+        if (list) docListeners.set(k, list.filter((f) => f !== fn));
+      },
+    };
+    const pdb8 = synthStruct([["A", "ACDESGKL"]], "pdb");
+    const pdb4 = synthStruct([["A", "ACDE"]], "pdb");
+    const mapped = [[0, 0], [1, 1], [5, 5]];
+    try {
+      const openPopup = (template) => {
+        const container = fakeEl("div"), addBtn = fakeEl("button");
+        const list = createEntityList(container, addBtn, {
+          initial: [{ type: "protein", value: "ACDESGKL", copies: 1, template: { ...template } }],
+        });
+        container.querySelector(".entity-options").dispatchEvent({ type: "click" });
+        return { container, list };
+      };
+
+      // 1. Replacing an 8-residue mapped upload with a 4-residue upload clears mapping so buildTemplate succeeds
+      assert.throws(
+        () => buildTemplate({ text: pdb4, chain: "A", query: "ACDESGKL", tokens: 8, mapping: mapped }),
+        /template index 5 is past its 4 residues/,
+      );
+      {
+        const { container, list } = openPopup({ kind: "upload", filename: "8.pdb", text: pdb8, source: "A", mapping: mapped });
+        const fileInput = container.querySelector(".entity-template-file");
+        fileInput.files = [{ name: "4.pdb", text: async () => pdb4 }];
+        await fileInput.dispatchEvent({ type: "change" });
+        const tpl = list.read()[0].template;
+        assert.equal(tpl.mapping, undefined);
+        const common = templateSourceCommon({ chain: 0, ...tpl });
+        assert.equal("mapping" in common, false);
+        const built = buildTemplate({
+          text: tpl.text, chain: tpl.source, query: "ACDESGKL", tokens: 8,
+          ...(common.mapping === undefined ? {} : { mapping: common.mapping }),
+        });
+        assert.equal(built.slot.covered, 4);
+      }
+
+      // 2. Changing the upload chain clears mapping
+      {
+        const { container, list } = openPopup({ kind: "upload", filename: "8.pdb", text: pdb8, source: "A", mapping: mapped });
+        const chainInput = container.querySelector(".entity-template-chain");
+        chainInput.value = "B";
+        await chainInput.dispatchEvent({ type: "input" });
+        assert.equal(list.read()[0].template.mapping, undefined);
+      }
+
+      // 3. Changing the template kind clears mapping
+      {
+        const { container, list } = openPopup({ kind: "upload", filename: "8.pdb", text: pdb8, source: "A", mapping: mapped });
+        const kindMenu = container.querySelector(".entity-template-kind");
+        kindMenu.value = "pdb";
+        await kindMenu.dispatchEvent({ type: "change" });
+        assert.equal(list.read()[0].template.mapping, undefined);
+      }
+
+      // 4. Editing a PDB source input clears mapping
+      {
+        const { container, list } = openPopup({ kind: "pdb", source: "1abc_A", mapping: mapped });
+        const sourceInput = container.querySelector(".entity-template-source");
+        sourceInput.value = "2def_A";
+        await sourceInput.dispatchEvent({ type: "input" });
+        assert.equal(list.read()[0].template.mapping, undefined);
+      }
+
+      // 5. Switching the fetched multi-chain dropdown clears mapping
+      {
+        const { container, list } = openPopup({
+          kind: "pdb", source: "1abc_A", mapping: mapped,
+          fetched: { id: "1ABC", kind: "pdb", text: pdb8, chains: [{ chain: "A", residues: 8 }, { chain: "B", residues: 4 }] },
+        });
+        const chainMenu = container.querySelector('[aria-label="Template chain"]');
+        assert.ok(chainMenu);
+        chainMenu.value = "B";
+        await chainMenu.dispatchEvent({ type: "change" });
+        assert.equal(list.read()[0].template.source, "1ABC_B");
+        assert.equal(list.read()[0].template.mapping, undefined);
+      }
+    } finally {
+      globalThis.document = prev.document;
+    }
   });
 
   it("RF3 archive token layout uses outputAsymId rather than merged model asymId on covalent complexes (R5 #5)", () => {

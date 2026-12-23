@@ -587,6 +587,47 @@ def streaming(job):
     return job.get("frames", True) is not False
 
 
+def _template_asked(template):
+    """Whether a validated entity template dict actually requests a structure (mirrors js/fold/input/entities.js)."""
+    if not isinstance(template, dict):
+        return False
+    kind = template.get("kind")
+    if kind in (None, "none"):
+        return False
+    if kind == "search":
+        return True
+    if kind == "upload":
+        return bool(template.get("text"))
+    if kind in ("pdb", "afdb"):
+        return bool((template.get("source") or "").strip())
+    return False
+
+
+def _validate_bioemu2(job, controls):
+    """Validate BioEmu2 mode, sampler, propagation frame and lag before any WORK directory changes."""
+    choice = controls.get("bioemu2-mode") or "structure"
+    sampler = controls.get("bioemu2-sampler") or "edm"
+    if sampler not in ("edm", "edm_gd", "edm_fk", "edm_fkc"):
+        raise Refused(f"BioEmu2 sampler {sampler}: edm, edm_gd, edm_fk or edm_fkc")
+    if sampler != "edm" and choice == "propagate":
+        raise Refused("BioEmu2 propagation runs unsteered here; use the edm sampler to propagate")
+    frame = None
+    lag = None
+    if choice == "propagate":
+        frame = job.get("bioemu2Frame")
+        if not frame or not isinstance(frame, str):
+            raise Refused("propagation starts from a structure of this same input - fold it with BioEmu2 first, or"
+                          " upload a PDB of it")
+        raw_lag = controls.get("bioemu2-lag")
+        try:
+            lag = 1.0 if raw_lag in (None, "") else (float("nan") if isinstance(raw_lag, bool) else float(raw_lag))
+        except (TypeError, ValueError):
+            lag = float("nan")
+        if not (math.isfinite(lag) and lag > 0):
+            raise Refused("the propagation lag must be a positive number of nanoseconds")
+    return choice, sampler, frame, lag
+
+
 class Worker:
     # 🔴 SEVERAL MODELS MAY STAY ON THE CARD, WHILE THERE IS ROOM. A change of model paid its server's start
     # (0.3-0.56 s on an A100 - the context, the weights) and a first fold in a fresh process; idle, the three
@@ -685,11 +726,89 @@ class Worker:
                     body = entry[kind]
                     if not isinstance(body, dict) or not isinstance(body.get("sequence"), str):
                         raise Refused(f"the fold request job JSON has an invalid {kind} chain")
-        entities = job.get("entities")
-        if entities is None:
+                    if kind == "protein" and "templates" in body and body["templates"] is not None:
+                        inline_templates = body["templates"]
+                        if not isinstance(inline_templates, list) or not all(isinstance(t, dict) for t in inline_templates):
+                            raise Refused("the fold request job JSON has invalid protein templates")
+        if "entities" in job:
+            entities = job["entities"]
+            if not isinstance(entities, list) or not all(isinstance(entity, dict) for entity in entities):
+                raise Refused("the fold request entities must be a list of objects")
+        else:
             entities = []
-        elif not isinstance(entities, list) or not all(isinstance(entity, dict) for entity in entities):
-            raise Refused("the fold request entities must be a list of objects")
+        for entity in entities:
+            template = entity.get("template")
+            if template is not None:
+                if not isinstance(template, dict):
+                    raise Refused("the fold request entity template must be a JSON object")
+                tpl_kind = template.get("kind")
+                if tpl_kind is not None and not isinstance(tpl_kind, str):
+                    raise Refused("the fold request entity template kind must be a string")
+                for field in ("source", "text", "filename"):
+                    val = template.get(field)
+                    if val is not None and not isinstance(val, str):
+                        raise Refused(f"the fold request entity template {field} must be a string")
+        schedule = job.get("schedule")
+        if schedule is not None and not isinstance(schedule, dict):
+            raise Refused("the fold request schedule must be a JSON object")
+        # validate MSA mode and payload strictly BEFORE wiping WORK
+        # (ESMFold2's experimental tier reads no alignment; the released Fast reads its profile, Full encodes it)
+        mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast", "ef2.1", "ef2.1-fast") else "none"
+        if mode not in ("none", "search", "paste", "upload"):
+            raise Refused(f"the {NATIVE_NAME} backend does not know the MSA mode {mode!r}")
+        msas = None
+        if mode in ("paste", "upload"):
+            if mode == "paste":
+                msa_text = controls.get("msa-text")
+                if msa_text is not None and not isinstance(msa_text, str):
+                    raise Refused("the fold request msa-text must be a string")
+                msas = {"merged": msa_text or ""}
+            else:
+                raw_msas = job.get("msas")
+                if raw_msas is None:
+                    msas = {}
+                elif not isinstance(raw_msas, dict):
+                    raise Refused("the fold request msas must be a JSON object")
+                else:
+                    msas = raw_msas
+            merged = msas.get("merged")
+            if merged is not None and not isinstance(merged, str):
+                raise Refused("the fold request merged MSA must be a string")
+            unpaired = msas.get("unpaired")
+            if unpaired is not None and (not isinstance(unpaired, list)
+                                         or not all(t is None or isinstance(t, str) for t in unpaired)):
+                raise Refused("the fold request unpaired MSAs must be a list of strings")
+            paired = msas.get("paired")
+            if paired is not None and (not isinstance(paired, list)
+                                       or not all(t is None or isinstance(t, str) for t in paired)):
+                raise Refused("the fold request paired MSAs must be a list of strings")
+            if not merged and not any(unpaired or []):
+                raise Refused(f"the MSA mode is {mode!r} but no alignment came with the job")
+        # validate port-specific constraints (BioEmu2 lag/sampler/frame, template/MSA compatibility) BEFORE wiping WORK
+        asked_templates = [entity["template"] for entity in entities
+                           if entity.get("type") == "protein" and _template_asked(entity.get("template"))]
+        if asked_templates and port == "ef2":
+            raise Refused("ESMFold2 takes no template")
+        if asked_templates and port == "bioemu2":
+            raise Refused("BioEmu2 takes no template")
+        if asked_templates and port == "af2" and family == "monomer" and af2_model > 2:
+            raise Refused(f"AlphaFold 2's model {af2_model} has no template embedder (models 3, 4 and 5 are"
+                          " template-free) - pick model 1 or 2, or drop the template")
+        if any(t.get("kind") == "search" for t in asked_templates) and mode != "search":
+            raise Refused("a template from the MSA search needs an MSA search: set the MSA to search, or name a"
+                          " structure instead")
+        if port == "bioemu2":
+            _validate_bioemu2(job, controls)
+            if mode == "search" and not protein_sequences(job_text):
+                raise Refused("an MSA search needs a protein chain")
+        elif port == "ef2":
+            proteins = protein_chain_count(job_text)
+            if mode == "search" and proteins > 1:
+                raise Refused(f"ESMFold2's MMseqs2 search here takes one protein chain, and this job has {proteins} -"
+                              " upload an alignment a chain, or fold it single sequence")
+            if msas is not None and msas.get("merged") and proteins > 1:
+                raise Refused("ESMFold2 reads one alignment a protein chain, and this is one merged alignment over"
+                              f" {proteins} - upload an alignment a chain")
         residues = sum(len(chain) for chain in polymer_chains(job_text))
 
         emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · reading the job")
@@ -708,21 +827,18 @@ class Worker:
         request_path = os.path.join(WORK, "request.json")
         with open(request_path, "w") as handle:
             json.dump({"entities": entities}, handle)
-        # the alignment, as the page's MSA row asked for it
-        # (ESMFold2's experimental tier reads no alignment; the released Fast reads its profile, Full encodes it)
-        mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast", "ef2.1", "ef2.1-fast") else "none"
+        # write the validated alignment into WORK
         flags, a3m = [], None
         if mode == "search":
             flags.append("--search")
         elif mode in ("paste", "upload"):
-            msas = {"merged": controls.get("msa-text") or ""} if mode == "paste" else (job.get("msas") or {})
             if msas.get("merged"):
                 path = os.path.join(WORK, "msa.a3m")
                 with open(path, "w") as handle:
                     handle.write(msas["merged"])
                 flags.append(f"--a3m={path}")
                 a3m = msas["merged"]
-            elif any(msas.get("unpaired") or []):
+            else:
                 paths = {"unpaired": [], "paired": []}       # (merged by each exporter as the page merges them)
                 for side in paths:
                     for index, text in enumerate(msas.get(side) or []):
@@ -733,16 +849,12 @@ class Worker:
                 flags.append("--a3m=" + ",".join(paths["unpaired"]))
                 if any(msas.get("paired") or []):
                     flags.append("--paired-a3m=" + ",".join(paths["paired"]))
-            else:
-                raise Refused(f"the MSA mode is {mode!r} but no alignment came with the job")
-        elif mode != "none":
-            raise Refused(f"the {NATIVE_NAME} backend does not know the MSA mode {mode!r}")
 
         dev("reading the job", (time.time() - started) * 1000, begin=started)
         # the templates, resolved by the page's own code - where a row asks for one (templateKind: a row's
         # template with no kind, or "none", is no template; a Node start is 0.13 s of a 0.5 s warm fold)
         templates = []
-        if any((entity.get("template") or {}).get("kind") not in (None, "none") for entity in job.get("entities", [])):
+        if any((entity.get("template") or {}).get("kind") not in (None, "none") for entity in entities):
             at = time.time()
             templates = json.loads(featurise([featuriser("resolve-templates"), request_path, os.path.join(WORK, "templates")],
                                              "resolving the templates", log).strip().splitlines()[-1] or "[]")
@@ -1053,21 +1165,16 @@ class Worker:
         count, its contacts, its propagation (the starting frame the page sends with the job, `bioemu2Frame`) and its
         sampler (edm, or the steered edm_gd / edm_fk)."""
         family = "bioemu2"
+        choice, sampler, frame, lag = _validate_bioemu2(job, controls)
         at = time.time()
         weights = model_weights("bioemu2", log)
         dev("the weights on disk (fetched if missing)", (time.time() - at) * 1000, begin=at)
         key = ("bioemu2", family)
         server = self.server_for(key, [binary("bioemu2"), "-", f"--weights={weights[0]}", "--fast"], residues)
-        choice = controls.get("bioemu2-mode") or "structure"
         export = [featuriser("bioemu2-featurise"), os.path.join(WORK, "in"), f"--job={job_path}",
                   f"--mode={'equilibrium' if choice == 'propagate' else choice}", *max_msa_override(controls)]
         # the sampler (the page's bioemu2-sampler): edm, or the steered edm_gd / edm_fk / edm_fkc, which read the steering tables
         # the featuriser writes when asked, and the potentials the page hands over as text (bioemu2Potentials)
-        sampler = controls.get("bioemu2-sampler") or "edm"
-        if sampler not in ("edm", "edm_gd", "edm_fk", "edm_fkc"):
-            raise Refused(f"BioEmu2 sampler {sampler}: edm, edm_gd, edm_fk or edm_fkc")
-        if sampler != "edm" and choice == "propagate":
-            raise Refused("BioEmu2 propagation runs unsteered here; use the edm sampler to propagate")
         if sampler != "edm":
             export.append("--steering")
         # the page's Contact rows, as BioEmu2's Contact list (js/fold/bioemu2/model.js bioemu2ContactsFromRows) - the job's
@@ -1080,17 +1187,6 @@ class Worker:
                 handle.write(contacts)
             export.append(f"--contacts={path}")
         if choice == "propagate":
-            frame = job.get("bioemu2Frame")
-            if not frame:
-                raise Refused("propagation starts from a structure of this same input - fold it with BioEmu2 first, or"
-                              " upload a PDB of it")
-            raw_lag = controls.get("bioemu2-lag")
-            try:
-                lag = 1.0 if raw_lag in (None, "") else (float("nan") if isinstance(raw_lag, bool) else float(raw_lag))
-            except (TypeError, ValueError):
-                lag = float("nan")
-            if not (math.isfinite(lag) and lag > 0):
-                raise Refused("the propagation lag must be a positive number of nanoseconds")
             path = os.path.join(WORK, "frame.pdb")
             with open(path, "w") as handle:
                 handle.write(frame)

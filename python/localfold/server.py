@@ -242,12 +242,6 @@ class Worker:
         self.proc = proc
         threading.Thread(target=self._read, args=(proc, proc_id), daemon=True).start()
 
-    def _next_seq(self):
-        with self.lock:
-            seq = self.seq
-            self.seq += 1
-            return seq
-
     def _publish_from(self, proc_id, event):
         """Publish an event from `proc_id` only while it still owns the active fold generation."""
         with self.lock:
@@ -287,25 +281,32 @@ class Worker:
         # ...a worker that died mid-fold must still end the fold, but a stopped worker must never touch a newer one.
         self._publish_exit(proc_id)
 
-    def fold(self, payload):
+    def fold(self, payload, expected_gen=None):
         line = json.dumps(payload) + "\n"
         with self.lock:
+            with MAIL_LOCK:
+                if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
+                    return False
+                gen = FOLDING["gen"] if expected_gen is None else expected_gen
             if self.proc is None or self.proc.poll() is not None:
                 self._start()
             proc = self.proc
             proc_id = self.proc_id
             with MAIL_LOCK:
+                if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
+                    return False
                 self._owner_proc_id = proc_id
-                self._owner_gen = FOLDING["gen"]
+                self._owner_gen = gen
             try:
                 proc.stdin.write(line)
                 proc.stdin.flush()
             except Exception:
                 with MAIL_LOCK:
-                    if self._owner_proc_id == proc_id:
+                    if self._owner_proc_id == proc_id and self._owner_gen == gen:
                         self._owner_proc_id = None
                         self._owner_gen = None
                 raise
+            return True
 
     def stop(self, expected_gen=None):
         """A native binary cannot be interrupted from outside it: the worker goes, and
@@ -516,12 +517,14 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 gen = FOLDING["gen"]
                 FOLDING["on"] = True
             try:
-                worker.fold(payload)
+                started = worker.fold(payload, expected_gen=gen)
             except Exception as cause:
                 with MAIL_LOCK:
                     if FOLDING["gen"] == gen:
                         FOLDING["on"] = False
                 return self._json(500, {"error": f"could not start fold: {cause}"})
+            if started is False:
+                return self._json(409, {"error": "fold was stopped before it started"})
             return self._json(200, {"ok": True, "backend": NATIVE})
 
     socketserver.ThreadingTCPServer.allow_reuse_address = True

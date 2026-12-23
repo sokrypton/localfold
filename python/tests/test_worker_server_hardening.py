@@ -63,21 +63,51 @@ def _wait_until(predicate, timeout=2.0):
     {"family": "af3", "job": "[]"},
     {"family": "af3", "job": '{"sequences": "bad"}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": 42}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": "bad"}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [123]}}]}'},
     {"family": "af3", "job": "{}", "entities": "not-a-list"},
+    {"family": "af3", "job": "{}", "entities": None},
+    {"family": "af3", "job": "{}", "entities": [{"type": "protein", "template": "bad"}]},
+    {"family": "af3", "job": "{}", "entities": [{"type": "protein", "template": {"kind": 123}}]},
+    {"family": "af3", "job": "{}", "entities": [{"type": "protein", "template": {"kind": "upload", "text": 99}}]},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "upload"}},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "upload"}, "msas": {}},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "upload"}, "msas": {"unpaired": []}},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "upload"}, "msas": "not-a-dict"},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "paste", "msa-text": ""}},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "bogus"}},
+    {"family": "bioemu2", "job": "{}", "bioemu2Frame": "ATOM\n",
+     "controls": {"bioemu2-mode": "propagate", "bioemu2-lag": 0}},
+    {"family": "bioemu2", "job": "{}", "bioemu2Frame": "ATOM\n",
+     "controls": {"bioemu2-mode": "propagate", "bioemu2-lag": -1}},
+    {"family": "bioemu2", "job": "{}", "bioemu2Frame": "ATOM\n",
+     "controls": {"bioemu2-mode": "propagate", "bioemu2-lag": "nan"}},
+    {"family": "bioemu2", "job": "{}", "bioemu2Frame": "ATOM\n",
+     "controls": {"bioemu2-mode": "propagate", "bioemu2-lag": True}},
+    {"family": "bioemu2", "job": "{}", "controls": {"bioemu2-mode": "propagate", "bioemu2-lag": 1}},
+    {"family": "ef2", "job": "{}",
+     "entities": [{"type": "protein", "template": {"kind": "upload", "text": "ATOM\n"}}]},
+    {"family": "monomer-3", "job": "{}",
+     "entities": [{"type": "protein", "template": {"kind": "upload", "text": "ATOM\n"}}]},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "none"},
+     "entities": [{"type": "protein", "template": {"kind": "search"}}]},
 ])
 def test_worker_fold_validates_before_clearing_work(tmp_path, monkeypatch, bad_job):
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     sentinel = work_dir / "sentinel.txt"
     sentinel.write_text("do-not-delete")
+    rmtree_calls = []
     monkeypatch.setattr(worker, "WORK", str(work_dir))
     monkeypatch.setattr(worker, "emit", lambda *_a, **_k: None)
+    monkeypatch.setattr(worker.shutil, "rmtree", lambda *a, **k: rmtree_calls.append(a))
 
     wk = worker.Worker.__new__(worker.Worker)
     wk.device = "test"
     wk.sweep = None
     with pytest.raises(worker.Refused):
         wk.fold(bad_job)
+    assert rmtree_calls == []
     assert sentinel.exists() and sentinel.read_text() == "do-not-delete"
 
 
@@ -86,6 +116,7 @@ def test_server_delayed_stopped_worker_cannot_clear_active_worker(monkeypatch):
     monkeypatch.setattr(server, "EVENT_BASE", 0)
     monkeypatch.setattr(server, "FOLDING", {"on": False, "gen": 0})
     monkeypatch.setattr(server, "kill_group", lambda proc: None)
+    assert not hasattr(server.Worker, "_next_seq")
 
     procs = [_PipeProc(), _PipeProc()]
     readers = []
@@ -107,7 +138,7 @@ def test_server_delayed_stopped_worker_cannot_clear_active_worker(monkeypatch):
             server.FOLDING["gen"] += 1
             gen_a = server.FOLDING["gen"]
             server.FOLDING["on"] = True
-        w.fold({"job": "A"})
+        assert w.fold({"job": "A"}, expected_gen=gen_a) is True
         proc_a = procs[0]
 
         # Stop Fold 1 (Worker A's stdout stays open to simulate buffered delayed lines)
@@ -117,8 +148,9 @@ def test_server_delayed_stopped_worker_cannot_clear_active_worker(monkeypatch):
         # Fold 2 starts on Worker B
         with server.MAIL_LOCK:
             server.FOLDING["gen"] += 1
+            gen_b = server.FOLDING["gen"]
             server.FOLDING["on"] = True
-        w.fold({"job": "B"})
+        assert w.fold({"job": "B"}, expected_gen=gen_b) is True
         proc_b = procs[1]
         assert server.FOLDING["on"] is True
 
@@ -142,14 +174,15 @@ def test_server_delayed_stopped_worker_cannot_clear_active_worker(monkeypatch):
         assert server.EVENTS[-1]["payload"] == {"pdb": "LIVE_B"}
 
         # A stale stop for Fold 2 after it already finished does nothing
-        assert w.stop(expected_gen=server.FOLDING["gen"]) is False
+        assert w.stop(expected_gen=gen_b) is False
         assert server.EVENTS[-1]["payload"] == {"pdb": "LIVE_B"}
 
         # Fold 3 reuses resident Worker B -> events still publish and complete cleanly
         with server.MAIL_LOCK:
             server.FOLDING["gen"] += 1
+            gen_b2 = server.FOLDING["gen"]
             server.FOLDING["on"] = True
-        w.fold({"job": "B2"})
+        assert w.fold({"job": "B2"}, expected_gen=gen_b2) is True
         proc_b.emit({"kind": "result", "payload": {"pdb": "LIVE_B2"}, "at": 5})
         assert _wait_until(lambda: not server.FOLDING["on"])
         assert server.EVENTS[-1]["payload"] == {"pdb": "LIVE_B2"}
@@ -157,13 +190,109 @@ def test_server_delayed_stopped_worker_cannot_clear_active_worker(monkeypatch):
         # Mid-fold crash on active Worker B emits exit error and lowers FOLDING["on"]
         with server.MAIL_LOCK:
             server.FOLDING["gen"] += 1
+            gen_b3 = server.FOLDING["gen"]
             server.FOLDING["on"] = True
-        w.fold({"job": "B3"})
+        assert w.fold({"job": "B3"}, expected_gen=gen_b3) is True
         proc_b.close_stdout()
         readers[1].join(timeout=2.0)
         assert server.FOLDING["on"] is False
         assert server.EVENTS[-1]["payload"] == {"error": "the native worker exited"}
     finally:
+        for p in procs:
+            p.cleanup()
+
+
+def test_server_stale_admitted_fold_is_rejected_without_spawning_or_clearing_active_fold(monkeypatch):
+    import http.client
+
+    monkeypatch.setattr(server, "EVENTS", [])
+    monkeypatch.setattr(server, "EVENT_BASE", 0)
+    monkeypatch.setattr(server, "FOLDING", {"on": False, "gen": 0})
+    monkeypatch.setattr(server, "kill_group", lambda proc: None)
+
+    procs = [_PipeProc()]
+    readers = []
+    started_count = [0]
+    fold_a_entered = threading.Event()
+    release_fold_a = threading.Event()
+
+    class PausedFirstFoldWorker(server.Worker):
+        def _start(self):
+            started_count[0] += 1
+            self.proc_id += 1
+            proc_id = self.proc_id
+            proc = procs[started_count[0] - 1]
+            self.proc = proc
+            t = threading.Thread(target=self._read, args=(proc, proc_id), daemon=True)
+            readers.append(t)
+            t.start()
+
+        def fold(self, payload, expected_gen=None):
+            if payload.get("job") == "A":
+                fold_a_entered.set()
+                release_fold_a.wait(timeout=5.0)
+            return super().fold(payload, expected_gen=expected_gen)
+
+    w = PausedFirstFoldWorker()
+    httpd = server.serve(0, "tok", "127.0.0.1", w, {}, local=False)
+    port = httpd.server_address[1]
+    srv = threading.Thread(target=httpd.serve_forever, daemon=True)
+    srv.start()
+
+    def post(body):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/in", body=json.dumps(body),
+                     headers={"X-LocalFold-Token": "tok", "Content-Type": "application/json"})
+        resp = conn.getresponse()
+        data = json.loads(resp.read().decode())
+        conn.close()
+        return resp.status, data
+
+    try:
+        # 1. Start Fold A: admitted under MAIL_LOCK, then paused right before Worker.fold acquires worker.lock
+        res_a = {}
+        t_a = threading.Thread(target=lambda: res_a.update(out=post({"op": "fold", "payload": {"job": "A"}})))
+        t_a.start()
+        assert fold_a_entered.wait(timeout=2.0)
+        assert server.FOLDING["on"] is True
+        assert started_count[0] == 0
+
+        # 2. Stop Fold A while it is paused after admission
+        assert post({"op": "stop"})[0] == 200
+        assert server.FOLDING["on"] is False
+        assert started_count[0] == 0
+
+        # 3. Start Fold B -> succeeds, spawns one worker, writes {"job": "B"}
+        assert post({"op": "fold", "payload": {"job": "B"}})[0] == 200
+        assert server.FOLDING["on"] is True
+        assert started_count[0] == 1
+        gen_b = server.FOLDING["gen"]
+
+        # 4. Resume Fold A -> stale expected_gen is rejected (409), does NOT spawn, send, or clear B's FOLDING["on"]
+        release_fold_a.set()
+        t_a.join(timeout=2.0)
+        assert not t_a.is_alive()
+        assert res_a["out"][0] == 409
+        assert started_count[0] == 1
+        assert server.FOLDING["on"] is True
+        assert server.FOLDING["gen"] == gen_b
+
+        # Verify worker stdin received ONLY Fold B, never Fold A
+        assert json.loads(procs[0]._in_r.readline()) == {"job": "B"}
+
+        # Verify direct stale dispatch when idle also does not spawn
+        procs[0].emit({"kind": "result", "payload": {"pdb": "LIVE_B"}, "at": 1})
+        assert _wait_until(lambda: not server.FOLDING["on"])
+        assert server.EVENTS[-1]["payload"] == {"pdb": "LIVE_B"}
+        assert w.fold({"job": "STALE_IDLE"}, expected_gen=gen_b) is False
+        assert started_count[0] == 1
+    finally:
+        release_fold_a.set()
+        httpd.shutdown()
+        httpd.server_close()
+        procs[0].close_stdout()
+        for t in readers:
+            t.join(timeout=2.0)
         for p in procs:
             p.cleanup()
 
