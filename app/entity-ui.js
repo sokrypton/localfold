@@ -415,13 +415,22 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             if (chosen === undefined) return;
             const gen = (template.uploadGen ?? 0) + 1;
             template.uploadGen = gen;
+            delete template.text;
+            delete template.filename;
             delete template.mapping;
             delete template.status;
             delete template.statusError;
-            const text = await chosen.text();
-            if (template.uploadGen !== gen) return;
-            template.filename = chosen.name;
-            template.text = text;
+            delete template.fetched;
+            try {
+              const text = await chosen.text();
+              if (template.uploadGen !== gen) return;
+              template.filename = chosen.name;
+              template.text = text;
+            } catch (error) {
+              if (template.uploadGen !== gen) return;
+              template.status = `Could not read ${chosen.name}: ${error?.message ?? error}`;
+              template.statusError = true;
+            }
             draw();
             notify();
           });

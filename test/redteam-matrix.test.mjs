@@ -520,6 +520,45 @@ describe("Red-team regressions: app, tools & Python backend fixes", () => {
         assert.equal(list.read()[0].template.text, pdb4);
         assert.equal(list.read()[0].template.mapping, undefined);
       }
+
+      // 9. Failed chosen.text() rejects cleanly, clears stale text/filename/mapping, and stale rejection ignores newer upload
+      {
+        const { container, list } = openPopup({ kind: "upload", filename: "8.pdb", text: pdb8, source: "A", mapping: mapped });
+        const fileInput = container.querySelector(".entity-template-file");
+        let rejectBad;
+        const badPromise = new Promise((_, rej) => { rejectBad = rej; });
+
+        fileInput.files = [{ name: "broken.pdb", text: () => badPromise }];
+        const readBad = fileInput.dispatchEvent({ type: "change" });
+        // Stale template data must be cleared synchronously on new selection
+        assert.equal(list.read()[0].template.text, undefined);
+        assert.equal(list.read()[0].template.filename, undefined);
+        assert.equal(list.read()[0].template.mapping, undefined);
+
+        rejectBad(new Error("permission denied"));
+        await readBad;
+        const afterFail = list.read()[0].template;
+        assert.equal(afterFail.text, undefined);
+        assert.equal(afterFail.filename, undefined);
+        assert.equal(afterFail.mapping, undefined);
+        assert.equal(afterFail.statusError, true);
+        assert.match(afterFail.status, /broken\.pdb.*permission denied/);
+
+        // A stale rejection from an earlier upload must not clobber a newer successful upload
+        const freshInput = container.querySelector(".entity-template-file");
+        let rejectSlow;
+        const slowFail = new Promise((_, rej) => { rejectSlow = rej; });
+        freshInput.files = [{ name: "slow-bad.pdb", text: () => slowFail }];
+        const readSlow = freshInput.dispatchEvent({ type: "change" });
+        freshInput.files = [{ name: "good.pdb", text: async () => pdb4 }];
+        await freshInput.dispatchEvent({ type: "change" });
+        rejectSlow(new Error("late failure"));
+        await readSlow;
+        const afterGood = list.read()[0].template;
+        assert.equal(afterGood.filename, "good.pdb");
+        assert.equal(afterGood.text, pdb4);
+        assert.equal(afterGood.statusError, undefined);
+      }
     } finally {
       globalThis.document = prev.document;
     }

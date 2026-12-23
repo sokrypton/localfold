@@ -210,6 +210,9 @@ def push_event(event, expected_gen=None):
         return True
 
 
+STOP_TIMEOUT = 5
+
+
 class Worker:
     """python/localfold/worker.py, started on its first fold and kept for the next.
 
@@ -313,31 +316,31 @@ class Worker:
         the next fold starts a new one."""
         with self.lock:
             with MAIL_LOCK:
-                if FOLDING.get("stopping"):
-                    return False
-                if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
-                    return False
-                FOLDING["stopping"] = True
-                proc, self.proc = self.proc, None
-                self.proc_id += 1
-                self._owner_proc_id = None
-                self._owner_gen = None
-                FOLDING["gen"] += 1
+                retrying = bool(FOLDING.get("stopping"))
+                if not retrying:
+                    if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
+                        return False
+                    FOLDING["stopping"] = True
+                    self._owner_proc_id = None
+                    self._owner_gen = None
+                    FOLDING["gen"] += 1
+                proc = self.proc
                 stop_gen = FOLDING["gen"]
-            try:
-                if proc is not None:
-                    kill_group(proc)
-            finally:
-                with MAIL_LOCK:
-                    FOLDING["stopping"] = False
-                    if FOLDING["gen"] == stop_gen:
-                        seq = self.seq
-                        self.seq += 1
-                        _append_event_locked({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
-                                              "payload": {"error": "stopped"}})
-                        stopped = True
-                    else:
-                        stopped = False
+            if proc is not None:
+                kill_group(proc)
+                proc.wait(timeout=STOP_TIMEOUT)
+            self.proc = None
+            self.proc_id += 1
+            with MAIL_LOCK:
+                FOLDING["stopping"] = False
+                if FOLDING["gen"] == stop_gen:
+                    seq = self.seq
+                    self.seq += 1
+                    _append_event_locked({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
+                                          "payload": {"error": "stopped"}})
+                    stopped = True
+                else:
+                    stopped = False
             return stopped
 
 
@@ -346,7 +349,12 @@ def kill_group(proc):
     import signal
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except (OSError, ProcessLookupError):
+    except ProcessLookupError:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    except OSError:
         proc.kill()
 
 
@@ -455,7 +463,7 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                                         "from": EVENT_BASE + first, "folding": folding})
             if route == "/health":
                 with MAIL_LOCK:
-                    folding = FOLDING["on"]
+                    folding = FOLDING["on"] or FOLDING.get("stopping", False)
                 return self._json(200, {"ok": True, "busy": folding,
                                         # ...so the page can say whether
                                         # Disconnect releases the MACHINE or
@@ -504,9 +512,12 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 return None
             if op == "stop":
                 with MAIL_LOCK:
-                    folding, gen = FOLDING["on"], FOLDING["gen"]
-                if worker is not None and folding:
-                    worker.stop(expected_gen=gen)
+                    folding, stopping, gen = FOLDING["on"], FOLDING.get("stopping", False), FOLDING["gen"]
+                if worker is not None and (folding or stopping):
+                    try:
+                        worker.stop(expected_gen=gen)
+                    except Exception as cause:
+                        return self._json(500, {"error": f"could not stop fold: {cause}"})
                 return self._json(200, {"ok": True})
             if op != "fold":
                 return self._json(400, {"error": f'unknown op "{op}"'})
@@ -592,7 +603,11 @@ def main():
         pass
     finally:
         if worker is not None and worker.proc is not None:
-            kill_group(worker.proc)
+            try:
+                kill_group(worker.proc)
+                worker.proc.wait(timeout=STOP_TIMEOUT)
+            except (OSError, subprocess.SubprocessError):
+                pass
         # 🔴 THE WORKER FIRST, THE MACHINE SECOND. Unassigning pulls the VM
         # out from under this process, so anything that has to happen on the
         # way out has to have happened already.

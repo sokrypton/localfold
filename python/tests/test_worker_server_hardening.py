@@ -1,6 +1,7 @@
 """Regression tests for Worker WORK validation, server generation ownership, and BioEmu-2 lag checks."""
 import json
 import os
+import subprocess
 import threading
 import time
 
@@ -12,7 +13,7 @@ from localfold import server, worker
 class _PipeProc:
     """Minimal Popen double backed by real OS pipes so _read runs on a real blocking thread."""
 
-    def __init__(self):
+    def __init__(self, wait_fn=None):
         in_r, in_w = os.pipe()
         out_r, out_w = os.pipe()
         self._in_r = os.fdopen(in_r, "r", buffering=1)
@@ -21,9 +22,17 @@ class _PipeProc:
         self._out_w = os.fdopen(out_w, "w", buffering=1)
         self.pid = 999999
         self._alive = True
+        self._wait_fn = wait_fn
+        self.wait_timeouts = []
 
     def poll(self):
         return None if self._alive else 0
+
+    def wait(self, timeout=None):
+        self.wait_timeouts.append(timeout)
+        if self._wait_fn is not None:
+            return self._wait_fn(timeout)
+        return 0
 
     def emit(self, event):
         self._out_w.write(json.dumps(event) + "\n")
@@ -65,21 +74,49 @@ def _wait_until(predicate, timeout=2.0):
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": 42}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": "bad"}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [123]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": ""}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "   "}]}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": 123}]}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": null}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcifPath": "/tmp/t.cif"}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "mmcifPath": "/tmp/t.cif"}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": null, "mmcifPath": "/tmp/t.cif"}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": []}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "templateIndices": []}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": null, "templateIndices": null}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": null}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "templateIndices": null}]}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [0, 1], "templateIndices": [0]}]}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [-1], "templateIndices": [0]}]}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [true], "templateIndices": [0]}]}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [0], "templateIndices": null}]}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "unpairedMsa": 123}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "pairedMsa": []}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "unpairedMsaPath": "/tmp/a.a3m"}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "unpairedMsaPath": ""}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "pairedMsaPath": "/tmp/p.a3m"}}]}'},
     {"family": "af3", "job": '{"sequences": [{"rna": {"sequence": "ACGU", "unpairedMsa": {}}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"rna": {"sequence": "ACGU", "unpairedMsaPath": "/tmp/r.a3m"}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}',
      "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n", ">q\nACDE\n"]}},
     {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}',
      "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n"], "paired": [">q\nACDE\n", ">q\nACDE\n"]}},
     {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}',
      "controls": {"msa-mode": "upload"}, "msas": {"merged": ">q\nACDE\n", "unpaired": [">q\nACDE\n"]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}, {"protein": {"id": "B", "sequence": "FGHI"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n", None]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}, {"protein": {"id": "B", "sequence": "FGHI"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n", ""]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}, {"protein": {"id": "B", "sequence": "FGHI"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n", "   "]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}, {"protein": {"id": "B", "sequence": "FGHI"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n", ">q\nFGHI\n"], "paired": [">q\nACDE\n", None]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}, {"protein": {"id": "B", "sequence": "FGHI"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n", ">q\nFGHI\n"], "paired": [">q\nACDE\n", ""]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": ["   "]}},
+    {"family": "af3", "job": "{}", "controls": {"msa-mode": "paste", "msa-text": "   "}},
     {"family": "af3", "job": "{}", "entities": "not-a-list"},
     {"family": "af3", "job": "{}", "entities": None},
     {"family": "af3", "job": "{}", "entities": [{"type": "protein", "template": "bad"}]},
@@ -136,15 +173,19 @@ def test_worker_validate_fold_request_accepts_valid_inline_templates_and_msas():
                     "sequence": "ACDE",
                     "unpairedMsa": ">q\nACDE\n",
                     "pairedMsa": "",
+                    "unpairedMsaPath": None,
+                    "pairedMsaPath": None,
                     "templates": [
-                        {"mmcif": "data_t\n", "queryIndices": [0, 1], "templateIndices": [0, 1]},
+                        {"mmcif": "data_t\n", "mmcifPath": None, "queryIndices": [0, 1], "templateIndices": [0, 1]},
                         {"mmcif": "data_empty\n", "queryIndices": [], "templateIndices": None},
                     ],
                 },
+            }, {
+                "protein": {"id": "B", "sequence": "FGHI"},
             }],
         }),
         "controls": {"msa-mode": "upload"},
-        "msas": {"unpaired": [">q\nACDE\n"], "paired": [""]},
+        "msas": {"unpaired": [">q\nACDE\n", ">q\nFGHI\n"], "paired": ["", ""]},
     }
     parsed = worker._validate_fold_request(valid_job)
     assert parsed[1] == "af3"
@@ -434,6 +475,139 @@ def test_server_concurrent_stops_cannot_admit_fold_during_kill_group(monkeypatch
             t.join(timeout=2.0)
         for p in procs:
             p.cleanup()
+
+
+def test_server_stop_waits_for_process_exit_and_blocks_admission_on_teardown_failure(monkeypatch):
+    import http.client
+
+    def run_server_with(procs, kill_fn):
+        monkeypatch.setattr(server, "EVENTS", [])
+        monkeypatch.setattr(server, "EVENT_BASE", 0)
+        monkeypatch.setattr(server, "FOLDING", {"on": False, "gen": 0, "stopping": False})
+        monkeypatch.setattr(server, "kill_group", kill_fn)
+        readers = []
+        started = [0]
+
+        class ControlledWorker(server.Worker):
+            def _start(self):
+                started[0] += 1
+                self.proc_id += 1
+                proc = procs[started[0] - 1]
+                self.proc = proc
+                t = threading.Thread(target=self._read, args=(proc, self.proc_id), daemon=True)
+                readers.append(t)
+                t.start()
+
+        w = ControlledWorker()
+        httpd = server.serve(0, "tok", "127.0.0.1", w, {}, local=False)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+        def post(body):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("POST", "/in", body=json.dumps(body),
+                         headers={"X-LocalFold-Token": "tok", "Content-Type": "application/json"})
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode())
+            conn.close()
+            return resp.status, data
+
+        def close():
+            httpd.shutdown()
+            httpd.server_close()
+            for p in procs:
+                p.close_stdout()
+            for t in readers:
+                t.join(timeout=2.0)
+            for p in procs:
+                p.cleanup()
+
+        return w, started, post, close
+
+    # 1. stop() waits for proc.wait(timeout=5) AFTER kill_group returns before clearing FOLDING or admitting next fold
+    wait_entered = threading.Event()
+    release_wait = threading.Event()
+    kill_done = threading.Event()
+
+    def slow_wait(timeout):
+        assert kill_done.is_set()
+        wait_entered.set()
+        release_wait.wait(timeout=5.0)
+        return -9
+
+    procs = [_PipeProc(wait_fn=slow_wait), _PipeProc()]
+    w, started, post, close = run_server_with(procs, lambda _p: kill_done.set())
+    try:
+        assert post({"op": "fold", "payload": {"job": "A"}})[0] == 200
+        stop_out = {}
+        t_stop = threading.Thread(target=lambda: stop_out.update(res=post({"op": "stop"})))
+        t_stop.start()
+        assert wait_entered.wait(timeout=2.0)
+        assert procs[0].wait_timeouts == [server.STOP_TIMEOUT]
+        assert server.FOLDING["on"] is True
+        assert server.FOLDING["stopping"] is True
+        assert not any(ev.get("payload") == {"error": "stopped"} for ev in server.EVENTS)
+        assert post({"op": "fold", "payload": {"job": "B"}})[0] == 429
+        assert started[0] == 1
+
+        release_wait.set()
+        t_stop.join(timeout=2.0)
+        assert stop_out["res"][0] == 200
+        assert server.FOLDING["on"] is False
+        assert server.FOLDING["stopping"] is False
+        assert server.EVENTS[-1]["payload"] == {"error": "stopped"}
+        assert post({"op": "fold", "payload": {"job": "B"}})[0] == 200
+        assert started[0] == 2
+    finally:
+        release_wait.set()
+        close()
+
+    # 2. Failed kill_group does NOT publish "stopped" and does NOT reopen admission
+    procs = [_PipeProc()]
+    w, started, post, close = run_server_with(procs, lambda _p: (_ for _ in ()).throw(OSError("EPERM")))
+    try:
+        assert post({"op": "fold", "payload": {"job": "A"}})[0] == 200
+        status, data = post({"op": "stop"})
+        assert status == 500 and "EPERM" in data["error"]
+        assert server.FOLDING["on"] is True
+        assert server.FOLDING["stopping"] is True
+        assert not any(ev.get("payload") == {"error": "stopped"} for ev in server.EVENTS)
+        assert post({"op": "fold", "payload": {"job": "B"}})[0] == 429
+        assert post({"op": "stop"})[0] == 500
+        assert started[0] == 1
+    finally:
+        close()
+
+    # 3. proc.wait(timeout=5) timeout does NOT publish "stopped" and does NOT reopen admission,
+    #    and a retry stop recovers once the process actually exits
+    should_timeout = [True]
+
+    def flaky_wait(timeout):
+        if should_timeout[0]:
+            raise subprocess.TimeoutExpired(cmd=["worker"], timeout=timeout)
+        return -9
+
+    procs = [_PipeProc(wait_fn=flaky_wait), _PipeProc()]
+    w, started, post, close = run_server_with(procs, lambda _p: None)
+    try:
+        assert post({"op": "fold", "payload": {"job": "A"}})[0] == 200
+        status, data = post({"op": "stop"})
+        assert status == 500 and "timed out" in data["error"]
+        assert server.FOLDING["on"] is True
+        assert server.FOLDING["stopping"] is True
+        assert not any(ev.get("payload") == {"error": "stopped"} for ev in server.EVENTS)
+        assert post({"op": "fold", "payload": {"job": "B"}})[0] == 429
+        assert started[0] == 1
+
+        should_timeout[0] = False
+        assert post({"op": "stop"})[0] == 200
+        assert server.FOLDING["on"] is False
+        assert server.FOLDING["stopping"] is False
+        assert server.EVENTS[-1]["payload"] == {"error": "stopped"}
+        assert post({"op": "fold", "payload": {"job": "B"}})[0] == 200
+        assert started[0] == 2
+    finally:
+        close()
 
 
 def test_bioemu2_lag_validation_non_vacuous_with_positive_control(tmp_path, monkeypatch):

@@ -629,31 +629,30 @@ def _validate_bioemu2(job, controls):
 
 
 def _is_nonneg_int_list(values):
-    """Whether `values` is a JSON list of non-negative integers (excluding booleans)."""
-    return isinstance(values, list) and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in values)
+    """Whether `values` is a JSON list of non-negative 32-bit integers (excluding booleans)."""
+    return (isinstance(values, list)
+            and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0x7FFFFFFF for v in values))
 
 
 def _validate_inline_template(template):
     """Validate one inline protein template entry from an AlphaFold 3 job JSON."""
     if not isinstance(template, dict):
         raise Refused("the fold request job JSON has invalid protein templates")
-    if "mmcif" in template:
-        mmcif = template["mmcif"]
-        if mmcif is None:
-            if not isinstance(template.get("mmcifPath"), str):
-                raise Refused("the fold request job JSON protein template mmcif must be a string")
-        elif not isinstance(mmcif, str):
-            raise Refused("the fold request job JSON protein template mmcif must be a string")
-    mmcif_path = template.get("mmcifPath")
-    if mmcif_path is not None and not isinstance(mmcif_path, str):
-        raise Refused("the fold request job JSON protein template mmcifPath must be a string")
-    has_query = template.get("queryIndices") is not None
-    has_template = template.get("templateIndices") is not None
+    if template.get("mmcifPath") is not None:
+        raise Refused("the fold request job JSON protein template mmcifPath is not supported - inline mmcif instead")
+    mmcif = template.get("mmcif")
+    if not isinstance(mmcif, str) or not mmcif.strip():
+        raise Refused("the fold request job JSON protein template mmcif must be a non-empty string")
+    has_query = "queryIndices" in template
+    has_template = "templateIndices" in template
     if has_query or has_template:
-        q_idx = template.get("queryIndices")
+        if not (has_query and has_template):
+            raise Refused("the fold request job JSON protein template queryIndices and templateIndices must both"
+                          " be provided")
+        q_idx = template["queryIndices"]
+        raw_t_idx = template["templateIndices"]
         # AlphaFold < 3.0.4 wrote an empty map as `templateIndices: null`, which pairs with `queryIndices: []`.
-        t_idx = ([] if template.get("templateIndices") is None and isinstance(q_idx, list) and len(q_idx) == 0
-                 else template.get("templateIndices"))
+        t_idx = [] if raw_t_idx is None and isinstance(q_idx, list) and len(q_idx) == 0 else raw_t_idx
         if not (_is_nonneg_int_list(q_idx) and _is_nonneg_int_list(t_idx) and len(q_idx) == len(t_idx)):
             raise Refused("the fold request job JSON protein template queryIndices and templateIndices must be"
                           " equal-length lists of non-negative integers")
@@ -720,7 +719,11 @@ def _validate_fold_request(job):
                 body = entry[kind]
                 if not isinstance(body, dict) or not isinstance(body.get("sequence"), str):
                     raise Refused(f"the fold request job JSON has an invalid {kind} chain")
-                for msa_field in ("unpairedMsa", "pairedMsa", "unpairedMsaPath", "pairedMsaPath"):
+                for path_field in ("unpairedMsaPath", "pairedMsaPath"):
+                    if body.get(path_field) is not None:
+                        raise Refused(f"the fold request job JSON {kind} {path_field} is not supported -"
+                                      " inline the alignment instead")
+                for msa_field in ("unpairedMsa", "pairedMsa"):
                     msa_val = body.get(msa_field)
                     if msa_val is not None and not isinstance(msa_val, str):
                         raise Refused(f"the fold request job JSON {kind} {msa_field} must be a string")
@@ -774,6 +777,8 @@ def _validate_fold_request(job):
         merged = msas.get("merged")
         if merged is not None and not isinstance(merged, str):
             raise Refused("the fold request merged MSA must be a string")
+        if merged and not merged.strip():
+            raise Refused("the fold request merged MSA must not be empty")
         unpaired = msas.get("unpaired")
         if unpaired is not None and (not isinstance(unpaired, list)
                                      or not all(t is None or isinstance(t, str) for t in unpaired)):
@@ -782,20 +787,25 @@ def _validate_fold_request(job):
         if paired is not None and (not isinstance(paired, list)
                                    or not all(t is None or isinstance(t, str) for t in paired)):
             raise Refused("the fold request paired MSAs must be a list of strings")
-        if not merged and not any(unpaired or []):
+        if not merged and not any(isinstance(t, str) and t.strip() for t in (unpaired or [])):
             raise Refused(f"the MSA mode is {mode!r} but no alignment came with the job")
         if mode == "upload":
             if merged and (any(unpaired or []) or any(paired or [])):
                 raise Refused("the fold request cannot supply both a merged alignment and per-chain uploaded alignments")
             if not merged:
-                if unpaired is not None and len(unpaired) > proteins:
+                if not unpaired or not all(isinstance(t, str) and t.strip() for t in unpaired):
+                    raise Refused("every uploaded per-chain unpaired alignment must be a non-empty string")
+                if len(unpaired) > proteins:
                     raise Refused(f"too many uploaded unpaired alignments ({len(unpaired)}) for {proteins} protein chain(s)")
+                if len(unpaired) > 1 and len(unpaired) != proteins:
+                    raise Refused(f"{len(unpaired)} uploaded unpaired alignments for {proteins} protein chain(s)")
                 if paired is not None and len(paired) > proteins:
                     raise Refused(f"too many uploaded paired alignments ({len(paired)}) for {proteins} protein chain(s)")
-                if unpaired is not None and len(unpaired) > 1 and len(unpaired) != proteins:
-                    raise Refused(f"{len(unpaired)} uploaded unpaired alignments for {proteins} protein chain(s)")
-                if paired is not None and any(paired) and (len(paired) != proteins or len(unpaired or []) != proteins):
-                    raise Refused(f"{len(paired)} uploaded paired alignments for {proteins} protein chain(s)")
+                if paired is not None and any(paired):
+                    if not all(isinstance(t, str) and t.strip() for t in paired):
+                        raise Refused("every uploaded per-chain paired alignment must be a non-empty string")
+                    if len(paired) != proteins or len(unpaired) != proteins:
+                        raise Refused(f"{len(paired)} uploaded paired alignments for {proteins} protein chain(s)")
     asked_templates = [entity["template"] for entity in entities
                        if entity.get("type") == "protein" and _template_asked(entity.get("template"))]
     if asked_templates and port == "ef2":
