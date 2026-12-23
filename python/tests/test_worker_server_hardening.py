@@ -65,6 +65,21 @@ def _wait_until(predicate, timeout=2.0):
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": 42}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": "bad"}}]}'},
     {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [123]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": 123}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": null}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [0, 1], "templateIndices": [0]}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [-1], "templateIndices": [0]}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [true], "templateIndices": [0]}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "templates": [{"mmcif": "data_x", "queryIndices": [0], "templateIndices": null}]}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "unpairedMsa": 123}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"sequence": "ACDE", "pairedMsa": []}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"rna": {"sequence": "ACGU", "unpairedMsa": {}}}]}'},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n", ">q\nACDE\n"]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"unpaired": [">q\nACDE\n"], "paired": [">q\nACDE\n", ">q\nACDE\n"]}},
+    {"family": "af3", "job": '{"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}',
+     "controls": {"msa-mode": "upload"}, "msas": {"merged": ">q\nACDE\n", "unpaired": [">q\nACDE\n"]}},
     {"family": "af3", "job": "{}", "entities": "not-a-list"},
     {"family": "af3", "job": "{}", "entities": None},
     {"family": "af3", "job": "{}", "entities": [{"type": "protein", "template": "bad"}]},
@@ -109,6 +124,31 @@ def test_worker_fold_validates_before_clearing_work(tmp_path, monkeypatch, bad_j
         wk.fold(bad_job)
     assert rmtree_calls == []
     assert sentinel.exists() and sentinel.read_text() == "do-not-delete"
+
+
+def test_worker_validate_fold_request_accepts_valid_inline_templates_and_msas():
+    valid_job = {
+        "family": "af3",
+        "job": json.dumps({
+            "sequences": [{
+                "protein": {
+                    "id": "A",
+                    "sequence": "ACDE",
+                    "unpairedMsa": ">q\nACDE\n",
+                    "pairedMsa": "",
+                    "templates": [
+                        {"mmcif": "data_t\n", "queryIndices": [0, 1], "templateIndices": [0, 1]},
+                        {"mmcif": "data_empty\n", "queryIndices": [], "templateIndices": None},
+                    ],
+                },
+            }],
+        }),
+        "controls": {"msa-mode": "upload"},
+        "msas": {"unpaired": [">q\nACDE\n"], "paired": [""]},
+    }
+    parsed = worker._validate_fold_request(valid_job)
+    assert parsed[1] == "af3"
+    assert parsed[6] == "upload"
 
 
 def test_server_delayed_stopped_worker_cannot_clear_active_worker(monkeypatch):
@@ -291,6 +331,105 @@ def test_server_stale_admitted_fold_is_rejected_without_spawning_or_clearing_act
         httpd.shutdown()
         httpd.server_close()
         procs[0].close_stdout()
+        for t in readers:
+            t.join(timeout=2.0)
+        for p in procs:
+            p.cleanup()
+
+
+def test_server_concurrent_stops_cannot_admit_fold_during_kill_group(monkeypatch):
+    import http.client
+
+    monkeypatch.setattr(server, "EVENTS", [])
+    monkeypatch.setattr(server, "EVENT_BASE", 0)
+    monkeypatch.setattr(server, "FOLDING", {"on": False, "gen": 0, "stopping": False})
+
+    kill_entered = threading.Event()
+    release_kill = threading.Event()
+    kill_calls = []
+
+    def slow_kill(proc):
+        kill_calls.append(proc)
+        kill_entered.set()
+        release_kill.wait(timeout=5.0)
+
+    monkeypatch.setattr(server, "kill_group", slow_kill)
+
+    procs = [_PipeProc(), _PipeProc()]
+    readers = []
+    started_count = [0]
+
+    class ControlledWorker(server.Worker):
+        def _start(self):
+            started_count[0] += 1
+            self.proc_id += 1
+            proc_id = self.proc_id
+            proc = procs[started_count[0] - 1]
+            self.proc = proc
+            t = threading.Thread(target=self._read, args=(proc, proc_id), daemon=True)
+            readers.append(t)
+            t.start()
+
+    w = ControlledWorker()
+    httpd = server.serve(0, "tok", "127.0.0.1", w, {}, local=False)
+    port = httpd.server_address[1]
+    srv = threading.Thread(target=httpd.serve_forever, daemon=True)
+    srv.start()
+
+    def post(body):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/in", body=json.dumps(body),
+                     headers={"X-LocalFold-Token": "tok", "Content-Type": "application/json"})
+        resp = conn.getresponse()
+        data = json.loads(resp.read().decode())
+        conn.close()
+        return resp.status, data
+
+    try:
+        assert post({"op": "fold", "payload": {"job": "A"}})[0] == 200
+        assert started_count[0] == 1
+        assert server.FOLDING["on"] is True
+
+        stop1_out, stop2_out = {}, {}
+        t_stop1 = threading.Thread(target=lambda: stop1_out.update(res=post({"op": "stop"})))
+        t_stop1.start()
+        assert kill_entered.wait(timeout=2.0)
+
+        # Second concurrent stop must serialize behind kill_group and never clear FOLDING["on"] early
+        t_stop2 = threading.Thread(target=lambda: stop2_out.update(res=post({"op": "stop"})))
+        t_stop2.start()
+        time.sleep(0.05)
+        assert server.FOLDING["on"] is True
+        assert server.FOLDING["stopping"] is True
+        assert t_stop2.is_alive()
+
+        # Fold B must be refused (429) while Worker A's kill_group is still running
+        status_b, _ = post({"op": "fold", "payload": {"job": "B"}})
+        assert status_b == 429
+        assert started_count[0] == 1
+
+        # Releasing kill_group finishes both stops cleanly with exactly one "stopped" result
+        release_kill.set()
+        t_stop1.join(timeout=2.0)
+        t_stop2.join(timeout=2.0)
+        assert not t_stop1.is_alive() and not t_stop2.is_alive()
+        assert stop1_out["res"][0] == 200 and stop2_out["res"][0] == 200
+        assert server.FOLDING["on"] is False
+        assert server.FOLDING["stopping"] is False
+        assert len(kill_calls) == 1
+        stopped_events = [ev for ev in server.EVENTS if ev.get("payload") == {"error": "stopped"}]
+        assert len(stopped_events) == 1
+
+        # Now Fold B is admitted cleanly
+        assert post({"op": "fold", "payload": {"job": "B"}})[0] == 200
+        assert started_count[0] == 2
+        assert server.FOLDING["on"] is True
+    finally:
+        release_kill.set()
+        httpd.shutdown()
+        httpd.server_close()
+        for p in procs:
+            p.close_stdout()
         for t in readers:
             t.join(timeout=2.0)
         for p in procs:

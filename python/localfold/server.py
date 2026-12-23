@@ -157,7 +157,7 @@ EVENT_CAP = 4000
 # flag is raised when a fold is accepted and lowered by the worker's `result`,
 # which is the event that says it has finished in every way a fold can finish -
 # including the worker dying, which `Worker._read` turns into one.
-FOLDING = {"on": False, "gen": 0}
+FOLDING = {"on": False, "gen": 0, "stopping": False}
 # 🔴 AND A WAY TO END IT FROM THE PAGE. A reader who is done with the runtime
 # wants its GPU back, and the worker holds the card for as long as it lives.
 # The notebook cell is blocked on the wait below, so setting this ends the cell.
@@ -285,7 +285,7 @@ class Worker:
         line = json.dumps(payload) + "\n"
         with self.lock:
             with MAIL_LOCK:
-                if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
+                if expected_gen is not None and (not FOLDING["on"] or FOLDING.get("stopping") or FOLDING["gen"] != expected_gen):
                     return False
                 gen = FOLDING["gen"] if expected_gen is None else expected_gen
             if self.proc is None or self.proc.poll() is not None:
@@ -293,7 +293,7 @@ class Worker:
             proc = self.proc
             proc_id = self.proc_id
             with MAIL_LOCK:
-                if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
+                if expected_gen is not None and (not FOLDING["on"] or FOLDING.get("stopping") or FOLDING["gen"] != expected_gen):
                     return False
                 self._owner_proc_id = proc_id
                 self._owner_gen = gen
@@ -313,25 +313,32 @@ class Worker:
         the next fold starts a new one."""
         with self.lock:
             with MAIL_LOCK:
+                if FOLDING.get("stopping"):
+                    return False
                 if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
                     return False
+                FOLDING["stopping"] = True
                 proc, self.proc = self.proc, None
                 self.proc_id += 1
                 self._owner_proc_id = None
                 self._owner_gen = None
                 FOLDING["gen"] += 1
                 stop_gen = FOLDING["gen"]
-        if proc is not None:
-            kill_group(proc)
-        with self.lock:
-            with MAIL_LOCK:
-                if FOLDING["gen"] != stop_gen:
-                    return False
-                seq = self.seq
-                self.seq += 1
-                _append_event_locked({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
-                                      "payload": {"error": "stopped"}})
-                return True
+            try:
+                if proc is not None:
+                    kill_group(proc)
+            finally:
+                with MAIL_LOCK:
+                    FOLDING["stopping"] = False
+                    if FOLDING["gen"] == stop_gen:
+                        seq = self.seq
+                        self.seq += 1
+                        _append_event_locked({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
+                                              "payload": {"error": "stopped"}})
+                        stopped = True
+                    else:
+                        stopped = False
+            return stopped
 
 
 def kill_group(proc):
@@ -511,7 +518,7 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             elif not isinstance(payload, dict):
                 return self._json(400, {"error": "payload must be a JSON object"})
             with MAIL_LOCK:
-                if FOLDING["on"]:
+                if FOLDING["on"] or FOLDING.get("stopping"):
                     return self._json(429, {"error": "one GPU, one fold: try again"})
                 FOLDING["gen"] += 1
                 gen = FOLDING["gen"]

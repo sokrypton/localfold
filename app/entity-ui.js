@@ -23,6 +23,16 @@ import { cleanSequence, cleanSequenceMap, extractFastaHeader } from "../js/fold/
 import { fetchStructure, parseSource, structureChains } from "../js/fold/index.js";
 import { LINK_TYPES, buildLinkField } from "./link-builder.js";
 
+/** Clear any explicit imported residue mapping on an entity's template(s). */
+function clearTemplateMapping(entity) {
+  if (entity.template !== undefined && entity.template !== null) delete entity.template.mapping;
+  if (Array.isArray(entity.templates)) {
+    for (const tpl of entity.templates) {
+      if (tpl !== undefined && tpl !== null) delete tpl.mapping;
+    }
+  }
+}
+
 /** What a fetched template says once fetched: the chain a fold will take, and the rest. */
 function fetchedStatus(template) {
   const { id, chains } = template.fetched;
@@ -265,6 +275,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         kindMenu.value = kind;
         kindMenu.addEventListener("change", () => {
           template.kind = kindMenu.value;
+          template.uploadGen = (template.uploadGen ?? 0) + 1;
           // 🔴 CHANGING THE SOURCE CLEARS WHAT THE OLD ONE HELD. A PDB id left
           // behind under "AlphaFold DB" is a source the user cannot see and did
           // not choose, and an uploaded file left behind under "PDB entry" is
@@ -402,10 +413,15 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
           file.addEventListener("change", async () => {
             const chosen = file.files?.[0];
             if (chosen === undefined) return;
-            template.filename = chosen.name;
-            template.text = await chosen.text();
+            const gen = (template.uploadGen ?? 0) + 1;
+            template.uploadGen = gen;
             delete template.mapping;
             delete template.status;
+            delete template.statusError;
+            const text = await chosen.text();
+            if (template.uploadGen !== gen) return;
+            template.filename = chosen.name;
+            template.text = text;
             draw();
             notify();
           });
@@ -700,7 +716,11 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
     if (mirror !== null) painters.push(paint);
     value.addEventListener("scroll", () => { if (mirror !== null) mirror.scrollTop = value.scrollTop; });
     value.addEventListener("input", () => {
+      const previousSequence = POLYMER_TYPES.includes(entity.type) ? cleanSequence(entity.value) : null;
       entity.value = value.value;
+      if (previousSequence !== null && cleanSequence(entity.value) !== previousSequence) {
+        clearTemplateMapping(entity);
+      }
       paint();
       // ...the menu follows the box WITHOUT a re-render, which would take the
       // focus and the caret away mid-word.
@@ -746,7 +766,9 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         // is halfway through typing.
         entity.value = value.value.trim();
       } else {
+        const previousSequence = cleanSequence(entity.value);
         entity.value = cleanSequence(value.value);
+        if (entity.value !== previousSequence) clearTemplateMapping(entity);
       }
       if (value.value !== entity.value) value.value = entity.value;
       notify();

@@ -459,6 +459,67 @@ describe("Red-team regressions: app, tools & Python backend fixes", () => {
         assert.equal(list.read()[0].template.source, "1ABC_B");
         assert.equal(list.read()[0].template.mapping, undefined);
       }
+
+      // 6. Editing/shortening the polymer query sequence clears template.mapping, while non-sequence formatting keeps it
+      {
+        const { container, list } = openPopup({ kind: "upload", filename: "8.pdb", text: pdb8, source: "A", mapping: mapped });
+        const seqBox = container.querySelector('[aria-label="protein sequence"]');
+        seqBox.value = "acdesgkl \n";
+        await seqBox.dispatchEvent({ type: "input" });
+        assert.deepEqual(list.read()[0].template.mapping, mapped);
+
+        seqBox.value = "ACDE";
+        await seqBox.dispatchEvent({ type: "input" });
+        assert.equal(list.read()[0].template.mapping, undefined);
+
+        const built = buildTemplate({
+          text: list.read()[0].template.text, chain: "A", query: "ACDE", tokens: 4,
+        });
+        assert.equal(built.slot.covered, 4);
+      }
+
+      // 7. Blur-only sequence shortening on a polymer row also clears template.mapping
+      {
+        const { container, list } = openPopup({ kind: "upload", filename: "8.pdb", text: pdb8, source: "A", mapping: mapped });
+        const seqBox = container.querySelector('[aria-label="protein sequence"]');
+        seqBox.value = "ACDE";
+        await seqBox.dispatchEvent({ type: "blur" });
+        assert.equal(list.read()[0].template.mapping, undefined);
+      }
+
+      // 8. Upload clears template.mapping immediately before file.text() resolves and uploadGen drops out-of-order slower reads
+      {
+        const { container, list } = openPopup({ kind: "upload", filename: "8.pdb", text: pdb8, source: "A", mapping: mapped });
+        const fileInput = container.querySelector(".entity-template-file");
+        let resolveA, resolveB;
+        const promiseA = new Promise((r) => { resolveA = r; });
+        const promiseB = new Promise((r) => { resolveB = r; });
+
+        fileInput.files = [{ name: "slow-A.pdb", text: () => promiseA }];
+        const readA = fileInput.dispatchEvent({ type: "change" });
+        // Mapping must be cleared synchronously before file A's text() resolves
+        assert.equal(list.read()[0].template.mapping, undefined);
+        const genA = list.read()[0].template.uploadGen;
+        assert.equal(genA, 1);
+
+        // Select file B while file A is still reading; file B resolves first
+        fileInput.files = [{ name: "fast-B.pdb", text: () => promiseB }];
+        const readB = fileInput.dispatchEvent({ type: "change" });
+        const genB = list.read()[0].template.uploadGen;
+        assert.equal(genB, 2);
+
+        resolveB(pdb4);
+        await readB;
+        assert.equal(list.read()[0].template.filename, "fast-B.pdb");
+        assert.equal(list.read()[0].template.text, pdb4);
+
+        // Slow file A resolves out-of-order and must NOT overwrite file B
+        resolveA(pdb8);
+        await readA;
+        assert.equal(list.read()[0].template.filename, "fast-B.pdb");
+        assert.equal(list.read()[0].template.text, pdb4);
+        assert.equal(list.read()[0].template.mapping, undefined);
+      }
     } finally {
       globalThis.document = prev.document;
     }
