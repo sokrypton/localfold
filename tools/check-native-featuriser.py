@@ -107,6 +107,16 @@ def protein(chain, sequence, **extra):
     return {"protein": {"id": chain, "sequence": sequence, **extra}}
 
 
+# BioEmu2's numbered job (colabfold-cpp #57): residueNumbering labels the output, modelResidueNumbering crops chain A
+NUMBERED = job("t", [protein("A", HOMOMER), protein("B", "GSKELAAKLGKEAYEK"), {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}],
+               bondedAtomPairs=[[["A", 13, "OG"], ["C", 1, "C1"]]],
+               residueNumbering={"A": list(range(9990, 10012)), "B": list(range(-8, 8))},
+               modelResidueNumbering={"A": [*range(5, 15), *range(20, 32)], "B": list(range(3, 19))})
+# ...and a crop alone (colabfold-cpp #53): a protein chain with two gaps, one a single residue wide, and a DNA chain
+CROPPED = job("t", [protein("A", "GSKELAAKLGKEAYEK"), {"dna": {"id": "B", "sequence": "ACGTAC"}}],
+              modelResidueNumbering={"A": [2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 15, 16, 17, 19, 20, 21], "B": [1, 2, 3, 7, 8, 9]})
+
+
 # (R)-2-butanol as a userCCD component, three ways rf3's stereo rule has to read alike to stock atomworks 3.0.4: with
 # its hydrogens and a pdbx_stereo_config column of N, heavy atoms only with that column, and its hydrogens with no
 # column on flat (z = 0) coordinates - C2 a centre in all three
@@ -632,12 +642,7 @@ def cases():
         # the job's residue numbering (colabfold-cpp #57): residueNumbering labels the output - negative, and past 9999
         # where the PDB's residue field runs into the insertion-code column, a LINK record among them - and
         # modelResidueNumbering moves residue_index by its gaps, keeping each chain's own origin
-        ("bioemu2-numbering", "bioemu2", job("t", [protein("A", HOMOMER), protein("B", "GSKELAAKLGKEAYEK"),
-                                                   {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}],
-                                             bondedAtomPairs=[[["A", 13, "OG"], ["C", 1, "C1"]]],
-                                             residueNumbering={"A": list(range(9990, 10012)), "B": list(range(-8, 8))},
-                                             modelResidueNumbering={"A": [*range(5, 15), *range(20, 32)],
-                                                                    "B": list(range(3, 19))}), [], B),
+        ("bioemu2-numbering", "bioemu2", NUMBERED, [], B),
         ("bioemu2-numbering-duplicate-refused", "bioemu2",
          job("t", [protein("A", "GSKELAAK")], residueNumbering={"A": [1, 2, 3, 3, 4, 5, 6, 7]}), [], B),
         ("bioemu2-model-numbering-decreasing-refused", "bioemu2",
@@ -656,6 +661,12 @@ def cases():
     # over the stereochemistry the vendor ships (fetched once into ~/.cache/alphafold3/bioemu2)
     out += [(f"bioemu2-steering-{n}", "bioemu2", os.path.join(BF, f"{n}.json"), ["--steering"], B)
             for n in ("6mrr", "6mrr-gol-sep", "rna-dna", "smiles", "6mrr-nag-ret", "heteromer")]
+    # ...and over a crop (colabfold-cpp #53): no C-N or O3'-P link across a gap of modelResidueNumbering, so the
+    # bond and angle tables lose the links a gap deletes - a protein and a DNA chain cropped, and the numbered jobs
+    out += [("bioemu2-steering-numbering", "bioemu2", NUMBERED, ["--steering"], B),
+            ("bioemu2-steering-numbering-6mrr", "bioemu2", NUMBERED_6MRR, ["--steering"], B),
+            ("bioemu2-steering-crop", "bioemu2", CROPPED, ["--steering"], B),
+            ("bioemu2-crop", "bioemu2", CROPPED, [], B)]
     out.append(("bioemu2-steering-glycan", "bioemu2", os.path.join(FIX, "glycan-standalone.json"), ["--steering"], B))
     if os.path.isdir(AF3_EXAMPLES):
         for name in sorted(os.listdir(AF3_EXAMPLES)):

@@ -148,9 +148,10 @@ let { features: f, atomKeys, tokens: T, atoms: realAtoms, atomsPadded: N, topolo
 
 const CHAIN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-// ---- the job's residue numbering (colabfold-cpp af3_export.h residueNumbers): modelResidueNumbering moves a polymer
-// residue's residue_index (a gap inside a chain; the chain's own origin is kept, colabfold-cpp #57), residueNumbering
-// is the number the output labels it with. Each maps a polymer chain id to one number a residue.
+// ---- the job's residue numbering (colabfold-cpp af3_export.h residueNumbers): residueNumbering is the number the
+// output labels a polymer residue with, one a residue. (modelResidueNumbering - a crop's model positions - is the
+// featuriser's own: js/shared/bioemu2/featurise.js steps residue_index over its gaps, keeping each chain's origin,
+// and its topology's modelResidueIdx keeps every link out of a gap - the steering tables' bonds among them.)
 const residueNumbers = (field) => {
   const numbering = json[field];
   const byChain = new Map();
@@ -166,11 +167,7 @@ const residueNumbers = (field) => {
       const numbers = [];
       for (const value of values) {
         if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${field} must contain integers`);
-        if (field === "modelResidueNumbering") {
-          if (value < 1 || value > 99999 || (numbers.length && value <= numbers.at(-1))) {
-            throw new Error(`${field} must contain increasing integers in 1..99999`);
-          }
-        } else if (value < -9999 || value > 99999 || numbers.includes(value)) {
+        if (value < -9999 || value > 99999 || numbers.includes(value)) {
           throw new Error(`${field} must contain distinct integers in -9999..99999`);
         }
         numbers.push(value);
@@ -180,17 +177,12 @@ const residueNumbers = (field) => {
   }
   return byChain;
 };
-const modelNumbers = residueNumbers("modelResidueNumbering");
 const outputNumbers = residueNumbers("residueNumbering");
 const polymerChain = new Set(job.chains.filter((c) => ["protein", "rna", "dna"].includes(c.kind)).map((c) => c.id));
 const outputResidue = (chain, residue) => {
   const n = polymerChain.has(chain) ? outputNumbers.get(chain) : undefined;
   return n === undefined ? residue : n[residue - 1];
 };
-atomKeys.forEach(([chain, residue], atom) => {
-  const n = polymerChain.has(chain) ? modelNumbers.get(chain) : undefined;
-  if (n !== undefined) f.residue_index[topology.tokenIdxAtAtom[atom]] = topology.residueIdx[atom] + (n[residue - 1] - n[0]) - (residue - 1);
-});
 
 // ---- propagation: the starting frame, every atom read by (chain, residue, name) from a PDB or an mmCIF. An mmCIF's
 // atom is found by its position (label_seq_id), or for a residue the job renumbers by its OUTPUT number (auth_seq_id,

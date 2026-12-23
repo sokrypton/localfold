@@ -272,6 +272,8 @@ if (sequence !== "") {
     ...(kinds === "" ? {} : { chainKinds: kinds.split(",") }),
     ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }),
     ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }),
+    // (each chain's id, which rf3 numbers its units by: colabfold-cpp af3_export.h hands featuriseProtein chainIds)
+    ...(jobRequest?.chainIds === undefined ? {} : { chainIds: jobRequest.chainIds }),
   }).batch;
 } else {
   batch = batchFromDump(JSON.parse(readFileSync(batchPath, "utf8")));
@@ -356,7 +358,7 @@ const { geometrySlot } = await import(`${repo}/js/shared/af3/featurise/template-
 const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
 const slots = [];                       // {slot, mask}
 if (templateSpecs.length > 0) {
-  const { buildTemplate } = await import(`${repo}/js/fold/input/template-source.js`);
+  const { buildTemplate, templateDropReason } = await import(`${repo}/js/fold/input/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
   const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");
@@ -380,7 +382,7 @@ if (templateSpecs.length > 0) {
         policy: templatePolicyFor(dialect),
         ...(dialect.rosettafold3TemplateFeatures === true ? { atomizedCenters: batch.modifiedSpans } : {}),
       });
-      if (built === null) { console.log(`template ${k}: ${path} chain ${chain} dropped (this model reads no hit with a modified residue)`); return null; }
+      if (built === null) { console.log(`template ${k}: ${path} chain ${chain} dropped (${templateDropReason(templatePolicyFor(dialect))})`); return null; }
       if (dialect.rosettafold3TemplateFeatures !== true) shareAtomisedTemplate(built.slot, batch.residueOfToken);
       console.log(`template ${k}: ${path} chain ${chain} -> query chain ${index},`
         + ` ${built.coverage.residues}/${built.coverage.of} residues`);
@@ -451,7 +453,7 @@ if (searchChains.length > 0) {
   extraSlotParts.push(parts);
 }
 if (extraSlotParts.length > 0) {
-  const { buildTemplate } = await import(`${repo}/js/fold/input/template-source.js`);
+  const { buildTemplate, templateDropReason } = await import(`${repo}/js/fold/input/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
   const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
   const chains = sequence.split(":");
@@ -470,10 +472,11 @@ if (extraSlotParts.length > 0) {
         policy: templatePolicyFor(dialect),
         ...(dialect.rosettafold3TemplateFeatures === true ? { atomizedCenters: batch.modifiedSpans } : {}),
       });
-      if (built === null) { console.log(`template ${k}: ${t.label} dropped (this model reads no hit with a modified residue)`); return null; }
+      if (built === null) { console.log(`template ${k}: ${t.label} dropped (${templateDropReason(templatePolicyFor(dialect))})`); return null; }
       if (dialect.rosettafold3TemplateFeatures !== true) shareAtomisedTemplate(built.slot, batch.residueOfToken);
       console.log(`template ${k}: ${t.label} -> query chain ${t.chain}, ${built.coverage.residues}/${built.coverage.of} residues`
-        + (t.mapping ? " (the job's mapping)" : ""));
+        + (!t.mapping ? "" : templatePolicyFor(dialect).realign === "boltz_offset"
+          ? " (aligned as Boltz-2 aligns it, not by the job's mapping)" : " (the job's mapping)"));
       return built.slot;
     }).filter((one) => one !== null);
     if (parts.length === 0) return;
