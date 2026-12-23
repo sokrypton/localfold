@@ -333,7 +333,14 @@ export async function clearSession() {
   const db = await open();
   if (db === undefined) return false;
   return new Promise((resolve) => {
-    const transaction = db.transaction(STORE, "readwrite");
+    let transaction;
+    try {
+      transaction = db.transaction(STORE, "readwrite");
+    } catch {
+      db.close();
+      resolve(false);
+      return;
+    }
     transaction.oncomplete = () => { db.close(); resolve(true); };
     transaction.onerror = () => { db.close(); resolve(false); };
     transaction.onabort = () => { db.close(); resolve(false); };

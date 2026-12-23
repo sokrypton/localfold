@@ -227,6 +227,12 @@ class Worker:
             text=True, bufsize=1, start_new_session=True)
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
+    def _next_seq(self):
+        with self.lock:
+            seq = self.seq
+            self.seq += 1
+            return seq
+
     def _read(self, proc):
         for line in proc.stdout:
             try:
@@ -235,15 +241,13 @@ class Worker:
                 continue
             if event.get("kind") in ("ready", "cuda-ready"):
                 continue
-            with self.lock:
-                event["seq"] = self.seq
-                self.seq += 1
+            event["seq"] = self._next_seq()
             push_event(event)
         # ...a worker that died mid-fold must still end the fold.
         with MAIL_LOCK:
             folding = FOLDING["on"]
         if folding and proc is self.proc:
-            push_event({"kind": "result", "seq": self.seq, "at": int(time.time() * 1000),
+            push_event({"kind": "result", "seq": self._next_seq(), "at": int(time.time() * 1000),
                         "payload": {"error": "the native worker exited"}})
 
     def fold(self, payload):
@@ -260,7 +264,7 @@ class Worker:
             proc, self.proc = self.proc, None
         if proc is not None:
             kill_group(proc)
-        push_event({"kind": "result", "seq": self.seq, "at": int(time.time() * 1000),
+        push_event({"kind": "result", "seq": self._next_seq(), "at": int(time.time() * 1000),
                     "payload": {"error": "stopped"}})
 
 
@@ -398,7 +402,12 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
 
         def _body(self):
             length = int(self.headers.get("Content-Length", "0"))
-            return json.loads(self.rfile.read(length) or b"{}")
+            if length < 0:
+                raise ValueError("negative Content-Length")
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("expected a JSON object")
+            return body
 
         def do_POST(self):
             route = urllib.parse.urlparse(self.path).path
@@ -421,18 +430,30 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                                                  STOPPING.set()), daemon=True).start()
                 return None
             if op == "stop":
-                if worker is not None and FOLDING["on"]:
+                with MAIL_LOCK:
+                    folding = FOLDING["on"]
+                if worker is not None and folding:
                     worker.stop()
                 return self._json(200, {"ok": True})
             if op != "fold":
                 return self._json(400, {"error": f'unknown op "{op}"'})
             if worker is None:
                 return self._json(400, {"error": "this runtime has no native backend"})
+            payload = body.get("payload")
+            if payload is None:
+                payload = {}
+            elif not isinstance(payload, dict):
+                return self._json(400, {"error": "payload must be a JSON object"})
             with MAIL_LOCK:
                 if FOLDING["on"]:
                     return self._json(429, {"error": "one GPU, one fold: try again"})
                 FOLDING["on"] = True
-            worker.fold(body.get("payload") or {})
+            try:
+                worker.fold(payload)
+            except Exception as cause:
+                with MAIL_LOCK:
+                    FOLDING["on"] = False
+                return self._json(500, {"error": f"could not start fold: {cause}"})
             return self._json(200, {"ok": True, "backend": NATIVE})
 
     socketserver.ThreadingTCPServer.allow_reuse_address = True

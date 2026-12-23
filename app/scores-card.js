@@ -19,9 +19,10 @@ export function updateScoresCard(confidence) {
     return;
   }
   box.style.display = "flex";
+  const real = (value) => value !== undefined && value !== null && value !== "" && Number.isFinite(Number(value));
   const set = (id, value, digits) => {
     const node = document.getElementById(id);
-    if (node) node.textContent = value === undefined ? "-" : Number(value).toFixed(digits);
+    if (node) node.textContent = real(value) ? Number(value).toFixed(digits) : "-";
   };
   // A cell that has no number hides rather than showing a dash: a monomer has
   // no interface, and "ipTM -" reads as a measurement that failed.
@@ -29,7 +30,6 @@ export function updateScoresCard(confidence) {
     const node = document.getElementById(id);
     if (node) node.style.display = shown ? "flex" : "none";
   };
-  const real = (value) => value !== undefined && !Number.isNaN(Number(value));
 
   set("metricMeanPlddt", confidence.meanPlddt, 1);
   set("metricPtm", confidence.ptm, 2);
@@ -39,8 +39,9 @@ export function updateScoresCard(confidence) {
 
   // AlphaFold-Multimer's ranking score, which is what orders a set of
   // predictions rather than describing one.
-  const ranking = confidence.multimerScore
-    ?? (real(confidence.iptm) && confidence.ptm !== undefined
+  const ranking = real(confidence.multimerScore)
+    ? confidence.multimerScore
+    : (real(confidence.iptm) && real(confidence.ptm)
       ? 0.8 * Number(confidence.iptm) + 0.2 * Number(confidence.ptm)
       : undefined);
   cell("metricMultimerCell", real(ranking));

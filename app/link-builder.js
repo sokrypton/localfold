@@ -113,7 +113,8 @@ export function buildLinkField(entity, readEntities, changed) {
   const field = element("div", `entity-link entity-link-${type}`);
   field.setAttribute("role", "group");
   field.setAttribute("aria-label", { bond: "Bond between two residues", contact: "Contact: two residues within a distance",
-    pocket: "Pocket: a chain held near listed residues", crosslink: "Crosslink between two residues" }[type]);
+    pocket: "Pocket: a chain held near listed residues", crosslink: "Crosslink between two residues",
+    modification: "Modified residue" }[type] ?? type);
 
   const write = () => {
     entity.value = linkText(type, parts);
@@ -180,7 +181,8 @@ export function buildLinkField(entity, readEntities, changed) {
     if (!(end.residue > 0)) takeLoneResidue();
     menu.setAttribute("aria-label", `${label} chain`);
     residue.addEventListener("input", () => {
-      const n = Number.parseInt(residue.value, 10);
+      const text = residue.value.trim();
+      const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
       end.residue = Number.isInteger(n) && n > 0 ? n : null;
       refresh();
       write();

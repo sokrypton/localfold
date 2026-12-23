@@ -31,6 +31,7 @@ LOCALFOLD_WEIGHTS_DIR.
 """
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -663,6 +664,8 @@ class Worker:
         inputs = os.path.join(WORK, "in")
         os.makedirs(WORK)
         log = []
+        if not isinstance(job.get("job"), str) or not job["job"].strip():
+            raise Refused("the fold request is missing its job JSON")
         job_path = os.path.join(WORK, "job.json")
         with open(job_path, "w") as handle:
             handle.write(job["job"])
@@ -772,9 +775,10 @@ class Worker:
             if steps:
                 # ...the page's floor: a modified residue's atoms stay compressed below sixteen steps (app.js)
                 spec = json.loads(job["job"])
-                spec = spec[0] if isinstance(spec, list) else spec
-                modified = any(body.get("modifications") for entry in spec.get("sequences", [])
-                               for body in entry.values() if isinstance(body, dict))
+                spec = spec[0] if isinstance(spec, list) and spec else spec
+                modified = isinstance(spec, dict) and any(
+                    body.get("modifications") for entry in spec.get("sequences", [])
+                    for body in entry.values() if isinstance(body, dict))
                 steps = max(steps, 16) if modified else steps
                 fold.append(f"--steps={steps}")
             if recycles not in (None, ""):
@@ -956,26 +960,40 @@ class Worker:
         """One streamed result of a fold, as it lands (or replayed from the sweep): its events to the page."""
         tag = re.search(r"(\d+)-of-(\d+)", name)
         if name.startswith("pass-") and name.endswith(".pdb"):
+            if tag is None:
+                return
             index, passes = int(tag.group(1)), int(tag.group(2))
-            emit("frame", open(path).read())
-            emit_scores(json.load(open(path[:-4] + ".json")), os.path.join(os.path.dirname(path), f"pae-{tag.group(0)}.u8"), passes)
+            if passes <= 0:
+                return
+            with open(path) as handle:
+                emit("frame", handle.read())
+            with open(path[:-4] + ".json") as handle:
+                emit_scores(json.load(handle), os.path.join(os.path.dirname(path), f"pae-{tag.group(0)}.u8"), passes)
             emit("progress", 0.15 + 0.85 * (index + 1) / passes)
             emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · pass {index + 1}/{passes}")
         elif name.startswith("contacts-"):
+            if tag is None:
+                return
             index, passes = int(tag.group(1)), int(tag.group(2))
+            if passes <= 0:
+                return
             emit_contacts(path, index, passes)
             if port != "af2":
                 emit("progress", 0.15 + 0.15 * (index + 1) / passes)
                 emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · trunk pass {index + 1}/{passes}")
         elif name.startswith("frame-"):
             # frame-SSSS.pdb (af3, its step count the job's) or frame-SSSS-NNNN.pdb (ef2)
-            step = int(name[6:10])
-            steps = int(name[11:15]) if name[10] == "-" else total
+            matched = re.match(r"frame-(\d+)(?:-(\d+))?\.pdb$", name)
+            if matched is None:
+                return
+            step = int(matched.group(1))
+            steps = int(matched.group(2)) if matched.group(2) is not None else total
             # 🔴 THE JOB'S STEP COUNT IS A LOWER BOUND, NOT THE COUNT: a model's schedule tail can add a step
             # (IntelliFold-2's scheduleTail 3, AF3's levels then a 0 - cuda/af3/src/sampler.cuh), so its 26th
             # frame of 25 steps read 1.028 and the bar went backwards to the result's 1.0
             steps = max(steps, step) if steps else steps
-            emit("frame", open(path).read())     # (superposed onto the first by the binary's writer)
+            with open(path) as handle:
+                emit("frame", handle.read())     # (superposed onto the first by the binary's writer)
             if steps:
                 emit("progress", 0.3 + 0.7 * step / steps)
                 emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · diffusion {step}/{steps}")
@@ -1035,8 +1053,12 @@ class Worker:
             path = os.path.join(WORK, "frame.pdb")
             with open(path, "w") as handle:
                 handle.write(frame)
-            lag = controls.get("bioemu2-lag") or 1
-            if not float(lag) > 0:
+            raw_lag = controls.get("bioemu2-lag")
+            try:
+                lag = 1.0 if raw_lag in (None, "") else float(raw_lag)
+            except (TypeError, ValueError):
+                lag = float("nan")
+            if not (math.isfinite(lag) and lag > 0):
                 raise Refused("the propagation lag must be a positive number of nanoseconds")
             export += [f"--propagate-from={path}", f"--lag-ns={lag}",
                        f"--propagation-steps={max(1, int(controls.get('bioemu2-propagation-steps') or 1))}"]

@@ -39,15 +39,20 @@ def _flags(options):
             minimum = 0 if key in {'seed', 'recycles'} else 1
             if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
                 raise ValueError(f'{key} must be an integer >= {minimum}')
-        if value is False:
-            continue
         if key == 'seeds':
-            seeds = list(value)
+            if isinstance(value, (bool, str, bytes)):
+                raise ValueError('seeds must be a non-empty sequence of integers >= 0')
+            try:
+                seeds = list(value)
+            except TypeError as cause:
+                raise ValueError('seeds must be a non-empty sequence of integers >= 0') from cause
             if not seeds or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in seeds):
                 raise ValueError('seeds must be a non-empty sequence of integers >= 0')
             if len(set(seeds)) != len(seeds):
                 raise ValueError('seeds must not contain duplicates')
             value = ','.join(map(str, seeds))
+        if value is False:
+            continue
         flag = '--' + key + ('' if value is True else '=' + str(value))
         if '\n' in flag or '\r' in flag:
             raise ValueError('Native arguments cannot contain newlines')
@@ -91,7 +96,7 @@ class ModelRunner:
         self.binary = Path(bin_dir or BIN).resolve() / f'cf-{self.port}'
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
             raise FileNotFoundError(f'Native executable is missing: {self.binary}')
-        if not 0 < timeout <= threading.TIMEOUT_MAX:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= threading.TIMEOUT_MAX:
             raise ValueError(f'timeout must be positive and at most {threading.TIMEOUT_MAX} seconds')
         self.timeout = timeout
         if {'serve', 'server', 'batch', 'job', 'out', 'weights', 'model'} & options.keys():
