@@ -312,6 +312,19 @@ def cases():
         ("bond-no-residue", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ACT"]}}],
                                        bondedAtomPairs=[[["A", 6, "NZ"], ["B", 2, "C"]]]),
          [], AF3_FAMILIES),
+        # (a coordination bond, metalc: left out of every family's features but rf3's, which refuses it; an order in
+        # upper case, as AlphaFold 3 lowercases it, and "." for an inferred one)
+        ("bond-metalc", "af3", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ZN"]}},
+                                         {"ligand": {"id": "C", "ccdCodes": ["ATP"]}}],
+                                   bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "ZN"]], [["A", 6, "NZ"], ["C", 1, "PG"]]],
+                                   bondedAtomTypes=["metalc", "covale"], bondedAtomOrders=["SING", "Sing"]),
+         [], AF3_FAMILIES),
+        ("bond-order-dot", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ATP"]}}],
+                                      bondedAtomPairs=[[["A", 6, "NZ"], ["B", 1, "PG"]]], bondedAtomOrders=["."]),
+         [], AF3_FAMILIES),
+        ("bond-order-bad", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ATP"]}}],
+                                      bondedAtomPairs=[[["A", 6, "NZ"], ["B", 1, "PG"]]], bondedAtomOrders=["single"]),
+         [], AF3_FAMILIES),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
@@ -495,6 +508,10 @@ def cases():
     EF = ["ef2"]
     out += [
         ("ef2-6mrr", "ef2", job("t", [protein("A", SEQ_6MRR)]), [], EF),
+        ("ef2-metalc", "ef2", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ZN"]}},
+                                        {"ligand": {"id": "C", "ccdCodes": ["ATP"]}}],
+                                  bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "ZN"]], [["A", 6, "NZ"], ["C", 1, "PG"]]],
+                                  bondedAtomTypes=["metalc", "covale"], bondedAtomOrders=["SING", "Sing"]), [], EF),
         # (esm's tokenize_ligand_ccd: a ligand chain a covalent bond names drops EVERY CCD leaving atom - CAC keeps AS C1 C2;
         # and MSE atomised)
         ("ef2-cac-bonded", "ef2", job("t", [protein("A", "MKTAYIACQRQISFVKSHFSRQ"), {"ligand": {"id": "B", "ccdCodes": ["CAC"]}}],
@@ -538,6 +555,12 @@ def cases():
             for n in ("6mrr", "6mrr-gol-sep", "rna-dna", "smiles", "6mrr-nag-ret", "heteromer")]
     out += [
         ("bioemu2-glycan", "bioemu2", os.path.join(FIX, "glycan-standalone.json"), [], B),
+        # (a coordination bond, metalc: out of the features - colabfold-jax's bioemu2_features reads covalent_bond_pairs -
+        # and in the structure's LINK records and the physicality report's declared bonds, beside the covalent one)
+        ("bioemu2-metalc", "bioemu2", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ZN"]}},
+                                                {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}],
+                                          bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "ZN"]], [["A", 6, "NZ"], ["C", 1, "C1"]]],
+                                          bondedAtomTypes=["metalc", "covale"], bondedAtomOrders=["SING", "sing"]), [], B),
         # af3x's crosslinks: each pair a bridge chain after every other, bonded through bondedAtomPairs (a declared
         # bond beside them too), all of them LINK records in pdb.template; and the refusals, in BioEmu2's words
         ("bioemu2-crosslinks", "bioemu2", job("t", [protein("A", "MKTAYIAKQRQISFVKSHFSRQ"), protein("B", "GSKELAAKLGKEAYEK"),

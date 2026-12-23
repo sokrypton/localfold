@@ -410,13 +410,15 @@ chainOrder.forEach((id, c) => {
 // ...and a LINK record for each declared bond (a crosslink's two among them), first, as the page's writer puts them:
 // the native port copies every line that is not an atom record, so the fold's PDB carries them
 const letterOf = new Map(chainOrder.map((id, c) => [id, id.length === 1 ? id : CHAIN_CHARACTERS[c % CHAIN_CHARACTERS.length]]));
-const links = pdbLinkRecords(records, (job.bondedAtomPairs ?? []).map((pair) =>
+// (every declared bond, a coordination bond's too: the model never read one, the structure states it)
+const declared = [...(job.bondedAtomPairs ?? []), ...(job.coordinationBonds ?? [])];
+const links = pdbLinkRecords(records, declared.map((pair) =>
   pair.map(([id, residue, atom]) => [letterOf.get(id) ?? id, outputResidue(id, residue), atom])));
 const pdb = [...links, ...records].join("\n") + "\nEND\n";
 writeFileSync(`${out}/pdb.template`, pdb);
 writeFileSync(`${out}/confidence.template.json`, JSON.stringify({
   tokens: outTokens, token_chain_ids: tokenChainIds, token_res_ids: tokenResIds, atoms: atomMetadata,
-  bonds: (job.bondedAtomPairs ?? []).map((pair) => pair.map(([id, residue, atom]) => {
+  bonds: declared.map((pair) => pair.map(([id, residue, atom]) => {
     const at = atomOrder.get(`${id}\u0000${residue}\u0000${atom}`);
     if (at === undefined) throw new Error("Output bond references a missing atom");
     return at;

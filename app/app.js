@@ -3178,7 +3178,8 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     // is undefined and fails inside the first kernel instead of in the backend it chose.
     ...(backend === "webgl2" ? { backend } : {}),
     alignment: alignmentBlocks, maxMsaSequences, ligandCodes, modifications,
-    chainKinds, reuse, bonds: foldContext.bonds, constraints: foldContext.constraints,
+    chainKinds, reuse, bonds: foldContext.bonds, coordinationBonds: foldContext.coordinationBonds,
+    constraints: foldContext.constraints,
     ...(msaColumnKinds === undefined ? {} : { msaColumnKinds }),
     // 🔴 WHICH TOKENS THE VIEWER DRAWS, and the reason every matrix below goes
     // through it: a modified residue is one POSITION and ten TOKENS, so its
@@ -5349,6 +5350,8 @@ async function fold(event) {
     foldContext = {
       entities,
       bonds,
+      // ...and the coordination bonds (metalc), kept apart because only one model would read them (featuriseProtein)
+      coordinationBonds: request.coordinationBonds ?? [],
       // ...and the pocket and contact constraints, off the rows the same way (read by boltz2 and chai-1 alone)
       constraints: request.constraints ?? [],
       // 🔴 THE FORM AS IT IS RIGHT NOW, which is what makes a restored fold

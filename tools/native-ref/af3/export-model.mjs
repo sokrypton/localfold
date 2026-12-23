@@ -271,6 +271,7 @@ if (sequence !== "") {
     ...(modifications.length === 0 ? {} : { modifications }),
     ...(kinds === "" ? {} : { chainKinds: kinds.split(",") }),
     ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }),
+    ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }),
   }).batch;
 } else {
   batch = batchFromDump(JSON.parse(readFileSync(batchPath, "utf8")));
