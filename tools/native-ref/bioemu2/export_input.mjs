@@ -33,7 +33,7 @@
 import { readFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync, renameSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
-import { featuriseBioemu2, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD, a3mRows } from "../../../js/shared/bioemu2/featurise.js";
+import { featuriseBioemu2, bioemu2DeclaredBonds, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD, a3mRows } from "../../../js/shared/bioemu2/featurise.js";
 import { ccdUrl, ELEMENT_SYMBOLS } from "../../../js/shared/af3/featurise/ccd-component.js";
 import { STANDARD_COMPONENTS } from "../../../js/shared/af3/featurise/standard-components.js";
 import { CROSSLINKER_COMPONENTS } from "../../../js/shared/chem/crosslinkers.js";
@@ -411,7 +411,7 @@ chainOrder.forEach((id, c) => {
 // the native port copies every line that is not an atom record, so the fold's PDB carries them
 const letterOf = new Map(chainOrder.map((id, c) => [id, id.length === 1 ? id : CHAIN_CHARACTERS[c % CHAIN_CHARACTERS.length]]));
 // (every declared bond, a coordination bond's too: the model never read one, the structure states it)
-const declared = [...(job.bondedAtomPairs ?? []), ...(job.coordinationBonds ?? [])];
+const declared = bioemu2DeclaredBonds(job);
 const links = pdbLinkRecords(records, declared.map((pair) =>
   pair.map(([id, residue, atom]) => [letterOf.get(id) ?? id, outputResidue(id, residue), atom])));
 const pdb = [...links, ...records].join("\n") + "\nEND\n";

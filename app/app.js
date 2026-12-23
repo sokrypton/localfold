@@ -49,7 +49,7 @@ import { SAMPLER_PRESETS, foldEsmfold2 } from "../js/fold/index.js";
 import { spreadOverAtoms, toDensePositions } from "../js/fold/index.js";
 import { toPdb } from "../js/fold/index.js";
 import { BIOEMU2_COUNTS, BIOEMU2_DEFAULT_STEPS, bioemu2Features, bioemu2Network, bioemu2ViewerTokens,
-  bioemu2ContactsFromRows, loadBioemu2Weights, releaseBioemu2, x0FromPdb } from "../js/fold/index.js";
+  bioemu2ContactsFromRows, bioemu2DeclaredBonds, loadBioemu2Weights, releaseBioemu2, x0FromPdb } from "../js/fold/index.js";
 import { alignSequentially, ensembleContacts, ensemblePca, orderAlongPc1, representativeAtoms, representativeWeights }
   from "../js/fold/index.js";
 import { weightedRigidAlign } from "../js/fold/index.js";
@@ -3761,7 +3761,9 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     wantReusable: true,
     sequence,
     entities: { sequence, chainKinds, ligands, modifications: modifyWith,
-                ...(declaredBonds.length === 0 ? {} : { bonds: declaredBonds }) },
+                ...(declaredBonds.length === 0 ? {} : { bonds: declaredBonds }),
+                // (a coordination bond: resolved and refused like a bond, read by no feature - featuriseProtein)
+                ...((foldContext.coordinationBonds ?? []).length === 0 ? {} : { coordinationBonds: foldContext.coordinationBonds }) },
     // ...and which tokens the viewer will draw, so this path's contact map is
     // collapsed the way the AF3 one is. See viewerTokens.
     onBatch: (batch) => {
@@ -4070,7 +4072,8 @@ let lastBioemu2;
 function bioemu2Physicality(featurised, samples) {
   const { atomKeys, topology } = featurised;
   const where = new Map(atomKeys.map((key, at) => [key.join("|"), at]));
-  const declared = (featurised.job.bondedAtomPairs ?? [])
+  // (a coordination bond among them, as the native exporters keep it: out of the features, in the report's declared bonds)
+  const declared = bioemu2DeclaredBonds(featurised.job)
     .map(([a, b]) => [where.get(a.join("|")), where.get(b.join("|"))])
     .filter(([a, b]) => a !== undefined && b !== undefined);
   let report = [];
@@ -4215,7 +4218,7 @@ async function foldWithBioemu2({ chains, chainKinds, alignment, alignmentBlocks,
   let liveContacts;
   const realAtoms = atomKeys.length;
   // the job's declared bonds - a crosslink's two among them - as LINK records, so the viewer draws each as a stick
-  const declaredLinks = featurised.job?.bondedAtomPairs ?? [];
+  const declaredLinks = bioemu2DeclaredBonds(featurised.job);
   const reps = representativeAtoms(topology, tokens);
   // every sample finished so far, in draw order; the play bar shows these once the first batch lands
   const landed = [];

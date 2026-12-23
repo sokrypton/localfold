@@ -103,7 +103,8 @@ const request = { sequence,
   ...(kinds === "" ? {} : { chainKinds: kinds.split(",") }),
   ...(ligands.length === 0 ? {} : { ligands }),
   ...(modifications.length === 0 ? {} : { modifications }),
-  ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }) };
+  ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }),
+  ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }) };
 const f = featuriseForEsmfold2(request);
 const lm = languageModelInput(f);
 const T = f.tokens, A = f.atoms;

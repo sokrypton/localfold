@@ -38,6 +38,11 @@ describe("the link pickers' text", () => {
   for (const [type, text] of [
     ["bond", "A12:SG - B1:C1"],
     ["bond", "A12 - B1"],
+    // (a bond's order and a coordination bond's type survive an edit through the picker: `>` was rewritten `-`)
+    ["bond", "A12:SG = B1:C1"],
+    ["bond", "A12:SG > B1:C1"],
+    ["bond", "A12:SG >= B1:C1"],
+    ["bond", "A12:SG >~ B1:C1"],
     ["contact", "A10 - B1:C1 @ 8"],
     ["pocket", "B: A9, A12, A16 @ 6"],
     ["crosslink", "DSSO: A2 - A30"],

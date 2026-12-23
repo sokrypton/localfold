@@ -14,7 +14,7 @@
 
 import { CROSSLINKERS } from "../js/fold/index.js";
 import { THREE_LETTER } from "../js/fold/index.js";
-import { COMMON_MODIFICATIONS, DEFAULT_CONSTRAINT_DISTANCE, POLYMER_TYPES, parseBond, parseContact, parseCrosslink,
+import { COMMON_MODIFICATIONS, DEFAULT_CONSTRAINT_DISTANCE, POLYMER_TYPES, bondSeparator, parseBond, parseContact, parseCrosslink,
   parseModification, parsePocket, rowChains } from "../js/fold/index.js";
 
 /**
@@ -27,6 +27,9 @@ export const SPACER_ARM = {
   "AZIDE-A-DSBSO": 14, SDA: 3.9, LCSDA: 12.5, SDAD: 13.5,
 };
 
+/** A bond's orders as the picker offers them: the job's bondedAtomOrders, by what each is to a bond row. */
+const BOND_ORDER_CHOICES = [[1, "single"], [2, "double"], [3, "triple"], [4, "quadruple"], [-1, "aromatic"], [0, "inferred"]];
+
 /** The row types written by pickers rather than typed. */
 export const LINK_TYPES = ["modification", "bond", "crosslink", "pocket", "contact"];
 
@@ -38,7 +41,9 @@ const endText = (end) => (end.chain === "" || !(end.residue > 0) ? `${end.chain}
  * written as far as it goes, so the row reads as invalid and says why rather than being dropped.
  */
 export function linkText(type, parts) {
-  if (type === "bond") return `${endText(parts.ends[0])} - ${endText(parts.ends[1])}`;
+  if (type === "bond") {
+    return `${endText(parts.ends[0])} ${bondSeparator(parts.order ?? 1, parts.metalcOrder)} ${endText(parts.ends[1])}`;
+  }
   if (type === "contact") return `${endText(parts.ends[0])} - ${endText(parts.ends[1])} @ ${parts.distance}`;
   if (type === "modification") return `${endText({ ...parts.ends[0], atom: null })} ${parts.code}`.trim();
   if (type === "crosslink") {
@@ -64,7 +69,9 @@ export function linkParts(type, value, chains) {
   }
   if (type === "bond") {
     const parsed = parseBond(value);
-    return parsed === null ? defaults : { ...defaults, ends: [fromEnd(parsed.from), fromEnd(parsed.to)] };
+    // (its order and type kept through an edit: a row written `A8:SG > B1:ZN` stays a coordination bond)
+    return parsed === null ? defaults : { ...defaults, ends: [fromEnd(parsed.from), fromEnd(parsed.to)],
+                                          order: parsed.order ?? 1, metalcOrder: parsed.metalcOrder ?? 1 };
   }
   if (type === "contact") {
     const parsed = parseContact(value);
@@ -240,8 +247,25 @@ export function buildLinkField(entity, readEntities, changed) {
     field.addEventListener("focusin", sayCopies);
     field.append(end, word("→"), menu, typed, copies);
   } else if (type === "bond") {
+    // what kind of bond, and its order: the job's bondedAtomTypes and bondedAtomOrders
+    const kind = element("select", "entity-picker link-bond-kind", { title: "Covalent, or coordination to a metal (metalc)" });
+    kind.setAttribute("aria-label", "Bond type");
+    kind.append(new Option("covalent", "covale"), new Option("coordination", "metalc"));
+    kind.value = parts.order === -2 ? "metalc" : "covale";
+    const order = element("select", "entity-picker link-bond-order", { title: "Bond order" });
+    order.setAttribute("aria-label", "Bond order");
+    for (const [value, label] of BOND_ORDER_CHOICES) order.append(new Option(label, String(value)));
+    order.value = String(parts.order === -2 ? parts.metalcOrder ?? 1 : parts.order ?? 1);
+    const set = () => {
+      const chosen = Number(order.value);
+      parts.order = kind.value === "metalc" ? -2 : chosen;
+      parts.metalcOrder = chosen;
+      write();
+    };
+    kind.addEventListener("change", set);
+    order.addEventListener("change", set);
     field.append(endControls(parts.ends[0], "First end", true), word("–"),
-                 endControls(parts.ends[1], "Second end", true));
+                 endControls(parts.ends[1], "Second end", true), kind, order);
   } else if (type === "contact") {
     field.append(endControls(parts.ends[0], "First residue", true), word("–"),
                  endControls(parts.ends[1], "Second residue", true), distanceControl());

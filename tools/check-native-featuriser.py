@@ -44,6 +44,15 @@ AF3_EXAMPLES = os.path.join(FIX, "af3-jobs")
 
 SEQ_6MRR = "GWSTELEKHREELKEFLKKEGITLGFTNAEKQEQAQKLGLGKKVSPELLIKAFAILKK"
 TEST_QUERY = open(os.path.join(FIX, "test.a3m")).read().split(">")[1].splitlines()[1].strip()
+# a metalc bond's three bad endpoints: an atom its residue lacks, a residue past the chain's end, an atom the ligand lacks
+METALC_BAD_ENDPOINTS = [("no-atom", [["A", 8, "XX"], ["B", 1, "ZN"]]), ("past-end", [["A", 30, "SG"], ["B", 1, "ZN"]]),
+                        ("no-ligand-atom", [["A", 8, "SG"], ["B", 1, "ZQ"]])]
+# 🔴 cases both twins must REFUSE, for the families named (None: every family the case runs): agreeing is not enough
+# where both twins could accept a job together that colabfold-jax refuses
+MUST_REFUSE = {**{f"{prefix}metalc-{bad}": None for prefix in ("bond-", "ef2-", "bioemu2-") for bad, _ in METALC_BAD_ENDPOINTS},
+               "bond-no-residue": None, "bioemu2-bond-no-residue": None,
+               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3"},
+               "bond-adjacent-polymer-covale": {"opendde", "protenix2"}}
 AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1"]
 
 
@@ -307,6 +316,12 @@ def cases():
                                             userCCD=butanol("XB2") + butanol("XB3", hydrogens=False)
                                             + butanol("XB4", stereo_column=False, flat=True)),
          [], AF3_FAMILIES),
+        # (and on built-in metal and ring cis/trans components, as js/test/rf3-stereocentres.test.js holds the JavaScript to
+        # stock atomworks: a heme's iron no centre, cobalamin's carbons centres though RDKit refuses its valences as
+        # written, EH3's ring cis/trans atoms centres)
+        ("rf3-stereo-metals", "af3", job("t", [protein("A", "GAG"), {"ligand": {"id": "B", "ccdCodes": ["HEM"]}},
+                                               {"ligand": {"id": "C", "ccdCodes": ["B12"]}}, {"ligand": {"id": "D", "ccdCodes": ["EH3"]}}]),
+         [], ["rosettafold3"]),
         # (a bond naming a residue its ligand chain does not have - AlphaFold 3's "Invalid residue ID(s) in bond" -
         # refused, where it was read as the one component's)
         ("bond-no-residue", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ACT"]}}],
@@ -319,6 +334,16 @@ def cases():
                                    bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "ZN"]], [["A", 6, "NZ"], ["C", 1, "PG"]]],
                                    bondedAtomTypes=["metalc", "covale"], bondedAtomOrders=["SING", "Sing"]),
          [], AF3_FAMILIES),
+        # (and its endpoints resolved as a covalent bond's are, refused in the same words: an atom its residue does not
+        # have, a residue past its chain's end, an atom its ligand does not have - colabfold-jax refuses all three)
+        *[(f"bond-metalc-{bad}", "af3", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ZN"]}}],
+                                            bondedAtomPairs=[pair], bondedAtomTypes=["metalc"]), [], AF3_FAMILIES)
+          for bad, pair in METALC_BAD_ENDPOINTS],
+        # (a declared bond between two adjacent residues of one chain that is not their backbone link, covalent or
+        # coordination, is refused by the "discontinuous" families - colabfold-jax's _filter_continuous_polymer_bonds)
+        *[(f"bond-adjacent-polymer-{kind}", "af3", job("t", [protein("A", "MKTAYKACCR")],
+                                                      bondedAtomPairs=[[["A", 8, "SG"], ["A", 9, "SG"]]], bondedAtomTypes=[kind]),
+           [], AF3_FAMILIES) for kind in ("metalc", "covale")],
         ("bond-order-dot", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ATP"]}}],
                                       bondedAtomPairs=[[["A", 6, "NZ"], ["B", 1, "PG"]]], bondedAtomOrders=["."]),
          [], AF3_FAMILIES),
@@ -512,6 +537,9 @@ def cases():
                                         {"ligand": {"id": "C", "ccdCodes": ["ATP"]}}],
                                   bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "ZN"]], [["A", 6, "NZ"], ["C", 1, "PG"]]],
                                   bondedAtomTypes=["metalc", "covale"], bondedAtomOrders=["SING", "Sing"]), [], EF),
+        *[(f"ef2-metalc-{bad}", "ef2", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ZN"]}}],
+                                           bondedAtomPairs=[pair], bondedAtomTypes=["metalc"]), [], EF)
+          for bad, pair in METALC_BAD_ENDPOINTS],
         # (esm's tokenize_ligand_ccd: a ligand chain a covalent bond names drops EVERY CCD leaving atom - CAC keeps AS C1 C2;
         # and MSE atomised)
         ("ef2-cac-bonded", "ef2", job("t", [protein("A", "MKTAYIACQRQISFVKSHFSRQ"), {"ligand": {"id": "B", "ccdCodes": ["CAC"]}}],
@@ -561,6 +589,12 @@ def cases():
                                                 {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}],
                                           bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "ZN"]], [["A", 6, "NZ"], ["C", 1, "C1"]]],
                                           bondedAtomTypes=["metalc", "covale"], bondedAtomOrders=["SING", "sing"]), [], B),
+        *[(f"bioemu2-metalc-{bad}", "bioemu2", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ZN"]}}],
+                                                   bondedAtomPairs=[pair], bondedAtomTypes=["metalc"]), [], B)
+          for bad, pair in METALC_BAD_ENDPOINTS],
+        # (AlphaFold 3's "Invalid residue ID(s) in bond", in the words every other family gives it)
+        ("bioemu2-bond-no-residue", "bioemu2", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ACT"]}}],
+                                                   bondedAtomPairs=[[["A", 6, "NZ"], ["B", 2, "C"]]]), [], B),
         # af3x's crosslinks: each pair a bridge chain after every other, bonded through bondedAtomPairs (a declared
         # bond beside them too), all of them LINK records in pdb.template; and the refusals, in BioEmu2's words
         ("bioemu2-crosslinks", "bioemu2", job("t", [protein("A", "MKTAYIAKQRQISFVKSHFSRQ"), protein("B", "GSKELAAKLGKEAYEK"),
@@ -810,6 +844,15 @@ def main():
                 js_code, js_said, js_s = run([*NODE, os.path.join(REPO, "tools", "native-ref", "af3", "export-model.mjs"), base + "/js", *common],
                                              cwd=os.path.join(REPO, "cuda", "af3"))
                 nv_code, nv_said, nv_s = run([native, base + "/native", *common, *ccd])
+            must = name in MUST_REFUSE and (MUST_REFUSE[name] is None or family in MUST_REFUSE[name])
+            if must and js_code == 0 and nv_code == 0:
+                failed.append(tag)
+                print(f"  FAIL {tag}: both accept a job they must refuse")
+                continue
+            if not must and name in MUST_REFUSE and (js_code != 0 or nv_code != 0):
+                failed.append(tag)
+                print(f"  FAIL {tag}: refused, where this family takes it - {refusal(js_said if js_code else nv_said)}")
+                continue
             if js_code != 0 or nv_code != 0:
                 if js_code != 0 and nv_code != 0 and refusal(js_said) == refusal(nv_said):
                     print(f"  ok   {tag}: both refuse - {refusal(js_said)}")
