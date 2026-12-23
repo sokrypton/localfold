@@ -51,8 +51,7 @@ METALC_BAD_ENDPOINTS = [("no-atom", [["A", 8, "XX"], ["B", 1, "ZN"]]), ("past-en
 # where both twins could accept a job together that colabfold-jax refuses
 MUST_REFUSE = {**{f"{prefix}metalc-{bad}": None for prefix in ("bond-", "ef2-", "bioemu2-") for bad, _ in METALC_BAD_ENDPOINTS},
                "bond-no-residue": None, "bioemu2-bond-no-residue": None,
-               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3"},
-               "bond-adjacent-polymer-covale": {"opendde", "protenix2"}}
+               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3"}}
 AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1"]
 
 
@@ -339,8 +338,8 @@ def cases():
         *[(f"bond-metalc-{bad}", "af3", job("t", [protein("A", "MKTAYKACQR"), {"ligand": {"id": "B", "ccdCodes": ["ZN"]}}],
                                             bondedAtomPairs=[pair], bondedAtomTypes=["metalc"]), [], AF3_FAMILIES)
           for bad, pair in METALC_BAD_ENDPOINTS],
-        # (a declared bond between two adjacent residues of one chain that is not their backbone link, covalent or
-        # coordination, is refused by the "discontinuous" families - colabfold-jax's _filter_continuous_polymer_bonds)
+        # (a coordination bond between two adjacent residues of one chain is refused by the "discontinuous" families -
+        # colabfold-jax's _filter_continuous_polymer_bonds; a covalent one is dropped from their features, as before)
         *[(f"bond-adjacent-polymer-{kind}", "af3", job("t", [protein("A", "MKTAYKACCR")],
                                                       bondedAtomPairs=[[["A", 8, "SG"], ["A", 9, "SG"]]], bondedAtomTypes=[kind]),
            [], AF3_FAMILIES) for kind in ("metalc", "covale")],
