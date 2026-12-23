@@ -51,8 +51,8 @@ METALC_BAD_ENDPOINTS = [("no-atom", [["A", 8, "XX"], ["B", 1, "ZN"]]), ("past-en
 # where both twins could accept a job together that colabfold-jax refuses
 MUST_REFUSE = {**{f"{prefix}metalc-{bad}": None for prefix in ("bond-", "ef2-", "bioemu2-") for bad, _ in METALC_BAD_ENDPOINTS},
                "bond-no-residue": None, "bioemu2-bond-no-residue": None,
-               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3"}}
-AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1"]
+               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3", "mol1"}}
+AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1", "mol1"]
 
 
 # BioEmu2's numbering and merged-alignment cases (colabfold-cpp #57): inputs made here, into WORK
