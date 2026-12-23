@@ -84,6 +84,9 @@ import { jobFromJson, jobInputJson } from "../js/fold/index.js";
 import {
   clearSession, jobMeta, readSession, readSessionMeta, saveSession,
 } from "./fold-session.js";
+import {
+  af2TemplateKeyText, af3TemplateKeyEntry, esmfold2ModificationKeys, templateSourceCommon,
+} from "./fold-keys.js";
 import { looksLikeZip, readZip, writeZip } from "../js/fold/index.js";
 import { createEntityList } from "./entity-ui.js";
 import { buildTemplate, describeCoverage, fetchStructure, mergeAtom37Templates, padUntemplatedChains, parseSource }
@@ -3054,7 +3057,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     constraints: foldContext.constraints ?? [],
     alignment: alignmentBlocks === null ? null : cheapHash(JSON.stringify(alignmentBlocks)),
     // ...and a template: adding one to a fold just run reused the trunk without it, and the status line said it had been used.
-    templates: templates.map(({ chain, kind, source, text }) => [chain, kind, source, text === undefined ? null : cheapHash(text)]),
+    templates: templates.map((template) => af3TemplateKeyEntry(template, cheapHash)),
   });
   const cached = trunkCache?.key === trunkKey ? trunkCache.reusable : undefined;
   const reuse = cached !== undefined && cached.recycles <= recycles ? cached : undefined;
@@ -3360,7 +3363,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
       // it: a fold with a ligand or a modified residue has more tokens than
       // residues, so the archive's own fallback refused it.
       tokens: result.batch === undefined ? undefined
-        : tokenLayoutFrom(result.batch.asymId, result.batch.residueIndex),
+        : tokenLayoutFrom(result.batch.outputAsymId ?? result.batch.asymId, result.batch.residueIndex),
       ...foldContext,
     }, family);
     void rememberSessionWhenSettled(lastPrediction);
@@ -3745,8 +3748,8 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
   const trunkKey = JSON.stringify({
     family: chosenFamily(), chains, chainKinds, ligandCodes,
     // A modification changes what is folded, so a trunk cached for the plain
-    // chain is not this fold's.
-    modifications: modifications.map((one) => `${one.code}@${one.position}`),
+    // chain is not this fold's (and moving a modification across chains must miss too).
+    modifications: esmfold2ModificationKeys(modifications),
     // ...and so does a declared bond: `token_bonds` reaches the trunk's pair
     bonds: declaredBonds,
     loops: recycleCount() + 1,
@@ -5133,8 +5136,7 @@ async function fold(event) {
     for (const template of request.templates ?? []) {
       const kind = templateKind(template);
       const source = (template.source ?? "").trim();
-      const common = { chain: template.chain, spanChains: template.spanChains === true,
-                       origin: template.origin };
+      const common = templateSourceCommon(template);
       if (kind === "search") {
         // Resolved after the search, which is when the hits exist.
         templateSources.push({ ...common, auto: true });
@@ -5524,8 +5526,7 @@ async function fold(event) {
       // ...the SOURCE rather than the slot: the slot is megabytes of float and
       // the text plus the chain is what decides every one of them.
       template: af2Template === undefined ? null
-        : cheapHash(templateSources.map((source) =>
-          `${source.chain ?? ""}\u0000${source.text}\u0000${source.chainId ?? ""}`).join("\u0001")),
+        : cheapHash(af2TemplateKeyText(templateSources)),
     });
     // 🔴 AND A SWEEP IS NEVER A CONTINUATION. The cache holds ONE model's trunk
     // under a key naming that model, so resuming a five-model run would replay

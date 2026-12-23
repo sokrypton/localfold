@@ -625,8 +625,16 @@ class Worker:
         return server
 
     def fold(self, job):
-        controls = job.get("controls", {})
+        if not isinstance(job, dict):
+            raise Refused("the fold request must be a JSON object")
+        controls = job.get("controls")
+        if controls is None:
+            controls = {}
+        elif not isinstance(controls, dict):
+            raise Refused("the fold request controls must be a JSON object")
         family = job.get("family") or controls.get("model-family", "af3")
+        if not isinstance(family, str):
+            raise Refused("the fold request family must be a string")
         # 🔴 AF2's FAMILY CARRIES ITS MODEL NUMBER (the page resolves the number box into `monomer-2`,
         # `multimer-5`): models 2-5 are published as deltas on model 1 and read as the page reads them
         # (common.cuh's loadBundle --delta, bit-exact against js/shared/bundles/delta-tensor-store.js)
@@ -654,6 +662,36 @@ class Worker:
         # one sampler: a job from an older page that still asks for Flow is refused by name, not folded otherwise
         if controls.get("af3-mode", "diffusion") != "diffusion":
             raise Refused("Flow was removed - every fold samples with diffusion now (js/docs/AF3.md, \"Flow removed\")")
+        # validate the job JSON and request fields BEFORE touching WORK, so a malformed request never wipes it
+        job_text = job.get("job")
+        if not isinstance(job_text, str) or not job_text.strip():
+            raise Refused("the fold request is missing its job JSON")
+        try:
+            spec = json.loads(job_text)
+        except ValueError as cause:
+            raise Refused(f"the fold request job JSON is invalid: {cause}") from cause
+        if isinstance(spec, list):
+            if not spec:
+                raise Refused("the fold request job JSON is empty")
+            spec = spec[0]
+        if not isinstance(spec, dict):
+            raise Refused("the fold request job JSON must be a JSON object")
+        sequences = spec.get("sequences", [])
+        if not isinstance(sequences, list) or not all(isinstance(entry, dict) for entry in sequences):
+            raise Refused("the fold request job JSON has invalid sequences")
+        for entry in sequences:
+            for kind in ("protein", "dna", "rna"):
+                if kind in entry:
+                    body = entry[kind]
+                    if not isinstance(body, dict) or not isinstance(body.get("sequence"), str):
+                        raise Refused(f"the fold request job JSON has an invalid {kind} chain")
+        entities = job.get("entities")
+        if entities is None:
+            entities = []
+        elif not isinstance(entities, list) or not all(isinstance(entity, dict) for entity in entities):
+            raise Refused("the fold request entities must be a list of objects")
+        residues = sum(len(chain) for chain in polymer_chains(job_text))
+
         emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · reading the job")
         if port == "af2" and self.sweep and self.sweep["key"] == sweep_key(job) and af2_model in self.sweep["results"]:
             return self.replay(job, family, port, af2_model)
@@ -664,16 +702,12 @@ class Worker:
         inputs = os.path.join(WORK, "in")
         os.makedirs(WORK)
         log = []
-        if not isinstance(job.get("job"), str) or not job["job"].strip():
-            raise Refused("the fold request is missing its job JSON")
         job_path = os.path.join(WORK, "job.json")
         with open(job_path, "w") as handle:
-            handle.write(job["job"])
+            handle.write(job_text)
         request_path = os.path.join(WORK, "request.json")
         with open(request_path, "w") as handle:
-            json.dump({"entities": job.get("entities", [])}, handle)
-
-        residues = sum(len(chain) for chain in polymer_chains(job["job"]))
+            json.dump({"entities": entities}, handle)
         # the alignment, as the page's MSA row asked for it
         # (ESMFold2's experimental tier reads no alignment; the released Fast reads its profile, Full encodes it)
         mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast", "ef2.1", "ef2.1-fast") else "none"
@@ -1050,16 +1084,16 @@ class Worker:
             if not frame:
                 raise Refused("propagation starts from a structure of this same input - fold it with BioEmu2 first, or"
                               " upload a PDB of it")
-            path = os.path.join(WORK, "frame.pdb")
-            with open(path, "w") as handle:
-                handle.write(frame)
             raw_lag = controls.get("bioemu2-lag")
             try:
-                lag = 1.0 if raw_lag in (None, "") else float(raw_lag)
+                lag = 1.0 if raw_lag in (None, "") else (float("nan") if isinstance(raw_lag, bool) else float(raw_lag))
             except (TypeError, ValueError):
                 lag = float("nan")
             if not (math.isfinite(lag) and lag > 0):
                 raise Refused("the propagation lag must be a positive number of nanoseconds")
+            path = os.path.join(WORK, "frame.pdb")
+            with open(path, "w") as handle:
+                handle.write(frame)
             export += [f"--propagate-from={path}", f"--lag-ns={lag}",
                        f"--propagation-steps={max(1, int(controls.get('bioemu2-propagation-steps') or 1))}"]
         # the alignment: the page's paste or upload as it hands them over; a search through the native MMseqs2 client,

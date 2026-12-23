@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -15,9 +15,14 @@ import {
   bioemu2ContactsFromRows, bioemu2DeclaredBonds, buildFoldArchive, buildTemplate, entitiesProblem,
   expandEntities, foldModificationRows, foldsAsSingleSequence, graphFamily, jobFromJson, jobInputJson,
   mergeAtom37Templates, mergeJobAlignments, modificationRows, msasFromArchive, parseA3m, readZip,
-  rowChains, structureChains, templatesFromArchive, writeZip,
+  rowChains, structureChains, templatesFromArchive, tokenLayoutFrom, writeZip,
 } from "../js/fold/index.js";
 import { jobRequestJson } from "../js/fold/input/job-json.js";
+import { dialectFor, featuriserDialect } from "../js/shared/af3/dialect.js";
+import { featuriseProtein } from "../js/shared/af3/featurise/featurise.js";
+import {
+  af2TemplateKeyText, af3TemplateKeyEntry, esmfold2ModificationKeys, templateSourceCommon,
+} from "../app/fold-keys.js";
 import { clearSession } from "../app/fold-session.js";
 import { buildLinkField, linkParts, linkText } from "../app/link-builder.js";
 import { updateScoresCard } from "../app/scores-card.js";
@@ -175,11 +180,13 @@ describe("Red-team regressions: app, tools & Python backend fixes", () => {
   });
 
   it("Python folding, server, worker & af2 export_input enforce input/state invariants", () => {
+    const pyWork = mkdtempSync(join(tmpdir(), "lf-pywork-"));
     const py = [
-      "import http.client, json, tempfile, threading; from pathlib import Path; from localfold import folding, server, worker",
-      "def must(exc, fn, *a, **k):",
+      "import http.client, json, os, tempfile, threading; from pathlib import Path; from localfold import folding, server, worker",
+      "def must(exc, fn, *a, match=None, **k):",
       " try: fn(*a, **k); raise AssertionError((a, k))",
-      " except exc: pass",
+      " except exc as err:",
+      "  if match is not None and match not in str(err): raise AssertionError((match, str(err)))",
       "for b in (False,True,1,'12',[],[1,1]): must(ValueError, folding._flags, dict(seeds=b))",
       "with tempfile.TemporaryDirectory() as td:",
       " e=Path(td)/'cf-af3'; e.write_text('#!/bin/sh\\nexit 0\\n'); e.chmod(0o755)",
@@ -196,15 +203,27 @@ describe("Red-team regressions: app, tools & Python backend fixes", () => {
       " assert post(json.dumps({'op':'fold','payload':{}}))==500 and server.FOLDING['on'] is False",
       "finally: h.shutdown(); h.server_close()",
       "wk=worker.Worker()",
-      "for bj in ({'family':'af3'},{'family':'af3','job':''},{'family':'af3','job':123}): must(worker.Refused, wk.fold, bj)",
-      "worker.model_weights=lambda m,l:['/w']; worker.binary=lambda p:'/b'; wk.server_for=lambda *a,**k:object()",
       "with tempfile.TemporaryDirectory() as td:",
-      " worker.WORK=td",
-      " for bl in (0,'0',-1,'abc','inf','nan'): must(worker.Refused, wk.bioemu2, {'bioemu2Frame':'ATOM\\n','job':'{}'}, {'bioemu2-mode':'propagate','bioemu2-lag':bl}, [], '/dev/null', 1, 1, None, [], None)",
+      " worker.WORK=td; sentinel=Path(td)/'keep.txt'; sentinel.write_text('untouched')",
+      " for bj in (None,[],{'family':'af3'},{'family':'af3','job':''},{'family':'af3','job':123},{'family':'af3','job':'{bad'},{'family':'af3','job':'[]'},{'family':'af3','job':'{\"sequences\":\"bad\"}'},{'family':'af3','job':'{\"sequences\":[{\"protein\":{\"sequence\":1}}]}'},{'family':'af3','job':'{}','entities':'bad'}):",
+      "  must(worker.Refused, wk.fold, bj)",
+      " assert sentinel.read_text()=='untouched'",
+      " seen=[]",
+      " worker.model_weights=lambda m,l:['/w']; worker.binary=lambda p:'/b'; worker.featuriser=lambda n:'/stub/'+n",
+      " worker.featurise=lambda cmd,*a,**k: seen.append(cmd); worker.local_ccd=lambda: []; wk.server_for=lambda *a,**k: object()",
+      " lag_err='the propagation lag must be a positive number of nanoseconds'",
+      " for bl in (0,'0',-1,float('nan'),'nan',float('inf'),'inf','bad',False,True):",
+      "  must(worker.Refused, wk.bioemu2, {'bioemu2Frame':'ATOM\\n','job':'{}'}, {'bioemu2-mode':'propagate','bioemu2-lag':bl}, [], '/dev/null', 1, 1, None, [], None, match=lag_err)",
+      " assert seen==[] and not (Path(td)/'frame.pdb').exists()",
+      " for gl, want in ((1,'--lag-ns=1.0'),(2,'--lag-ns=2.0'),('2.5','--lag-ns=2.5'),(None,'--lag-ns=1.0')):",
+      "  wk.bioemu2({'bioemu2Frame':'ATOM\\n','job':'{}'}, {'bioemu2-mode':'propagate','bioemu2-lag':gl}, [], '/dev/null', 1, 1, None, [], None)",
+      "  assert want in seen[-1]",
       "for bn in ('pass-bad.pdb','pass-0-of-0.pdb','contacts-bad.u8','contacts-0-of-0.u8','frame-bad.pdb','frame-1-bad.pdb'): wk.stream(bn,'/none','af3','af3',10)",
       "print('PY_OK')",
     ].join("\n");
-    assert.match(execFileSync("python3", ["-c", py], { env: PY_ENV, encoding: "utf8" }), /PY_OK/);
+    try {
+      assert.match(execFileSync("python3", ["-c", py], { env: { ...PY_ENV, LOCALFOLD_WORK: pyWork }, encoding: "utf8" }), /PY_OK/);
+    } finally { rmSync(pyWork, { recursive: true, force: true }); }
     const dir = mkdtempSync(join(tmpdir(), "lf-rt-"));
     try {
       const wDir = join(dir, "w"), outDir = join(dir, "out"), pdbPath = join(dir, "t.pdb"), exporter = join(ROOT, "tools/native-ref/af2/export_input.mjs");
@@ -215,5 +234,110 @@ describe("Red-team regressions: app, tools & Python backend fixes", () => {
       execFileSync("node", [exporter, outDir, `--weights=${wDir}`, "--sequence=ACDESGKL", `--template=${pdbPath}@0`], { stdio: "pipe" });
       assert.ok(existsSync(join(outDir, "model.idx")));
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("ESMFold2 trunk cache key includes normalised chain and sorts canonically (R5 #1)", () => {
+    const modA = expandEntities([
+      { type: "protein", value: "GWSAE", copies: 1, modifications: [{ code: "SEP", position: 3 }] },
+      { type: "protein", value: "AVSCD", copies: 1 },
+    ]).modifications;
+    const modB = expandEntities([
+      { type: "protein", value: "GWSAE", copies: 1 },
+      { type: "protein", value: "AVSCD", copies: 1, modifications: [{ code: "SEP", position: 3 }] },
+    ]).modifications;
+    assert.deepEqual(esmfold2ModificationKeys(modA), ["0:SEP@3"]);
+    assert.deepEqual(esmfold2ModificationKeys(modB), ["1:SEP@3"]);
+    assert.notDeepEqual(esmfold2ModificationKeys(modA), esmfold2ModificationKeys(modB));
+    // Reordering identical modifications or changing sampler settings still hits the same key
+    assert.deepEqual(
+      esmfold2ModificationKeys([{ chain: 1, code: "sep", position: 3 }, { chain: 0, code: "TPO", position: 2 }]),
+      esmfold2ModificationKeys([{ chain: 0, code: "tpo", position: 2 }, { chain: 1, code: "SEP", position: 3 }]),
+    );
+    const app = readFileSync(join(ROOT, "app/app.js"), "utf8");
+    const ef2 = app.slice(app.indexOf("async function foldWithEsmfold2("), app.indexOf("\nlet lastBioemu2;"));
+    assert.match(ef2, /modifications:\s*esmfold2ModificationKeys\(modifications\)/);
+  });
+
+  it("template mapping survives source reconstruction and keys AF3/AF2 caches while retaining Boltz-2 realign (R5 #2)", () => {
+    const cif = synthStruct([["A", "ACDESGKL"]], "cif");
+    const openJob = JSON.stringify({
+      name: "tpl-map", dialect: "alphafold3", version: 2, modelSeeds: [1],
+      sequences: [{ protein: { id: "A", sequence: "ACDESGKL", templates: [{ mmcif: cif, queryIndices: [0, 1, 2], templateIndices: [2, 3, 4] }] } }],
+    });
+    const parsed = jobFromJson(openJob);
+    const expanded = expandEntities(parsed.entities);
+    const common = templateSourceCommon(expanded.templates[0]);
+    assert.deepEqual(common.mapping, [[0, 2], [1, 3], [2, 4]]);
+    assert.deepEqual(templateSourceCommon({ chain: 0, mapping: [] }).mapping, []);
+    assert.equal("mapping" in templateSourceCommon({ chain: 0 }), false);
+
+    // Explicit mapping changes built template vs auto-align, while Boltz-2 realign policy still overrides it
+    const pdbWithSeqres = "SEQRES   1 A    8  ALA CYS ASP GLU SER GLY LYS LEU\n" + synthStruct([["A", "ACDESGKL"]], "pdb");
+    const explicit = buildTemplate({ text: cif, chain: "A", query: "ACDESGKL", tokens: 8, mapping: common.mapping });
+    const auto = buildTemplate({ text: cif, chain: "A", query: "ACDESGKL", tokens: 8 });
+    const boltz = buildTemplate({ text: pdbWithSeqres, chain: "A", query: "ACDESGKL", tokens: 8, mapping: common.mapping, policy: { realign: "boltz_offset" } });
+    assert.equal(explicit.slot.covered, 3);
+    assert.equal(auto.slot.covered, 8);
+    assert.equal(boltz.slot.covered, 8);
+
+    // Both AF3 and AF2 template cache keys distinguish undefined vs [] vs different explicit mappings
+    const base = { chain: 0, kind: "upload", source: "t.cif", chainId: "A", text: cif };
+    const hash = (s) => `h:${s.length}`;
+    const af3Keys = [undefined, [], [[0, 2]], [[0, 3]]].map((mapping) =>
+      JSON.stringify(af3TemplateKeyEntry(mapping === undefined ? base : { ...base, mapping }, hash)));
+    assert.equal(new Set(af3Keys).size, 4);
+    const af2Keys = [undefined, [], [[0, 2]], [[0, 3]]].map((mapping) =>
+      af2TemplateKeyText([mapping === undefined ? base : { ...base, mapping }]));
+    assert.equal(new Set(af2Keys).size, 4);
+
+    const app = readFileSync(join(ROOT, "app/app.js"), "utf8");
+    assert.match(app, /const common = templateSourceCommon\(template\)/);
+    assert.match(app, /af3TemplateKeyEntry\(template,\s*cheapHash\)/);
+    assert.match(app, /af2TemplateKeyText\(templateSources\)/);
+  });
+
+  it("RF3 archive token layout uses outputAsymId rather than merged model asymId on covalent complexes (R5 #5)", () => {
+    const nag = {
+      code: "NAG",
+      atoms: [
+        { name: "C1", element: 6, charge: 0, x: 0, y: 0, z: 0 },
+        { name: "O5", element: 8, charge: 0, x: 1.4, y: 0, z: 0 },
+      ],
+      bonds: [{ from: 0, to: 1, order: 1 }],
+    };
+    const rf3 = featuriserDialect(dialectFor("rosettafold3"));
+    const batch = featuriseProtein("GSNTAM", {
+      ...rf3, ligands: [nag], chainIds: ["A", "B"],
+      bonds: [{ from: { asym: 0, residue: 3, atom: "ND2" }, to: { asym: 1, residue: 1, atom: "C1" } }],
+    });
+    // Reproduce: RF3 atomises bonded N3 and merges its tokens into NAG's model asym unit, corrupting raw asymId
+    const corrupt = tokenLayoutFrom(batch.asymId, batch.residueIndex);
+    assert.equal(corrupt.chainIds[2], "B");
+    // Fix: outputAsymId keeps every polymer token (including atomised N3) on chain A and only NAG's 2 tokens on chain B
+    const fixed = tokenLayoutFrom(batch.outputAsymId ?? batch.asymId, batch.residueIndex);
+    const polymerTokens = fixed.chainIds.length - 2;
+    assert.ok(polymerTokens > 6);
+    assert.ok(fixed.chainIds.slice(0, polymerTokens).every((c) => c === "A"));
+    assert.deepEqual([...new Set(fixed.resIds.slice(0, polymerTokens))], [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(fixed.chainIds.slice(polymerTokens), ["B", "B"]);
+
+    const n = fixed.chainIds.length;
+    const archive = buildFoldArchive({
+      stem: "rf3_cov", model: "RoseTTAFold3", sequence: "GSNTAM",
+      entities: [{ type: "protein", value: "GSNTAM", copies: 1 }, { type: "ligand", value: "NAG", copies: 1 }],
+      prediction: {
+        pdb: synthStruct([["A", "GSNTAM"]], "pdb"), chainLengths: [6], tokens: fixed,
+        confidence: { plddt: new Float32Array(n).fill(90), meanPlddt: 90, ptm: 0.8, predictedAlignedError: new Float32Array(n * n).fill(1) },
+      },
+    });
+    const fullKey = [...archive.keys()].find((k) => k.endsWith("_full_data_0.json"));
+    const full = JSON.parse(archive.get(fullKey));
+    assert.ok(full.token_chain_ids.slice(0, polymerTokens).every((c) => c === "A"));
+    assert.deepEqual([...new Set(full.token_res_ids.slice(0, polymerTokens))], [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(full.token_chain_ids.slice(polymerTokens), ["B", "B"]);
+
+    const app = readFileSync(join(ROOT, "app/app.js"), "utf8");
+    const af3 = app.slice(app.indexOf("async function foldWithAf3("), app.indexOf("async function foldWithEsmfold2("));
+    assert.match(af3, /tokenLayoutFrom\(result\.batch\.outputAsymId \?\? result\.batch\.asymId,\s*result\.batch\.residueIndex\)/);
   });
 });

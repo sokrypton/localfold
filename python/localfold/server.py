@@ -157,7 +157,7 @@ EVENT_CAP = 4000
 # flag is raised when a fold is accepted and lowered by the worker's `result`,
 # which is the event that says it has finished in every way a fold can finish -
 # including the worker dying, which `Worker._read` turns into one.
-FOLDING = {"on": False}
+FOLDING = {"on": False, "gen": 0}
 # 🔴 AND A WAY TO END IT FROM THE PAGE. A reader who is done with the runtime
 # wants its GPU back, and the worker holds the card for as long as it lives.
 # The notebook cell is blocked on the wait below, so setting this ends the cell.
@@ -186,19 +186,28 @@ def unassign_runtime():
         return False
 
 
-def push_event(event):
-    """One event into the mailbox, stamped with its arrival beside the worker's own `at`."""
+def _append_event_locked(event):
+    """Append one event to the mailbox and notify waiters. Caller must hold MAIL_LOCK."""
     global EVENT_BASE
     event["got"] = int(time.time() * 1000)
+    EVENTS.append(event)
+    if event.get("kind") == "result":
+        FOLDING["on"] = False
+    if len(EVENTS) > EVENT_CAP:
+        drop = len(EVENTS) - EVENT_CAP // 2
+        del EVENTS[:drop]
+        EVENT_BASE += drop
+    MAIL.notify_all()
+
+
+def push_event(event, expected_gen=None):
+    """One event into the mailbox, stamped with its arrival beside the worker's own `at`.
+    When `expected_gen` is given, publish and clear FOLDING['on'] only while that generation owns the fold."""
     with MAIL_LOCK:
-        EVENTS.append(event)
-        if event.get("kind") == "result":
-            FOLDING["on"] = False
-        if len(EVENTS) > EVENT_CAP:
-            drop = len(EVENTS) - EVENT_CAP // 2
-            del EVENTS[:drop]
-            EVENT_BASE += drop
-        MAIL.notify_all()
+        if expected_gen is not None and FOLDING["gen"] != expected_gen:
+            return False
+        _append_event_locked(event)
+        return True
 
 
 class Worker:
@@ -213,19 +222,25 @@ class Worker:
 
     def __init__(self):
         self.proc = None
+        self.proc_id = 0
         self.seq = 0
         self.lock = threading.Lock()
+        self._owner_proc_id = None
+        self._owner_gen = None
 
     def _start(self):
         worker = (os.environ.get("LOCALFOLD_WORKER") or os.environ.get("LOCALFOLD_CUDA_WORKER")
                   or os.path.join(HERE, "worker.py"))
         # (its own process group, so a Stop takes its featurisers and model servers with it: Linux's prctl does
         # that for each child, and macOS has none)
-        self.proc = subprocess.Popen(
+        self.proc_id += 1
+        proc_id = self.proc_id
+        proc = subprocess.Popen(
             [sys.executable, worker],
             cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             text=True, bufsize=1, start_new_session=True)
-        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+        self.proc = proc
+        threading.Thread(target=self._read, args=(proc, proc_id), daemon=True).start()
 
     def _next_seq(self):
         with self.lock:
@@ -233,7 +248,34 @@ class Worker:
             self.seq += 1
             return seq
 
-    def _read(self, proc):
+    def _publish_from(self, proc_id, event):
+        """Publish an event from `proc_id` only while it still owns the active fold generation."""
+        with self.lock:
+            with MAIL_LOCK:
+                if proc_id != self._owner_proc_id or FOLDING["gen"] != self._owner_gen:
+                    return False
+                event["seq"] = self.seq
+                self.seq += 1
+                _append_event_locked(event)
+                if event.get("kind") == "result":
+                    self._owner_gen = None
+                return True
+
+    def _publish_exit(self, proc_id):
+        """End a fold if `proc_id` exited while still owning the active fold generation."""
+        with self.lock:
+            with MAIL_LOCK:
+                if not (FOLDING["on"] and proc_id == self._owner_proc_id and FOLDING["gen"] == self._owner_gen):
+                    return False
+                seq = self.seq
+                self.seq += 1
+                self._owner_proc_id = None
+                self._owner_gen = None
+                _append_event_locked({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
+                                      "payload": {"error": "the native worker exited"}})
+                return True
+
+    def _read(self, proc, proc_id):
         for line in proc.stdout:
             try:
                 event = json.loads(line)
@@ -241,31 +283,54 @@ class Worker:
                 continue
             if event.get("kind") in ("ready", "cuda-ready"):
                 continue
-            event["seq"] = self._next_seq()
-            push_event(event)
-        # ...a worker that died mid-fold must still end the fold.
-        with MAIL_LOCK:
-            folding = FOLDING["on"]
-        if folding and proc is self.proc:
-            push_event({"kind": "result", "seq": self._next_seq(), "at": int(time.time() * 1000),
-                        "payload": {"error": "the native worker exited"}})
+            self._publish_from(proc_id, event)
+        # ...a worker that died mid-fold must still end the fold, but a stopped worker must never touch a newer one.
+        self._publish_exit(proc_id)
 
     def fold(self, payload):
+        line = json.dumps(payload) + "\n"
         with self.lock:
             if self.proc is None or self.proc.poll() is not None:
                 self._start()
-            self.proc.stdin.write(json.dumps(payload) + "\n")
-            self.proc.stdin.flush()
+            proc = self.proc
+            proc_id = self.proc_id
+            with MAIL_LOCK:
+                self._owner_proc_id = proc_id
+                self._owner_gen = FOLDING["gen"]
+            try:
+                proc.stdin.write(line)
+                proc.stdin.flush()
+            except Exception:
+                with MAIL_LOCK:
+                    if self._owner_proc_id == proc_id:
+                        self._owner_proc_id = None
+                        self._owner_gen = None
+                raise
 
-    def stop(self):
+    def stop(self, expected_gen=None):
         """A native binary cannot be interrupted from outside it: the worker goes, and
         the next fold starts a new one."""
         with self.lock:
-            proc, self.proc = self.proc, None
+            with MAIL_LOCK:
+                if expected_gen is not None and (not FOLDING["on"] or FOLDING["gen"] != expected_gen):
+                    return False
+                proc, self.proc = self.proc, None
+                self.proc_id += 1
+                self._owner_proc_id = None
+                self._owner_gen = None
+                FOLDING["gen"] += 1
+                stop_gen = FOLDING["gen"]
         if proc is not None:
             kill_group(proc)
-        push_event({"kind": "result", "seq": self._next_seq(), "at": int(time.time() * 1000),
-                    "payload": {"error": "stopped"}})
+        with self.lock:
+            with MAIL_LOCK:
+                if FOLDING["gen"] != stop_gen:
+                    return False
+                seq = self.seq
+                self.seq += 1
+                _append_event_locked({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
+                                      "payload": {"error": "stopped"}})
+                return True
 
 
 def kill_group(proc):
@@ -431,9 +496,9 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 return None
             if op == "stop":
                 with MAIL_LOCK:
-                    folding = FOLDING["on"]
+                    folding, gen = FOLDING["on"], FOLDING["gen"]
                 if worker is not None and folding:
-                    worker.stop()
+                    worker.stop(expected_gen=gen)
                 return self._json(200, {"ok": True})
             if op != "fold":
                 return self._json(400, {"error": f'unknown op "{op}"'})
@@ -447,12 +512,15 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             with MAIL_LOCK:
                 if FOLDING["on"]:
                     return self._json(429, {"error": "one GPU, one fold: try again"})
+                FOLDING["gen"] += 1
+                gen = FOLDING["gen"]
                 FOLDING["on"] = True
             try:
                 worker.fold(payload)
             except Exception as cause:
                 with MAIL_LOCK:
-                    FOLDING["on"] = False
+                    if FOLDING["gen"] == gen:
+                        FOLDING["on"] = False
                 return self._json(500, {"error": f"could not start fold: {cause}"})
             return self._json(200, {"ok": True, "backend": NATIVE})
 
