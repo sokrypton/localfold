@@ -307,6 +307,11 @@ def cases():
                                             userCCD=butanol("XB2") + butanol("XB3", hydrogens=False)
                                             + butanol("XB4", stereo_column=False, flat=True)),
          [], AF3_FAMILIES),
+        # (a bond naming a residue its ligand chain does not have - AlphaFold 3's "Invalid residue ID(s) in bond" -
+        # refused, where it was read as the one component's)
+        ("bond-no-residue", "af3", job("t", [protein("A", "MKTAYKAKQR"), {"ligand": {"id": "B", "ccdCodes": ["ACT"]}}],
+                                       bondedAtomPairs=[[["A", 6, "NZ"], ["B", 2, "C"]]]),
+         [], AF3_FAMILIES),
         ("dimer-dna", "af3", job("t", [protein(["A", "B"], "MKTAYIAKQRQISFVKSHFSRQ"),
                                        {"dna": {"id": "C", "sequence": "ACGTTGCA"}}, {"rna": {"id": "D", "sequence": "ACGUU"}}]),
          [], AF3_FAMILIES),
