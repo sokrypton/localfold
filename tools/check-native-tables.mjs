@@ -38,7 +38,7 @@ const { ESMFOLD2_CONFORMERS } = await import(`${js}af3/featurise/esmfold2-confor
 const { BOLTZ2_CONFORMER_SETS } = await import(`${js}af3/featurise/boltz2-conformer-sets.js`);
 const { CHIRAL_KEYS } = await import(`${js}af3/featurise/chiral-keys.js`);
 const { DIALECTS, DIALECT_ALIASES } = await import(`${js}af3/dialect.js`);
-const { RDKIT_VALENCE, RDKIT_DEFAULT_VALENCE, RDKIT_ACCEPTED_VALENCE } = await import(`${js}af3/featurise/rdkit-valence.js`);
+const { RDKIT_VALENCE, RDKIT_DEFAULT_VALENCE } = await import(`${js}af3/featurise/rdkit-valence.js`);
 const { CROSSLINKERS, CROSSLINKER_ALIASES, NHS_ATOMS, DIAZIRINE_ATOMS, CROSSLINKER_COMPONENTS }
   = await import(`${js}chem/crosslinkers.js`);
 
@@ -69,7 +69,7 @@ const mine = {
   familyAliases: Object.entries(DIALECT_ALIASES),
   // (rosettafold3's link chemistry: RDKit's radical-free valences and default valence, one generator for both twins)
   rdkitValence: Object.fromEntries(Object.entries(RDKIT_VALENCE).map(([e, masks]) =>
-    [e, { defaultValence: RDKIT_DEFAULT_VALENCE[e], masks, accepts: RDKIT_ACCEPTED_VALENCE[e] }])),
+    [e, { defaultValence: RDKIT_DEFAULT_VALENCE[e], masks }])),
   crosslinkers: {
     table: Object.entries(CROSSLINKERS).map(([name, d]) => ({ name, code: d.code, ends: d.ends, attach: d.attach,
                                                               component: CROSSLINKER_COMPONENTS[d.code] })),
