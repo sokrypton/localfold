@@ -20,10 +20,11 @@ const { templates } = expandEntities(request.entities ?? []);
 mkdirSync(out, { recursive: true });
 const resolved = [];
 for (const [k, template] of (templates ?? []).entries()) {
-  if (["mapping", "queryIndices", "templateIndices"].some(key => key in template)) {
+  const kind = templateKind(template);
+  if (kind === "none") continue;
+  if (["mapping", "queryIndices", "templateIndices"].some(key => template[key] != null)) {
     throw new Error("Native template uploads cannot preserve explicit residue mappings");
   }
-  const kind = templateKind(template);
   const source = (template.source ?? "").trim();
   if (kind === "search") { resolved.push({ chain: template.chain, kind }); continue; }
   let text, chainId, named;
@@ -32,7 +33,7 @@ for (const [k, template] of (templates ?? []).entries()) {
     chainId = source === "" ? undefined : source;
     named = template.filename ?? "the uploaded structure";
   } else {
-    if (kind === "none" || source === "") continue;
+    if (source === "") continue;
     const structure = await fetchStructure(source, { kind });
     text = structure.text; chainId = structure.chain; named = source;
   }

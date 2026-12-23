@@ -6,9 +6,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { updateScoresCard } from "../app/scores-card.js";
 import { jobMeta } from "../app/fold-session.js";
-import { buildFoldArchive } from "../js/fold/output/fold-archive.js";
+import { buildFoldArchive, templatesFromArchive } from "../js/fold/output/fold-archive.js";
 import { safeJobName } from "../js/fold/output/prediction-results.js";
-import { chainLetter } from "../js/fold/input/entities.js";
+import { chainLetter, templateAsked } from "../js/fold/input/entities.js";
 import { actualSteps, esmfold2StepsFor } from "../js/fold/esmfold2/model.js";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -16,6 +16,48 @@ const app = read("../app/app.js");
 
 const archive = Function("buildFoldArchive", "safeJobName", "holdsAlignment",
   `return ${app.match(/function archiveFor[^]*?\n}/)[0]}`)(buildFoldArchive, safeJobName, () => false);
+const restore = Function("templatesFromArchive",
+  `return ${app.match(/function archivedTemplates[^]*?\n}/)[0]}`)(templatesFromArchive);
+const mapped = Function("templateAsked",
+  `return ${app.match(/function hasMappedTemplate[^]*?\n}/)[0]}`)(templateAsked);
+const basic = { stem: "fold", pdb: "END\n", chainLengths: [5], entities: [{ type: "protein", value: "AAAAA" }] };
+
+for (const [fields, expected] of [
+  [{ rankingScore: -99.204, multimerScore: .8 }, -99.2], [{ rankingScore: 0 }, 0],
+  [{ hasClash: true }, undefined], [{ hasClash: true, multimerScore: -99 }, -99],
+  [{ hasClash: false }, .8],
+]) test(`archived ranking ${JSON.stringify(fields)}`, () => {
+  const files = archive({ ...basic, confidence: { ptm: .8, iptm: .8, ...fields } });
+  const text = files.get("fold_summary_confidences_0.json");
+  const summary = JSON.parse(text);
+  assert.equal(summary.ranking_score, expected);
+  assert.equal(summary.has_clash, fields.hasClash);
+  assert.equal(text, JSON.stringify(summary, null, 2) + "\n");
+});
+
+for (const missing of [false, true]) test(`same-chain mappings, missing file ${missing}`, () => {
+  const templates = [{ chain: 0, text: "data_x", mapping: [[4, 0]] }, { chain: 0 },
+    { chain: 0, text: "data_y", mapping: [] }, { chain: 0, text: "data_z" }];
+  const meta = jobMeta({ prediction: { templates } });
+  for (const key of ["mapping", "chainId"]) assert.ok(!(key in meta.templates[3]));
+  const files = archive({ ...basic, templates: meta.templates, confidence: { ptm: .8 } });
+  const text = files.get("templates/fold_templates.json");
+  const entries = JSON.parse(text);
+  assert.equal(text, JSON.stringify(entries, null, 1));
+  if (missing) files.delete(entries[0].file);
+  const restored = restore(files);
+  assert.deepEqual(restored.map(t => t.mapping), [[[4, 0]], [], undefined].slice(Number(missing)));
+  assert.ok(!("mapping" in restored.at(-1)));
+});
+
+for (const key of ["mapping", "queryIndices", "templateIndices"]) {
+  for (const plural of [false, true]) test(`mapped ${plural ? "templates" : "template"} ${key}`, () => {
+    for (const [kind, value, expected] of [["upload", [], true], ["none", [], false], ["upload", null, false]]) {
+      const template = { kind, text: "data_x", [key]: value };
+      assert.equal(mapped(plural ? { templates: [template] } : { template }), expected);
+    }
+  });
+}
 for (const mapping of [[], [[4, 0]]]) test(`archive preserves ${JSON.stringify(mapping)} and clash`, () => {
   const templates = [{ chain: 0, text: "data_x", mapping }];
   const confidence = { ptm: .8, iptm: .8, rankingScore: -99.2, multimerScore: -99.2, hasClash: true };
@@ -58,17 +100,22 @@ for (const [index, expected] of [[25, "Z"], [26, "AA"], [27, "AB"], [702, "AAA"]
   });
 }
 
-for (const mapping of [[], [[4, 0]]]) test(`native template mapping ${JSON.stringify(mapping)}`, t => {
-  const template = { kind: "upload", text: "data_x", mapping };
-  const entities = [{ type: "protein", value: "AAAAA", copies: 1, template }];
-  const dir = mkdtempSync(join(tmpdir(), "template-"));
-  t.after(() => rmSync(dir, { recursive: true }));
-  const request = join(dir, "request.json");
-  writeFileSync(request, JSON.stringify({ entities }));
-  const result = spawnSync(process.execPath, ["tools/native-ref/resolve_templates.mjs", request, dir], { encoding: "utf8" });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /cannot preserve explicit residue mappings/);
-});
+for (const [kind, mapping] of [["upload", []], ["upload", [[4, 0]]], ["upload", null], ["none", []]]) {
+  test(`native ${kind} mapping ${JSON.stringify(mapping)}`, t => {
+    const template = { kind, text: "data_x", mapping };
+    const entities = [{ type: "protein", value: "AAAAA", copies: 1, template }];
+    const dir = mkdtempSync(join(tmpdir(), "template-"));
+    t.after(() => rmSync(dir, { recursive: true }));
+    const request = join(dir, "request.json");
+    writeFileSync(request, JSON.stringify({ entities }));
+    const result = spawnSync(process.execPath, ["tools/native-ref/resolve_templates.mjs", request, dir], { encoding: "utf8" });
+    if (kind === "none" || mapping === null) assert.equal(result.status, 0, result.stderr);
+    else {
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /cannot preserve explicit residue mappings/);
+    }
+  });
+}
 
 test("the page names the supported Protenix version", () => {
   assert.match(app, /wanted === "protenix1"[^]*?Only protenix2 is supported/);

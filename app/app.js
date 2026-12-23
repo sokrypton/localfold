@@ -77,7 +77,7 @@ import { CHAIN_IDS, confidenceJson, contactMapFor, matrixForViewer, modifiedPosi
 import { complexSequenceProblem } from "../js/fold/index.js";
 import { updateScoresCard } from "./scores-card.js";
 import { entitiesFromText, entitiesProblem, expandEntities, POLYMER_TYPES,
-         templateKind } from "../js/fold/index.js";
+         templateAsked, templateKind } from "../js/fold/index.js";
 import { buildFoldArchive, ensemblePdb, tokenLayoutFrom, msasFromArchive, templatesFromArchive,
          SINGLE_SEQUENCE_ORIGIN } from "../js/fold/index.js";
 import { jobFromJson, jobInputJson } from "../js/fold/index.js";
@@ -4480,7 +4480,7 @@ async function foldOnBackend({ chains, chainKinds, ligandCodes, modifications,
   // said, and resolve it the way this page does.
   const { entities, controls } = formInputs();
   const request = { entities, controls };
-  if (entities.some(({ template }) => template?.mapping !== undefined)) {
+  if (entities.some(hasMappedTemplate)) {
     throw new Error("Native template uploads cannot preserve explicit residue mappings");
   }
   const label = MODEL_LABELS[family] ?? family;
@@ -6412,9 +6412,7 @@ async function readHandedFile(bytes, { name = "", textIs = "alignment" } = {}) {
     // says only `useStructureTemplate: true`, which reads back as "from the
     // search" - so an uploaded crystal came back as a search nobody asked for.
     // The archive carries the files and an index naming each one's chain.
-    const usedTemplates = templatesFromArchive(files);
-    const index = [...files.keys()].find(path => /^templates\/.*_templates\.json$/.test(path));
-    const mappings = new Map(JSON.parse(files.get(index) ?? "[]").map(t => [t.chain, t.mapping]));
+    const usedTemplates = archivedTemplates(files);
     if (usedTemplates.length > 0 && typeof loadedJob === "string"
         && !loadedJob.startsWith("job not loaded")) {
       const rows = entityList.read();
@@ -6423,12 +6421,17 @@ async function readHandedFile(bytes, { name = "", textIs = "alignment" } = {}) {
       rows.forEach((row, at) => {
         if (POLYMER_TYPES.includes(row.type)) for (let c = 0; c < row.copies; c += 1) rowOfChain.push(at);
       });
+      const uploads = new Map();
       for (const used of usedTemplates) {
         const row = rows[rowOfChain[used.chain]];
-        if (row?.type !== "protein") continue;
-        if (row.template?.mapping !== undefined) continue;
-        row.template = { kind: "upload", text: used.text, filename: used.filename,
-                         source: used.structureChain ?? "", mapping: mappings.get(used.chain) };
+        if (row?.type !== "protein" || row.template?.mapping !== undefined) continue;
+        if (!uploads.has(row)) uploads.set(row, []);
+        uploads.get(row).push({ kind: "upload", text: used.text, filename: used.filename,
+          source: used.structureChain ?? "", ...(used.mapping === undefined ? {} : { mapping: used.mapping }) });
+      }
+      for (const [row, templates] of uploads) {
+        row.template = templates[0];
+        if (templates.length > 1) row.templates = templates;
       }
       entityList.set(rows);
       loadedJob += ` · ${usedTemplates.length} template${usedTemplates.length === 1 ? "" : "s"}`;
@@ -6708,6 +6711,20 @@ function holdsAlignment(msas) {
   return (msas.unpaired ?? []).some((text) => typeof text === "string" && text !== "");
 }
 
+function hasMappedTemplate({ template, templates }) {
+  return [template, ...(templates ?? [])].some(t => t && (t.kind == null || templateAsked(t))
+    && ["mapping", "queryIndices", "templateIndices"].some(key => t[key] != null));
+}
+
+function archivedTemplates(files) {
+  const index = [...files.keys()].find(path => /^templates\/.*_templates\.json$/.test(path));
+  const entries = JSON.parse(files.get(index) ?? "[]").filter(t => files.has(t.file));
+  return templatesFromArchive(files).map((t, i) => {
+    const { mapping } = entries[i];
+    return mapping === undefined ? t : { ...t, mapping };
+  });
+}
+
 function archiveFor(pred, { includeAlignment = true } = {}) {
   // 🔴 WHAT IS ACTUALLY HELD DECIDES, NOT WHERE THE PREDICTION CAME FROM. This
   // read `pred.restored !== true`, from when a restored session never carried
@@ -6761,14 +6778,20 @@ function archiveFor(pred, { includeAlignment = true } = {}) {
   });
   const name = safeJobName(pred.stem);
   const index = `templates/${name}_templates.json`;
-  if (files.has(index) && pred.templates.some(t => t.mapping !== undefined)) {
+  if (files.has(index) && pred.templates.some(t => t?.mapping !== undefined)) {
     const entries = JSON.parse(files.get(index));
-    for (const entry of entries) entry.mapping = pred.templates.find(t => t.chain === entry.chain)?.mapping;
-    files.set(index, JSON.stringify(entries));
+    const templates = pred.templates.filter(t => t?.text);
+    entries.forEach((entry, i) => { entry.mapping = templates[i].mapping; });
+    files.set(index, JSON.stringify(entries, null, 1));
   }
   const summary = `${name}_summary_confidences_0.json`;
-  if (pred.confidence?.hasClash != null && files.has(summary)) {
-    files.set(summary, JSON.stringify({ ...JSON.parse(files.get(summary)), has_clash: pred.confidence.hasClash }));
+  const { rankingScore, multimerScore, hasClash } = pred.confidence ?? {};
+  if (files.has(summary) && (rankingScore != null || hasClash != null)) {
+    const scores = JSON.parse(files.get(summary));
+    if (Number.isFinite(rankingScore)) scores.ranking_score = Math.round(rankingScore * 100) / 100;
+    else if (hasClash && multimerScore == null) delete scores.ranking_score;
+    if (hasClash != null) scores.has_clash = hasClash;
+    files.set(summary, JSON.stringify(scores, null, 2) + "\n");
   }
   return files;
 }

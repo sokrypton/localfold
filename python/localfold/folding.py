@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 
 from . import BIN
-from ._numbering import author_ids
+from ._numbering import author_ids, numbering_job
 
 _AF3 = {'alphafold3', 'openbind0', 'boltz2', 'intellifold2', 'rosettafold3',
         'chai1', 'protenix2', 'mol1', 'opendde', 'opendde_v2', 'helico'}
@@ -75,18 +75,14 @@ def _is_cif(path):
 
 
 def _score_files(output):
+    if output.suffix.lower() in ('.gz', '.zst', '.xz'):
+        output = output.with_suffix('')
     pattern = re.compile(re.escape(output.stem) + r'(?:_sample-\d+)?_confidences\.json')
-    return {p: p.stat().st_mtime_ns for p in output.parent.iterdir() if pattern.fullmatch(p.name)}
+    return (p for p in output.parent.iterdir() if pattern.fullmatch(p.name))
 
 
-def _publish_ids(source, output, previous):
-    job = json.loads(Path(source).read_bytes())
-    job = job[0] if isinstance(job, list) else job
-    if not (job.get('residueNumbering') or job.get('modelResidueNumbering')):
-        return
-    for path, modified in _score_files(output).items():
-        if previous.get(path) == modified:
-            continue
+def _publish_ids(job, output):
+    for path in _score_files(output):
         scores = json.loads(path.read_bytes())
         ids = author_ids(job, scores['token_chain_ids'], scores['token_res_ids'])
         if ids != scores['token_res_ids']:
@@ -197,12 +193,20 @@ class ModelRunner:
         if _is_cif(source):
             options.setdefault('prepared', output.with_name(output.stem + '_input.cif'))
         direct = self.port == 'ef2' and not options.get('prepared') and not _is_cif(source) and Path(source).is_file()
-        previous = _score_files(output) if direct and output.parent.exists() else {}
+        job = numbering_job(json.loads(Path(source).read_bytes())) if direct else {}
+        remap = job.get('residueNumbering') or job.get('modelResidueNumbering')
         command = [str(self.binary), f'--server={self.directory}',
                    *_flags(dict(job=Path(source).resolve(), out=output, **options))]
         with tempfile.TemporaryFile(mode='w+') as log:
             with self._lock:
                 self.start()
+                if remap and output.parent.exists():
+                    # Only translate sidecars produced by this request, even on coarse timestamp filesystems.
+                    stale = list(_score_files(output))
+                    if Path(source).resolve() in stale:
+                        raise ValueError("input path conflicts with a confidence output")
+                    for path in stale:
+                        path.unlink()
                 server = self.process
                 process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
                 self._clients.add(process)
@@ -220,8 +224,8 @@ class ModelRunner:
             if code:
                 log.seek(0)
                 raise RuntimeError(log.read()[-4000:])
-            if direct:
-                _publish_ids(source, output, previous)
+            if remap:
+                _publish_ids(job, output)
 
     def fold_batch(self, requests, *, prefetch=True, continue_on_error=False):
         """Return ordered per-request outcomes, with bounded CPU/GPU overlap."""

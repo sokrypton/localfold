@@ -2,10 +2,21 @@
 from __future__ import annotations
 
 
+def numbering_job(job: dict | list) -> dict:
+    if isinstance(job, list) and job:
+        job = job[0]
+    if not isinstance(job, dict):
+        raise ValueError("expected a job object or a non-empty list of jobs")
+    for key in ("residueNumbering", "modelResidueNumbering"):
+        if not isinstance(job.get(key, {}), dict):
+            raise ValueError(f"{key} must be an object")
+    return job
+
+
 def author_ids(job: dict | list, chains: list[str], residues: list[int]) -> list[int]:
-    job = job[0] if isinstance(job, list) else job
-    author = job.get("residueNumbering") or {}
-    model = job.get("modelResidueNumbering") or {}
+    job = numbering_job(job)
+    author = job.get("residueNumbering", {})
+    model = job.get("modelResidueNumbering", {})
     if not (author or model):
         return residues
     if len(chains) != len(residues):

@@ -619,12 +619,18 @@ def _validate_bioemu2(job, controls):
     sampler = controls.get("bioemu2-sampler") or "edm"
     if sampler not in ("edm", "edm_gd", "edm_fk", "edm_fkc"):
         raise Refused(f"BioEmu2 sampler {sampler}: edm, edm_gd, edm_fk or edm_fkc")
-    if (choice == "propagate" and sampler in ("edm_fk", "edm_fkc")
-            and int(controls.get("bioemu2-propagation-steps") or 1) > 1):
-        raise Refused(f"BioEmu2 {sampler} supports only one propagation step")
     frame = None
     lag = None
     if choice == "propagate":
+        raw = controls.get("bioemu2-propagation-steps", 1)
+        try:
+            steps = int(raw) if type(raw) in (int, str) else 0
+        except (TypeError, ValueError):
+            steps = 0
+        if steps < 1:
+            raise Refused("bioemu2-propagation-steps must be a positive integer")
+        if steps > 1 and sampler in ("edm_fk", "edm_fkc"):
+            raise Refused(f"BioEmu2 {sampler} supports only one propagation step")
         frame = job.get("bioemu2Frame")
         if not frame or not isinstance(frame, str):
             raise Refused("propagation starts from a structure of this same input - fold it with BioEmu2 first, or"
@@ -759,8 +765,6 @@ def _validate_fold_request(job):
         if template is not None:
             if not isinstance(template, dict):
                 raise Refused("the fold request entity template must be a JSON object")
-            if any(k in template for k in ("mapping", "queryIndices", "templateIndices")):
-                raise Refused("native template uploads cannot preserve explicit residue mappings")
             tpl_kind = template.get("kind")
             if tpl_kind is not None and not isinstance(tpl_kind, str):
                 raise Refused("the fold request entity template kind must be a string")
@@ -768,6 +772,9 @@ def _validate_fold_request(job):
                 val = template.get(field)
                 if val is not None and not isinstance(val, str):
                     raise Refused(f"the fold request entity template {field} must be a string")
+            if _template_asked(template) and any(template.get(k) is not None
+                                                 for k in ("mapping", "queryIndices", "templateIndices")):
+                raise Refused("native template uploads cannot preserve explicit residue mappings")
     schedule = job.get("schedule")
     if schedule is not None and not isinstance(schedule, dict):
         raise Refused("the fold request schedule must be a JSON object")
@@ -1268,7 +1275,7 @@ class Worker:
             with open(path, "w") as handle:
                 handle.write(frame)
             export += [f"--propagate-from={path}", f"--lag-ns={lag}",
-                       f"--propagation-steps={max(1, int(controls.get('bioemu2-propagation-steps') or 1))}"]
+                       f"--propagation-steps={int(controls.get('bioemu2-propagation-steps', 1))}"]
         # the alignment: the page's paste or upload as it hands them over; a search through the native MMseqs2 client,
         # each protein chain's unpaired and paired rows kept apart (msa-search), as BioEmu2's Boltz-1 MSA reads them
         if "--search" in flags:

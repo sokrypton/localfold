@@ -1,5 +1,6 @@
 """Native request and publication contracts, with no model weights."""
 import json
+import os
 
 import pytest
 
@@ -64,6 +65,35 @@ def test_client_publication(runtime, prepared, samples, model, author):
         assert json.loads(path.read_text()) == dict(scores, token_res_ids=expected)
 
 
+@pytest.mark.parametrize("suffix", ["", ".gz", ".xz", ".zst"])
+def test_reused_same_tick_scores(runtime, suffix):
+    source = runtime / "job.json"
+    source.write_text('[{"residueNumbering":{"Q":[101]}}]')
+    paths = [runtime / f"fold{s}_confidences.json" for s in ("", "_sample-1")]
+    raw = '{"token_chain_ids":["Q"],"token_res_ids":[1]}'
+    for path in paths:
+        path.write_text(raw)
+        os.utime(path, (1, 1))
+    with (runtime / "client").open("a") as script:
+        script.write(f"    for path in {list(map(str, paths))!r}:\n"
+                     f"        Path(path).write_text({raw!r})\n        os.utime(path, (1, 1))\n")
+    with folding.ModelRunner("esmfold2", runtime, bin_dir=runtime) as runner:
+        runner.fold(source, runtime / ("fold.cif" + suffix))
+    for path in paths:
+        assert json.loads(path.read_text())["token_res_ids"] == [101]
+
+
+@pytest.mark.parametrize("job", [[], [None], {"residueNumbering": []}, {"modelResidueNumbering": "Q"},
+                                 {"residueNumbering": None}, {"modelResidueNumbering": False}])
+def test_bad_numbering_job(runtime, job):
+    source = runtime / "job.json"
+    source.write_text(json.dumps(job))
+    with pytest.raises(ValueError):
+        worker.author_ids(job, ["Q"], [1])
+    with folding.ModelRunner("esmfold2", runtime, bin_dir=runtime) as runner, pytest.raises(ValueError):
+        runner.fold(source, runtime / "fold.cif")
+
+
 @pytest.mark.parametrize("family", ["ef2-fast-600m", "ef2-fast-300m"])
 @pytest.mark.parametrize("steps", [None, 15, 64, 200])
 @pytest.mark.parametrize("length,ligand", [(1, False), (1, True), (2048, False), (2049, False)])
@@ -99,6 +129,21 @@ def test_version(runtime, name):
             worker._validate_fold_request(request)
         with pytest.raises(ValueError, match="protenix2"):
             folding.ModelRunner(name, runtime)
+
+
+@pytest.mark.parametrize("sampler", ["edm", "edm_gd", "edm_fk", "edm_fkc"])
+@pytest.mark.parametrize("steps", [True, False, None, "", "bad", [], {}, 1.5, 0, "-1"])
+def test_bad_propagation_count(sampler, steps):
+    controls = {"bioemu2-mode": "propagate", "bioemu2-sampler": sampler, "bioemu2-propagation-steps": steps}
+    with pytest.raises(worker.Refused, match="propagation-steps"):
+        worker._validate_bioemu2({"bioemu2Frame": "frame"}, controls)
+
+
+@pytest.mark.parametrize("key", ["mapping", "queryIndices", "templateIndices"])
+@pytest.mark.parametrize("kind,text,value", [("none", "data_x", []), ("upload", "", []), ("upload", "data_x", None)])
+def test_inactive_template_mapping(key, kind, text, value):
+    template = {"kind": kind, "text": text, key: value}
+    worker._validate_fold_request({"job": "{}", "entities": [dict(type="protein", template=template)]})
 
 
 @pytest.mark.parametrize("mapping", [{"mapping": [[4, 0]]}, {"mapping": []}, {"queryIndices": [4], "templateIndices": [0]}])

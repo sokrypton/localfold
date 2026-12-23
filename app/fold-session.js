@@ -154,7 +154,8 @@ export function jobMeta({ stem, model, prediction, sequence, settings, entities,
     // the hit. `origin` is deliberately dropped: it carries the live fetch's
     // status, which is about a request that is long finished.
     templates: (prediction?.templates ?? []).map(
-      ({ text, chain, chainId, source, mapping }) => ({ text, chain, chainId, source, mapping })),
+      ({ text, chain, chainId, source, mapping }) => ({ text, chain, source,
+        ...(chainId === undefined ? {} : { chainId }), ...(mapping === undefined ? {} : { mapping }) })),
     // ...and everything `buildFoldArchive` reads, so "Download all" on a
     // restored session writes the same archive a live fold does.
     // 🔴 THE SUMMARY ONLY - THE MATRICES ARE ALREADY IN THE FRAMES. Storing
