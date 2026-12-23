@@ -1,6 +1,21 @@
 /**
  * Pure cache-key and template-source helpers shared by app/app.js and the test suite.
  */
+import { templateAsked } from "../js/fold/index.js";
+
+export function hasMappedTemplate({ template, templates }) {
+  return [template, ...(templates ?? [])].some(t => t && (t.kind == null || templateAsked(t))
+    && ["mapping", "queryIndices", "templateIndices"].some(key => t[key] != null));
+}
+
+/** A homomer archive contains one file per copy, even for a single upload. */
+export function restoreTemplateUploads(row, uploads) {
+  const distinct = uploads.filter((t, i) => uploads.findIndex(other =>
+    other.text === t.text && other.source === t.source && JSON.stringify(other.mapping) === JSON.stringify(t.mapping)) === i);
+  row.template = distinct[0];
+  if (distinct.length > 1) row.templates = distinct;
+  else delete row.templates;
+}
 
 /**
  * Canonical per-chain modification key entries for ESMFold2's trunk cache.

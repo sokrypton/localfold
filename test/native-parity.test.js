@@ -6,9 +6,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { updateScoresCard } from "../app/scores-card.js";
 import { jobMeta } from "../app/fold-session.js";
+import { hasMappedTemplate as mapped, restoreTemplateUploads } from "../app/fold-keys.js";
 import { buildFoldArchive, templatesFromArchive } from "../js/fold/output/fold-archive.js";
 import { safeJobName } from "../js/fold/output/prediction-results.js";
-import { chainLetter, templateAsked } from "../js/fold/input/entities.js";
+import { chainLetter } from "../js/fold/input/entities.js";
 import { actualSteps, esmfold2StepsFor } from "../js/fold/esmfold2/model.js";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -18,8 +19,31 @@ const archive = Function("buildFoldArchive", "safeJobName", "holdsAlignment",
   `return ${app.match(/function archiveFor[^]*?\n}/)[0]}`)(buildFoldArchive, safeJobName, () => false);
 const restore = Function("templatesFromArchive",
   `return ${app.match(/function archivedTemplates[^]*?\n}/)[0]}`)(templatesFromArchive);
-const mapped = Function("templateAsked",
-  `return ${app.match(/function hasMappedTemplate[^]*?\n}/)[0]}`)(templateAsked);
+const ui = read("../app/entity-ui.js");
+const edit = Function(`return ${ui.match(/function templateEdited[^]*?\n}/)[0]}`)();
+const upload = { kind: "upload", text: "data_x", source: "A", mapping: [[4, 0]] };
+
+for (const [change, count] of [[{}, 1], [{ source: "B" }, 2], [{ text: "data_y" }, 2], [{ mapping: [] }, 2]]) {
+  test(`restored copies distinguish ${JSON.stringify(change)}`, () => {
+    const row = { templates: [upload] };
+    restoreTemplateUploads(row, [upload, { ...upload, filename: "copy.cif", ...change }]);
+    assert.equal(row.template, upload);
+    if (count === 1) assert.ok(!("templates" in row));
+    else assert.equal(row.templates.length, count);
+  });
+}
+
+for (const handler of ["kindMenu", "source", "fetchNow", "chainMenu", "file", "chain"]) {
+  test(`${handler} edit drops archived mappings`, () => {
+    const start = handler === "fetchNow" ? "const fetchNow =" : `${handler}.addEventListener(`;
+    const body = ui.slice(ui.indexOf(start)).split(/\n +\}/)[0];
+    assert.match(body, /templateEdited\(entity\)/);
+    const row = { template: { ...upload }, templates: [upload, { ...upload, mapping: [] }] };
+    edit(row);
+    assert.ok(!("templates" in row));
+    assert.equal(mapped(row), false);
+  });
+}
 const basic = { stem: "fold", pdb: "END\n", chainLengths: [5], entities: [{ type: "protein", value: "AAAAA" }] };
 
 for (const [fields, expected] of [
@@ -100,10 +124,12 @@ for (const [index, expected] of [[25, "Z"], [26, "AA"], [27, "AB"], [702, "AAA"]
   });
 }
 
-for (const [kind, mapping] of [["upload", []], ["upload", [[4, 0]]], ["upload", null], ["none", []]]) {
-  test(`native ${kind} mapping ${JSON.stringify(mapping)}`, t => {
-    const template = { kind, text: "data_x", mapping };
-    const entities = [{ type: "protein", value: "AAAAA", copies: 1, template }];
+for (const [kind, mapping, pluralKey] of [["upload", []], ["upload", [[4, 0]]], ["upload", null], ["none", []],
+  ["upload", [], "mapping"], ["upload", [4], "queryIndices"], ["upload", [0], "templateIndices"], ["none", [], "mapping"]]) {
+  test(`native ${kind} ${pluralKey ?? "single"} ${JSON.stringify(mapping)}`, t => {
+    const template = { kind, text: "data_x", [pluralKey ?? "mapping"]: mapping };
+    const entities = [{ type: "protein", value: "AAAAA", copies: 1,
+      ...(pluralKey ? { templates: [{ kind: "none" }, template] } : { template }) }];
     const dir = mkdtempSync(join(tmpdir(), "template-"));
     t.after(() => rmSync(dir, { recursive: true }));
     const request = join(dir, "request.json");

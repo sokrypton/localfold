@@ -12,19 +12,20 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { expandEntities, templateKind } from "../../js/fold/input/entities.js";
 import { fetchStructure } from "../../js/fold/input/template-source.js";
+import { hasMappedTemplate } from "../../app/fold-keys.js";
 
 const [requestPath, out] = process.argv.slice(2);
 if (!out) { console.error("usage: resolve_templates.mjs <request.json> <out dir>"); process.exit(1); }
 const request = JSON.parse(readFileSync(requestPath, "utf8"));
+if (request.entities?.some(hasMappedTemplate)) {
+  throw new Error("Native template uploads cannot preserve explicit residue mappings");
+}
 const { templates } = expandEntities(request.entities ?? []);
 mkdirSync(out, { recursive: true });
 const resolved = [];
 for (const [k, template] of (templates ?? []).entries()) {
   const kind = templateKind(template);
   if (kind === "none") continue;
-  if (["mapping", "queryIndices", "templateIndices"].some(key => template[key] != null)) {
-    throw new Error("Native template uploads cannot preserve explicit residue mappings");
-  }
   const source = (template.source ?? "").trim();
   if (kind === "search") { resolved.push({ chain: template.chain, kind }); continue; }
   let text, chainId, named;

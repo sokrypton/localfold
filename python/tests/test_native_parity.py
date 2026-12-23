@@ -94,6 +94,39 @@ def test_bad_numbering_job(runtime, job):
         runner.fold(source, runtime / "fold.cif")
 
 
+@pytest.mark.parametrize("key", ["residueNumbering", "modelResidueNumbering"])
+@pytest.mark.parametrize("values", [None, 1, "12", {}, [True], [1.5], ["1"], [[]], [1, 1], [1, 2, 3]])
+def test_invalid_chain_numbering_before_launch(runtime, key, values):
+    job = {"residueNumbering": {"Q": [101]}, "modelResidueNumbering": {"Q": [1]}}
+    job[key]["Q"] = values
+    source, scores = runtime/"job.json", runtime/"fold_confidences.json"
+    source.write_text(json.dumps(job))
+    scores.write_text("previous")
+    with pytest.raises(worker.Refused, match="Q"):
+        worker._validate_fold_request({"family": "ef2", "job": source.read_text()})
+    with folding.ModelRunner("esmfold2", runtime, bin_dir=runtime) as runner:
+        with pytest.raises(ValueError, match="Q"):
+            runner.fold(source, runtime/"fold.cif")
+        assert runner.process is None
+    assert scores.read_text() == "previous"
+
+
+@pytest.mark.parametrize("alias", [False, True])
+def test_sidecar_directory_and_source_alias(runtime, alias):
+    source, scores = runtime/"job.json", runtime/"fold_confidences.json"
+    source.write_text('{"residueNumbering":{"Q":[101]}}')
+    with folding.ModelRunner("esmfold2", runtime, bin_dir=runtime) as runner:
+        if alias:
+            scores.symlink_to(source)
+            with pytest.raises(ValueError, match="conflicts"):
+                runner.fold(source, runtime/"fold.cif")
+            assert scores.is_symlink()
+        else:
+            scores.mkdir()
+            runner.fold(source, runtime/"fold.cif")
+            assert scores.is_dir()
+
+
 @pytest.mark.parametrize("family", ["ef2-fast-600m", "ef2-fast-300m"])
 @pytest.mark.parametrize("steps", [None, 15, 64, 200])
 @pytest.mark.parametrize("length,ligand", [(1, False), (1, True), (2048, False), (2049, False)])
@@ -114,7 +147,7 @@ def test_propagation(sampler, steps):
         with pytest.raises(worker.Refused, match=sampler):
             worker._validate_bioemu2(job, controls)
     else:
-        assert worker._validate_bioemu2(job, controls) == ("propagate", sampler, "frame", 1)
+        assert worker._validate_bioemu2(job, controls) == ("propagate", sampler, "frame", 1, steps)
 
 
 @pytest.mark.parametrize("name", ["protenix1", "protenix_v1", "protenix2"])
@@ -143,14 +176,22 @@ def test_bad_propagation_count(sampler, steps):
 @pytest.mark.parametrize("kind,text,value", [("none", "data_x", []), ("upload", "", []), ("upload", "data_x", None)])
 def test_inactive_template_mapping(key, kind, text, value):
     template = {"kind": kind, "text": text, key: value}
-    worker._validate_fold_request({"job": "{}", "entities": [dict(type="protein", template=template)]})
+    worker._validate_fold_request({"job": "{}", "entities": [dict(type="protein", template=template, templates=[template])]})
 
 
-@pytest.mark.parametrize("mapping", [{"mapping": [[4, 0]]}, {"mapping": []}, {"queryIndices": [4], "templateIndices": [0]}])
-def test_no_implicit_template(mapping):
-    entity = dict(type="protein", template=dict(kind="upload", text="data_x", **mapping))
+@pytest.mark.parametrize("plural", [False, True])
+@pytest.mark.parametrize("mapping", [{"mapping": [[4, 0]]}, {"mapping": []}, {"queryIndices": [4]}, {"templateIndices": [0]}])
+def test_no_implicit_template(mapping, plural):
+    template = dict(kind="upload", text="data_x", **mapping)
+    entity = dict(type="protein", templates=[{}, template]) if plural else dict(type="protein", template=template)
     with pytest.raises(worker.Refused, match="mappings"):
         worker._validate_fold_request({"job": "{}", "entities": [entity]})
+
+
+@pytest.mark.parametrize("templates", [{}, "bad", [None], [1], [{"kind": []}], [{"source": 1}], [{"text": False}]])
+def test_malformed_plural_templates(templates):
+    with pytest.raises(worker.Refused, match="template"):
+        worker._validate_fold_request({"job": "{}", "entities": [{"templates": templates}]})
 
 
 @pytest.mark.parametrize("depth", [128, 512])

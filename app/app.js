@@ -77,7 +77,7 @@ import { CHAIN_IDS, confidenceJson, contactMapFor, matrixForViewer, modifiedPosi
 import { complexSequenceProblem } from "../js/fold/index.js";
 import { updateScoresCard } from "./scores-card.js";
 import { entitiesFromText, entitiesProblem, expandEntities, POLYMER_TYPES,
-         templateAsked, templateKind } from "../js/fold/index.js";
+         templateKind } from "../js/fold/index.js";
 import { buildFoldArchive, ensemblePdb, tokenLayoutFrom, msasFromArchive, templatesFromArchive,
          SINGLE_SEQUENCE_ORIGIN } from "../js/fold/index.js";
 import { jobFromJson, jobInputJson } from "../js/fold/index.js";
@@ -86,6 +86,7 @@ import {
 } from "./fold-session.js";
 import {
   af2TemplateKeyText, af3TemplateKeyEntry, esmfold2ModificationKeys, templateSourceCommon,
+  hasMappedTemplate, restoreTemplateUploads,
 } from "./fold-keys.js";
 import { looksLikeZip, readZip, writeZip } from "../js/fold/index.js";
 import { createEntityList } from "./entity-ui.js";
@@ -6429,10 +6430,7 @@ async function readHandedFile(bytes, { name = "", textIs = "alignment" } = {}) {
         uploads.get(row).push({ kind: "upload", text: used.text, filename: used.filename,
           source: used.structureChain ?? "", ...(used.mapping === undefined ? {} : { mapping: used.mapping }) });
       }
-      for (const [row, templates] of uploads) {
-        row.template = templates[0];
-        if (templates.length > 1) row.templates = templates;
-      }
+      for (const [row, templates] of uploads) restoreTemplateUploads(row, templates);
       entityList.set(rows);
       loadedJob += ` · ${usedTemplates.length} template${usedTemplates.length === 1 ? "" : "s"}`;
     }
@@ -6709,11 +6707,6 @@ function holdsAlignment(msas) {
   if (msas === undefined || msas === null) return false;
   if (typeof msas.merged === "string" && msas.merged !== "") return true;
   return (msas.unpaired ?? []).some((text) => typeof text === "string" && text !== "");
-}
-
-function hasMappedTemplate({ template, templates }) {
-  return [template, ...(templates ?? [])].some(t => t && (t.kind == null || templateAsked(t))
-    && ["mapping", "queryIndices", "templateIndices"].some(key => t[key] != null));
 }
 
 function archivedTemplates(files) {

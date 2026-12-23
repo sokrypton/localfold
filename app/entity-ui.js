@@ -23,6 +23,14 @@ import { cleanSequence, cleanSequenceMap, extractFastaHeader } from "../js/fold/
 import { fetchStructure, parseSource, structureChains } from "../js/fold/index.js";
 import { LINK_TYPES, buildLinkField } from "./link-builder.js";
 
+/** Editing the visible template replaces the archived set. */
+function templateEdited(entity) {
+  delete entity.templates;
+  delete entity.template.mapping;
+  delete entity.template.queryIndices;
+  delete entity.template.templateIndices;
+}
+
 /** Clear any explicit imported residue mapping on an entity's template(s). */
 function clearTemplateMapping(entity) {
   if (entity.template !== undefined && entity.template !== null) delete entity.template.mapping;
@@ -283,7 +291,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
           delete template.source;
           delete template.text;
           delete template.filename;
-          delete template.mapping;
+          templateEdited(entity);
           delete template.status;
           delete template.statusError;
           delete template.fetched;
@@ -306,7 +314,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             ? "PDB entry" : "UniProt accession");
           source.addEventListener("input", () => {
             template.source = source.value;
-            delete template.mapping;
+            templateEdited(entity);
             // A fetch answered a different id, so what it said no longer
             // describes this box. Written into the status line by hand rather
             // than through draw(), which would replace this input mid-word.
@@ -341,7 +349,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             template.status = `Fetching ${parsed.id}…`;
             delete template.statusError;
             delete template.fetched;
-            delete template.mapping;
+            templateEdited(entity);
             draw();
             try {
               const structure = await fetchStructure(typed, { kind });
@@ -387,7 +395,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             chainMenu.value = current;
             chainMenu.addEventListener("change", () => {
               template.source = `${fetched.id}_${chainMenu.value}`;
-              delete template.mapping;
+              templateEdited(entity);
               template.status = fetchedStatus(template);
               draw();
               notify();
@@ -417,7 +425,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             template.uploadGen = gen;
             delete template.text;
             delete template.filename;
-            delete template.mapping;
+            templateEdited(entity);
             delete template.status;
             delete template.statusError;
             delete template.fetched;
@@ -442,7 +450,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
           chain.setAttribute("aria-label", "Which chain of the file");
           chain.addEventListener("input", () => {
             template.source = chain.value;
-            delete template.mapping;
+            templateEdited(entity);
             notify();
           });
           const line = document.createElement("div");

@@ -41,9 +41,9 @@ import time
 import traceback
 
 if __package__:
-    from ._numbering import author_ids
+    from ._numbering import author_ids, numbering_job
 else:
-    from _numbering import author_ids
+    from _numbering import author_ids, numbering_job
 
 # the checkout (python/localfold/ is two below it) - or, installed, whatever `localfold serve` says
 REPO = os.environ.get("LOCALFOLD_REPO") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -621,6 +621,7 @@ def _validate_bioemu2(job, controls):
         raise Refused(f"BioEmu2 sampler {sampler}: edm, edm_gd, edm_fk or edm_fkc")
     frame = None
     lag = None
+    steps = None
     if choice == "propagate":
         raw = controls.get("bioemu2-propagation-steps", 1)
         try:
@@ -642,7 +643,7 @@ def _validate_bioemu2(job, controls):
             lag = float("nan")
         if not (math.isfinite(lag) and lag > 0):
             raise Refused("the propagation lag must be a positive number of nanoseconds")
-    return choice, sampler, frame, lag
+    return choice, sampler, frame, lag, steps
 
 
 def _is_nonneg_int_list(values):
@@ -731,6 +732,11 @@ def _validate_fold_request(job):
         spec = spec[0]
     if not isinstance(spec, dict):
         raise Refused("the fold request job JSON must be a JSON object")
+    if port == "ef2":
+        try:
+            numbering_job(spec)
+        except ValueError as cause:
+            raise Refused(str(cause)) from cause
     sequences = spec.get("sequences", [])
     if not isinstance(sequences, list) or not all(isinstance(entry, dict) for entry in sequences):
         raise Refused("the fold request job JSON has invalid sequences")
@@ -761,8 +767,12 @@ def _validate_fold_request(job):
     else:
         entities = []
     for entity in entities:
-        template = entity.get("template")
-        if template is not None:
+        templates = entity.get("templates", [])
+        if not isinstance(templates, list):
+            raise Refused("the fold request entity templates must be a list")
+        if entity.get("template") is not None:
+            templates = [entity["template"], *templates]
+        for template in templates:
             if not isinstance(template, dict):
                 raise Refused("the fold request entity template must be a JSON object")
             tpl_kind = template.get("kind")
@@ -772,8 +782,8 @@ def _validate_fold_request(job):
                 val = template.get(field)
                 if val is not None and not isinstance(val, str):
                     raise Refused(f"the fold request entity template {field} must be a string")
-            if _template_asked(template) and any(template.get(k) is not None
-                                                 for k in ("mapping", "queryIndices", "templateIndices")):
+            if (tpl_kind is None or _template_asked(template)) and any(
+                    template.get(k) is not None for k in ("mapping", "queryIndices", "templateIndices")):
                 raise Refused("native template uploads cannot preserve explicit residue mappings")
     schedule = job.get("schedule")
     if schedule is not None and not isinstance(schedule, dict):
@@ -1249,7 +1259,7 @@ class Worker:
         count, its contacts, its propagation (the starting frame the page sends with the job, `bioemu2Frame`) and its
         sampler (edm, or the steered edm_gd / edm_fk)."""
         family = "bioemu2"
-        choice, sampler, frame, lag = _validate_bioemu2(job, controls)
+        choice, sampler, frame, lag, propagation_steps = _validate_bioemu2(job, controls)
         at = time.time()
         weights = model_weights("bioemu2", log)
         dev("the weights on disk (fetched if missing)", (time.time() - at) * 1000, begin=at)
@@ -1275,7 +1285,7 @@ class Worker:
             with open(path, "w") as handle:
                 handle.write(frame)
             export += [f"--propagate-from={path}", f"--lag-ns={lag}",
-                       f"--propagation-steps={int(controls.get('bioemu2-propagation-steps', 1))}"]
+                       f"--propagation-steps={propagation_steps}"]
         # the alignment: the page's paste or upload as it hands them over; a search through the native MMseqs2 client,
         # each protein chain's unpaired and paired rows kept apart (msa-search), as BioEmu2's Boltz-1 MSA reads them
         if "--search" in flags:

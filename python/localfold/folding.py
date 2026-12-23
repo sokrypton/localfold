@@ -78,7 +78,7 @@ def _score_files(output):
     if output.suffix.lower() in ('.gz', '.zst', '.xz'):
         output = output.with_suffix('')
     pattern = re.compile(re.escape(output.stem) + r'(?:_sample-\d+)?_confidences\.json')
-    return (p for p in output.parent.iterdir() if pattern.fullmatch(p.name))
+    return (p for p in output.parent.iterdir() if pattern.fullmatch(p.name) and p.is_file())
 
 
 def _publish_ids(job, output):
@@ -203,7 +203,8 @@ class ModelRunner:
                 if remap and output.parent.exists():
                     # Only translate sidecars produced by this request, even on coarse timestamp filesystems.
                     stale = list(_score_files(output))
-                    if Path(source).resolve() in stale:
+                    source_path = Path(source).resolve()
+                    if any(source_path == p.resolve() for p in stale):
                         raise ValueError("input path conflicts with a confidence output")
                     for path in stale:
                         path.unlink()
