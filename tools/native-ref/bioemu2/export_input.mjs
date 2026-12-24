@@ -34,7 +34,7 @@ import { readFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync,
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { featuriseBioemu2, bioemu2DeclaredBonds, bioemu2JobFromAf3Json, parseContacts, addPropagation, METHOD, a3mRows } from "../../../js/shared/bioemu2/featurise.js";
-import { ccdUrl, ELEMENT_SYMBOLS } from "../../../js/shared/af3/featurise/ccd-component.js";
+import { ccdUrl, ELEMENT_SYMBOLS, loopOf } from "../../../js/shared/af3/featurise/ccd-component.js";
 import { STANDARD_COMPONENTS } from "../../../js/shared/af3/featurise/standard-components.js";
 import { CROSSLINKER_COMPONENTS } from "../../../js/shared/chem/crosslinkers.js";
 import { pdbLinkRecords } from "../../../js/shared/af3/structure/pdb.js";
@@ -184,99 +184,174 @@ const outputResidue = (chain, residue) => {
   return n === undefined ? residue : n[residue - 1];
 };
 
-// ---- propagation: the starting frame, every atom read by (chain, residue, name) from a PDB or an mmCIF. An mmCIF's
-// atom is found by its position (label_seq_id), or for a residue the job renumbers by its OUTPUT number (auth_seq_id,
-// the job's residueNumbering) first; a PDB's by its output number, else its position, else under the chain's
-// one-letter name (colabfold-cpp #57)
+// ---- propagation: the starting frame, every atom of the input from a PDB or an mmCIF (colabfold-cpp bioemu2_export.h
+// propagationFrame, #89). Each source chain - an mmCIF's (auth_asym_id, label_asym_id) pair, a PDB's chain letter - is
+// held apart, and the job's chains are mapped onto them bijectively in ONE namespace (auth, else label) for the whole
+// job: an mmCIF where one chain's label id is another's auth id no longer reads two chains into one. A chain's residues
+// are found under ONE numbering (the job's output numbers, else positions) each to a distinct physical residue that
+// holds all of its atoms; a HETATM residue only on a positive component match (a modified residue, never a water); an
+// altLoc "" or A preferred, a same-conformer duplicate refused. Every coordinate read must be a finite float.
 const propagateFrom = option("propagate-from", "");
 const propagationSteps = Number(option("propagation-steps", "1"));
 let x0 = null;
 if (propagateFrom !== "") {
   if (mode !== "structure" && mode !== "equilibrium") throw new Error("unreachable");
   const text = readFileSync(propagateFrom, "utf8");
-  const where = new Map(), whereLabel = new Map();
-  const cif = /^data_/m.test(text) && /_atom_site\./.test(text);
-  const key = (chain, residue, name) => `${chain}|${residue}|${name}`;
-  if (cif) {
-    // the atom_site loop's own rows (one table, quoted values kept whole)
-    const columns = [], rows = [];
-    let inAtomSite = false;
-    for (const raw of text.split("\n")) {
-      const line = raw.trim();
-      if (line === "" || line[0] === "#") { if (rows.length) inAtomSite = false; continue; }
-      if (line.startsWith("_atom_site.")) {
-        if (rows.length) break;
-        inAtomSite = true;
-        columns.push(line.slice(11).split(/[ \t]/)[0]);
-        continue;
+  const cif = text.includes("data_") && text.includes("_atom_site.");
+  // strtol over the whole string, base 10, an int: else no number
+  const frameNumber = (s) => {
+    if (!/^\s*[+-]?[0-9]+$/.test(s)) return null;
+    const n = Number(s.trim());
+    return n < -2147483648 || n > 2147483647 ? null : n;
+  };
+  // (sources: one a source chain; each residue keyed by its whole record identity, indexed by both numberings)
+  const sources = new Map();
+  const sourceOf = (auth, label) => {
+    const k = JSON.stringify([auth, label]);
+    if (!sources.has(k)) sources.set(k, { ids: [auth, label], auth: new Map(), label: new Map(), residues: new Map() });
+    return sources.get(k);
+  };
+  const add = (source, authSeq, labelSeq, insertion, component, hetero, name, alt, xyz) => {
+    const k = JSON.stringify([authSeq, labelSeq, insertion, component, hetero]);
+    let residue = source.residues.get(k);
+    if (residue === undefined) {
+      residue = { component, hetero, labelSeq, atoms: new Map() };
+      source.residues.set(k, residue);
+      for (const [index, number] of [[source.auth, authSeq], [source.label, labelSeq]]) {
+        if (number === null) continue;
+        if (!index.has(number)) index.set(number, []);
+        index.get(number).push(residue);
       }
-      if (!inAtomSite) continue;
-      if (line === "loop_" || line[0] === "_" || line.startsWith("data_")) { inAtomSite = false; continue; }
-      rows.push(line);
     }
-    const col = (name) => columns.indexOf(name);
-    const cGroup = col("group_PDB"), cAuthAsym = col("auth_asym_id"), cLabelAsym = col("label_asym_id");
-    const cAuthSeq = col("auth_seq_id"), cLabelSeq = col("label_seq_id"), cAtom = col("label_atom_id");
-    const cX = col("Cartn_x"), cY = col("Cartn_y"), cZ = col("Cartn_z");
-    for (const line of rows) {
-      const v = [];
-      for (let i = 0; i < line.length;) {
-        while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
-        if (i >= line.length) break;
-        if (line[i] === "'" || line[i] === '"') {
-          const q = line[i++], start = i;
-          while (i < line.length && !(line[i] === q && (i + 1 === line.length || line[i + 1] === " " || line[i + 1] === "\t"))) i += 1;
-          v.push(line.slice(start, i));
-          if (i < line.length) i += 1;
-        } else {
-          const start = i;
-          while (i < line.length && line[i] !== " " && line[i] !== "\t") i += 1;
-          v.push(line.slice(start, i));
-        }
-      }
-      const at = (i) => (i >= 0 && i < v.length ? v[i] : "");
-      if (cGroup >= 0 && at(cGroup) !== "ATOM" && at(cGroup) !== "HETATM") continue;
-      if (v.length < columns.length) continue;
-      const chain = at(cAuthAsym >= 0 ? cAuthAsym : cLabelAsym);
-      const labelChain = cLabelAsym >= 0 ? at(cLabelAsym) : chain;
-      const authSeq = cAuthSeq >= 0 ? at(cAuthSeq) : "", labelSeq = cLabelSeq >= 0 ? at(cLabelSeq) : "";
-      const name = at(cAtom);
-      const xyz = [Number(at(cX)), Number(at(cY)), Number(at(cZ))];
-      const given = (s) => s !== "" && s !== "." && s !== "?";
-      if (given(authSeq)) {
-        where.set(key(chain, Number(authSeq), name), xyz);
-        if (labelChain !== chain) where.set(key(labelChain, Number(authSeq), name), xyz);
-      }
-      if (given(labelSeq)) {
-        whereLabel.set(key(chain, Number(labelSeq), name), xyz);
-        if (labelChain !== chain) whereLabel.set(key(labelChain, Number(labelSeq), name), xyz);
-        if (!given(authSeq)) where.set(key(chain, Number(labelSeq), name), xyz);
-      }
+    const atom = residue.atoms.get(name);
+    if (atom === undefined) residue.atoms.set(name, { xyz, alt, duplicate: false });
+    else if (atom.alt === alt) atom.duplicate = true;
+    else if (alt === "" || (atom.alt !== "" && atom.alt !== "A" && alt === "A")) residue.atoms.set(name, { xyz, alt, duplicate: false });
+  };
+  if (cif) {
+    const site = loopOf(text, "_atom_site");
+    const col = (name) => site.columns.indexOf(name);
+    for (const axis of ["Cartn_x", "Cartn_y", "Cartn_z"]) if (col(axis) < 0) throw new Error(`${propagateFrom} lacks _atom_site.${axis}`);
+    const group = col("group_PDB"), atom = col("label_atom_id"), ins = col("pdbx_PDB_ins_code"), alt = col("label_alt_id");
+    const auth = col("auth_asym_id"), label = col("label_asym_id"), authSeq = col("auth_seq_id"), labelSeq = col("label_seq_id");
+    const comp = col("label_comp_id"), authComp = col("auth_comp_id");
+    const x = col("Cartn_x"), y = col("Cartn_y"), z = col("Cartn_z");
+    for (const row of site.rows) {
+      const at = (i) => (i < 0 || row[i] === "." || row[i] === "?" ? "" : row[i]);
+      if (group >= 0 && at(group) !== "ATOM" && at(group) !== "HETATM") continue;
+      add(sourceOf(at(auth), at(label)), frameNumber(at(authSeq)), frameNumber(at(labelSeq)), at(ins),
+          at(comp) === "" ? at(authComp) : at(comp), at(group) === "HETATM", at(atom), at(alt), [row[x], row[y], row[z]]);
     }
   } else {
-    for (const line of text.split("\n")) {
-      if (!/^(ATOM  |HETATM)/.test(line)) continue;
-      // (a five-digit residue number runs into the insertion-code column, as this exporter writes one)
-      const seqEnd = /[0-9]/.test(line[26] ?? "") ? 27 : 26;
-      where.set(key(line[21] ?? "undefined", Number(line.slice(22, seqEnd)), line.slice(12, 16).trim()),
-                [Number(line.slice(30, 38)), Number(line.slice(38, 46)), Number(line.slice(46, 54))]);
+    for (const line of text.split(/\r?\n/)) {
+      const het = line.startsWith("HETATM");
+      if (!het && !line.startsWith("ATOM  ")) continue;
+      const field = (start, width) => (start + width <= line.length ? line.slice(start, start + width).trim() : "");
+      // (the exporter's five-digit residue numbers occupy the insertion column too)
+      const extended = line.length > 26 && /[0-9]/.test(line[26]);
+      add(sourceOf(field(21, 1), ""), frameNumber(field(22, extended ? 5 : 4)), null, extended ? "" : field(26, 1),
+          field(17, 3), het, field(12, 4), field(16, 1), [field(30, 8), field(38, 8), field(46, 8)]);
     }
   }
+  const byKey = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const orderedSources = [...sources.values()].sort((a, b) => byKey(a.ids[0], b.ids[0]) || byKey(a.ids[1], b.ids[1]));
+  // (each job chain's residues: its output number, its component, its atoms)
+  const targets = new Map();
+  atomKeys.forEach(([chain, r, name], i) => {
+    if (!targets.has(chain)) targets.set(chain, new Map());
+    const positions = targets.get(chain);
+    if (!positions.has(r)) {
+      const labels = topology.labels ?? [];
+      positions.set(r, { output: outputResidue(chain, r),
+                         component: labels.length === 0 ? "" : cif ? labels[i] : labels[i].slice(0, 3), atoms: [] });
+    }
+    positions.get(r).atoms.push(name);
+  });
+  const orderedTargets = [...targets.entries()].sort((a, b) => byKey(a[0], b[0]))
+    .map(([chain, positions]) => [chain, [...positions.entries()].sort((a, b) => a[0] - b[0])]);
+  const sameMatch = (a, b) => a.size === b.size && [...a].every(([r, residue]) => b.get(r) === residue);
+  // one numbering for every residue of the chain; a residue must supply all its own atoms
+  let ambiguous = false;
+  const matchChain = (positions, index, positional) => {
+    const match = new Map(), usedResidues = new Set(), usedLabels = new Set();
+    let multiple = false;
+    for (const [r, target] of positions) {
+      const found = index.get(positional ? r : target.output);
+      if (found === undefined) return new Map();
+      let selected = null;
+      for (const residue of found) {
+        // (a minimal ATOM loop may omit the component; a HETATM always needs a positive match)
+        if (residue.hetero && (target.component === "" || residue.component === "")) continue;
+        if (target.component !== "" && residue.component !== "" && residue.component !== target.component) continue;
+        if (!target.atoms.every((name) => residue.atoms.has(name))) continue;
+        if (selected !== null) multiple = true;
+        selected = residue;
+      }
+      if (selected === null) return new Map();
+      if (usedResidues.has(selected)) return new Map();
+      usedResidues.add(selected);
+      if (selected.labelSeq !== null) {
+        if (usedLabels.has(selected.labelSeq)) return new Map();
+        usedLabels.add(selected.labelSeq);
+      }
+      match.set(r, selected);
+    }
+    ambiguous = ambiguous || multiple;
+    return match;
+  };
   const chainLetter = new Map(job.chains.map((c, i) => [c.id, c.id.length === 1 ? c.id : CHAIN_CHARACTERS[i % CHAIN_CHARACTERS.length]]));
-  const missing = [], found = [];
-  for (const [c, r, n] of atomKeys) {
-    const outR = outputResidue(c, r);
-    // (an mmCIF's label_seq_id is the position, so it comes first unless the job renumbers this residue: a deposited
-    // file's auth_seq_id may be offset from it)
-    const lookup = (ch) => (cif && outR === r ? whereLabel.get(key(ch, r, n)) : undefined) ?? where.get(key(ch, outR, n))
-      ?? (cif ? whereLabel.get(key(ch, r, n)) : outR !== r ? where.get(key(ch, r, n)) : undefined);
-    let xyz = lookup(c);
-    if (xyz === undefined && !cif && chainLetter.has(c) && chainLetter.get(c) !== c) xyz = lookup(chainLetter.get(c));
-    if (xyz === undefined) missing.push([c, outR, n]); else found.push(xyz);
+  let chosen = null, failure = "";
+  for (const byLabel of [false, true]) {
+    if (byLabel && !cif) break;
+    const mapping = new Map(), usedChains = new Set();
+    ambiguous = false;
+    for (const [chain, positions] of orderedTargets) {
+      const id = !cif && chainLetter.has(chain) ? chainLetter.get(chain) : chain;
+      let best = new Map(), sourceId = null;
+      for (const source of orderedSources) {
+        if ((byLabel ? source.ids[1] : source.ids[0]) !== id) continue;
+        // (one residue-number column, a PDB's too: both conventions on it; else auth with output, label with position)
+        for (const positional of [false, true]) {
+          const labelSeq = source.auth.size === 0 || (positional && source.label.size > 0);
+          const match = matchChain(positions, labelSeq ? source.label : source.auth, positional);
+          if (match.size === 0) continue;
+          if (best.size > 0 && !sameMatch(best, match)) ambiguous = true;
+          best = match;
+          sourceId = JSON.stringify([source.ids[1] !== "", source.ids[1] === "" ? source.ids[0] : source.ids[1]]);
+        }
+      }
+      if (best.size === 0 || usedChains.has(sourceId)) {
+        failure += `${byLabel ? " label" : cif ? " auth" : " PDB"} chain ${chain}${best.size === 0 ? " missing or incomplete" : " reuses a source chain"}`;
+        break;
+      }
+      usedChains.add(sourceId);
+      mapping.set(chain, best);
+    }
+    if (mapping.size !== targets.size) continue;
+    if (ambiguous || (chosen !== null && !(chosen.size === mapping.size
+        && [...chosen].every(([chain, match]) => mapping.has(chain) && sameMatch(match, mapping.get(chain)))))) {
+      throw new Error(`${propagateFrom} has ambiguous chain or residue mappings for this input`);
+    }
+    chosen = mapping;
   }
-  if (missing.length) throw new Error(`${propagateFrom} lacks ${missing.length} atom(s) of this input, e.g. ${JSON.stringify(missing.slice(0, 3))}`);
-  const flat = Float32Array.from(found.flat());
+  if (chosen === null) throw new Error(`${propagateFrom} lacks a complete one-to-one atom mapping for this input:${failure}`);
+  const flat = new Float32Array(atomKeys.length * 3);
+  atomKeys.forEach(([chain, r, name], i) => {
+    const atom = chosen.get(chain).get(r).atoms.get(name);
+    const key = `${chain}:${targets.get(chain).get(r).output}:${name}`;
+    if (atom.duplicate) throw new Error(`${propagateFrom} has ambiguous duplicate atom ${key}`);
+    for (let axis = 0; axis < 3; axis += 1) {
+      const s = atom.xyz[axis].trim();
+      const value = s === "" || /[^0-9+\-.eE]/.test(s) ? NaN : Number(s);
+      if (!Number.isFinite(value) || Math.abs(value) > 3.4028234663852886e38) {
+        throw new Error(`${propagateFrom} has invalid Cartn_${"xyz"[axis]} coordinate for ${key}`);
+      }
+      flat[i * 3 + axis] = value;
+    }
+  });
   f = addPropagation(f, flat, Number(option("lag-ns", "1")));
+  // (even finite float inputs at opposite extremes can overflow when centred)
+  for (const v of f.coords_cond) if (!Number.isFinite(v)) throw new Error(`${propagateFrom} has overflowing centred coordinates`);
   x0 = new Float32Array(N * 3); x0.set(flat);
 }
 

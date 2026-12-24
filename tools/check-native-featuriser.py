@@ -107,6 +107,73 @@ def protein(chain, sequence, **extra):
     return {"protein": {"id": chain, "sequence": sequence, **extra}}
 
 
+# BioEmu2's starting frame read bijectively (colabfold-cpp #89, featurise/bioemu2_propagate_frame_test.cpp's frames):
+# a glycine's four backbone atoms as an mmCIF block or PDB records
+FRAME_CIF = ("data_frame\nloop_\n_atom_site.group_PDB\n_atom_site.label_asym_id\n_atom_site.auth_asym_id\n"
+             "_atom_site.label_seq_id\n_atom_site.auth_seq_id\n_atom_site.label_atom_id\n"
+             "_atom_site.Cartn_x\n_atom_site.Cartn_y\n")
+FRAME_CIF_Z = FRAME_CIF + "_atom_site.Cartn_z\n"
+FRAME_NAMES = ["N", "CA", "C", "O"]
+
+
+def frame_block(ids, x, z="0.000", seq="1 1"):
+    return "".join(f"ATOM {ids} {seq} {FRAME_NAMES[i]} {x + i} 0" + ("" if z == "" else " " + (z if i == 0 else "1")) + "\n"
+                   for i in range(4))
+
+
+def frame_pdb(r, x, code="GLY", het=False, first=0, end=4, chain="A"):
+    return "".join(f"{'HETATM' if het else 'ATOM  '}{x + i:5d} {FRAME_NAMES[i]:<4} {code:>3} {chain}{r:4d}    "
+                   f"{float(x + i):8.3f}{0.0:8.3f}{1.0:8.3f}\n" for i in range(first, end))
+
+
+def frame_cases():
+    """(name, job, frame text): the frames colabfold-cpp's own test reads, and the jobs it reads them for."""
+    g, gg = job("t", [protein("A", "G")]), job("t", [protein("A", "G"), protein("B", "G")])
+    numbered = job("t", [protein("A", "GG")], residueNumbering={"A": [2, 3]})
+    a, b = frame_block("A B", 10), frame_block("B C", 30)
+    dense, renumbered = frame_pdb(1, 10) + frame_pdb(2, 14), frame_pdb(2, 10) + frame_pdb(3, 14)
+    missing_o = frame_pdb(1, 10, first=0, end=3)
+    alt_a = "".join(line[:16] + "A" + line[17:] + "\n" for line in frame_pdb(1, 10).splitlines())
+    alt_b = "".join(line[:16] + "B" + line[17:] + "\n" for line in frame_pdb(1, 50, end=1).splitlines())
+    out = [
+        # (an mmCIF where one chain's label id is the other's auth id: either block order, either namespace)
+        ("alias-ab", gg, FRAME_CIF_Z + a + b), ("alias-ba", gg, FRAME_CIF_Z + b + a),
+        ("alias-auth", job("t", [protein(["B", "C"], "G")]), FRAME_CIF_Z + a + b),
+        ("swapped-refused", gg, FRAME_CIF_Z + a + frame_block("B A", 30)),
+        ("shared-auth-refused", g, FRAME_CIF_Z + frame_block("X A", 10) + frame_block("Y A", 30)),
+        ("same-source-refused", gg, FRAME_CIF_Z + a),
+        ("mixed-ids-refused", job("t", [protein(["A", "C"], "G")]), FRAME_CIF_Z + a + b),
+        ("same-residue-refused", job("t", [protein("A", "GG")]), FRAME_CIF_Z + a + frame_block("A B", 30, "0", "1 2")),
+        # (a PDB chain read under one numbering, a water never spliced in)
+        ("renumbered-pdb", numbered, renumbered), ("dense-pdb", numbered, dense),
+        ("water-pdb", numbered, dense + frame_pdb(3, 90, "HOH", True, 3)),
+        ("water-collision-pdb", numbered, renumbered + frame_pdb(2, 90, "HOH", True, 3)),
+        ("missing-refused", g, missing_o), ("water-only-refused", g, missing_o + frame_pdb(1, 90, "HOH", True, 3)),
+        ("wrong-component-refused", g, missing_o + frame_pdb(1, 90, "SEP", True, 3)),
+        ("partial-refused", numbered, frame_pdb(1, 10) + frame_pdb(3, 14)),
+        ("conflict-refused", numbered, dense + frame_pdb(3, 18)),
+        # (every coordinate read a finite float - and zero is a coordinate)
+        ("no-z-refused", g, FRAME_CIF + frame_block("A A", 10, "")),
+        *[(f"invalid-z-{k}-refused", g, FRAME_CIF_Z + frame_block("A A", 10, z))
+          for k, z in enumerate(["?", ".", "''", "oops", "2x", "nan", "-inf", "1e39", "1e500"])],
+        ("extremes-refused", g, FRAME_CIF_Z + "ATOM A A 1 1 N 0 0 -3e38\nATOM A A 1 1 CA 0 0 3e38\n"
+                                              "ATOM A A 1 1 C 0 0 3e38\nATOM A A 1 1 O 0 0 3e38\n"),
+        ("zero", g, FRAME_CIF_Z + frame_block("A A", 10) + frame_block("X X", 30, "?")),
+        *[(f"invalid-pdb-{k}-refused", g, frame_pdb(1, 10)[:38] + bad + frame_pdb(1, 10)[46:])
+          for k, bad in enumerate(["        ", "   3.0ab", "     NaN", "    1e39"])],
+        ("short-pdb-refused", g, frame_pdb(1, 10)[:53] + frame_pdb(1, 10)[54:]),
+        # (an altLoc A over B, whichever comes first; a same-conformer duplicate refused)
+        ("altloc-pdb", g, alt_a + alt_b), ("altloc-ba-pdb", g, alt_b + alt_a),
+        ("duplicate-refused", g, frame_pdb(1, 10) + frame_pdb(1, 50, end=1)),
+        ("altloc-cif", g, FRAME_CIF_Z + "_atom_site.label_alt_id\nATOM A A 1 1 N 50 0 1 B\nATOM A A 1 1 N 10 0 1 A\n"
+                                         "ATOM A A 1 1 CA 11 0 1 .\nATOM A A 1 1 C 12 0 1 .\nATOM A A 1 1 O 13 0 1 .\n"),
+    ]
+    return out
+
+
+
+MUST_REFUSE.update({f"bioemu2-frame-{name}": None for name, _, _ in frame_cases() if name.endswith("-refused")})
+
 # BioEmu2's numbered job (colabfold-cpp #57): residueNumbering labels the output, modelResidueNumbering crops chain A
 NUMBERED = job("t", [protein("A", HOMOMER), protein("B", "GSKELAAKLGKEAYEK"), {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}],
                bondedAtomPairs=[[["A", 13, "OG"], ["C", 1, "C1"]]],
@@ -281,6 +348,18 @@ def cases():
         ("free-mse", "af3", job("t", [protein("A", "MKTAYIAKQR"), {"ligand": {"id": "B", "ccdCodes": ["MSE"]}},
                                       {"ligand": {"id": "C", "ccdCodes": ["DA"]}}, {"ligand": {"id": "D", "ccdCodes": ["ALA"]}}]),
          [], [*AF3_FAMILIES, "mol1"]),
+        # (...a bond to a converted selenium is to SD in the coordination bonds too, and in the LINK records written -
+        # a polymer MSE's metalc to a zinc and a covalent bond to a free MSE ligand's selenium: colabfold-cpp #75)
+        ("mse-metalc", "af3", job("t", [protein("A", "GSKTAMIAKQRQISFVK", modifications=[{"ptmType": "MSE", "ptmPosition": 6}]),
+                                        {"ligand": {"id": "B", "ccdCodes": ["ZN"]}}, {"ligand": {"id": "C", "ccdCodes": ["MSE"]}},
+                                        {"ligand": {"id": "D", "ccdCodes": ["GOL"]}}],
+                                  bondedAtomPairs=[[["A", 6, "SE"], ["B", 1, "ZN"]], [["D", 1, "C1"], ["C", 1, "SE"]]],
+                                  bondedAtomTypes=["metalc", "covale"]),
+         [], [*AF3_FAMILIES, "mol1"]),
+        # (a ligand appended to a job with --ligands/--smiles takes the first chain label no job chain holds: here A and
+        # C, where the job holds B and D - colabfold-cpp appendChainIds)
+        ("job-append-ligands", "af3", job("t", [protein("B", "MKTAYIAKQRQISFVK"), {"ligand": {"id": "D", "ccdCodes": ["GOL"]}}]),
+         ["--ligands=EDO", "--smiles=OCC(O)CO"], [*AF3_FAMILIES, "mol1"]),
         # (rf3's charges at a declared bond, atomworks 3.0.4's link chemistry: a Lys NZ on ATP's PG gives NZ +1 and O1G -1,
         # the pair given twice one bond; a declared DOUBLE is read as one, and NZ=PG has no valid valence - refused by
         # both twins in atomworks' words; the other families read neither order nor charge)
@@ -554,6 +633,10 @@ def cases():
         ("ef2-cac-bonded", "ef2", job("t", [protein("A", "MKTAYIACQRQISFVKSHFSRQ"), {"ligand": {"id": "B", "ccdCodes": ["CAC"]}}],
                                       bondedAtomPairs=[[["A", 8, "SG"], ["B", 1, "AS"]]]), [], EF),
         ("ef2-mse", "ef2", job("t", [protein("A", "GSKTAMIAKQRQISFVK", modifications=[{"ptmType": "MSE", "ptmPosition": 6}])]), [], EF),
+        # (esm links protein UNK to its neighbours - a plain one-token X too, whose links may be the only bonds: colabfold-cpp #87)
+        ("ef2-plain-x", "ef2", job("t", [protein("A", "AXG"), protein("B", "AXXGKXL")]), [], EF),
+        ("ef2-job-append-ligands", "ef2", job("t", [protein("B", "MKTAYIAKQRQISFVK"), {"ligand": {"id": "D", "ccdCodes": ["GOL"]}}]),
+         ["--ligands=EDO", "--smiles=OCC(O)CO"], EF),
         # (the unknown nucleotide: res_type 27 / 32 and its backbone at the origin, as esm's tokenize_nucleotide)
         ("ef2-unknown-nucleotide", "ef2", job("t", [protein("A", SEQ_6MRR), {"dna": {"id": "B", "sequence": "NACGNTACGTN"}},
                                                     {"rna": {"id": "C", "sequence": "NACGNUACGUN"}}]), [], EF),
@@ -656,6 +739,11 @@ def cases():
          [f"--propagate-from={generated('6mrr-sample+100.pdb', shifted_pdb(100))}"], B),
         ("bioemu2-propagate-cif-offset-auth", "bioemu2", os.path.join(BF, "6mrr.json"),
          [f"--propagate-from={generated('6mrr-sample-3.cif', shifted_cif(-3))}"], B),
+        # ...and every starting frame colabfold-cpp #89's own test reads: chains mapped bijectively in one namespace,
+        # residues under one numbering and never a water, coordinates finite floats, altLoc A preferred
+        *[(f"bioemu2-frame-{name}", "bioemu2", frame_job,
+           [f"--propagate-from={generated(f'frame-{name}.' + ('cif' if text.startswith('data_') else 'pdb'), text)}"], B)
+          for name, frame_job, text in frame_cases()],
     ]
     # ...and the steering potentials' tables (--steering: js/shared/bioemu2/steering-tables.js, the CCD's ligand half too),
     # over the stereochemistry the vendor ships (fetched once into ~/.cache/alphafold3/bioemu2)

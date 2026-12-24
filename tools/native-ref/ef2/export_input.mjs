@@ -95,6 +95,11 @@ for (const code of option("ligands", "").split(",").filter(Boolean)) ligands.pus
 const smiles = option("smiles", "").split("|").filter(Boolean);
 const smilesNames = nameSmilesLigands(smiles);
 for (let i = 0; i < smiles.length; i += 1) ligands.push(await smilesComponent(smiles[i], { code: smilesNames[i] }));
+// (a ligand appended to a job takes the first chain label no job chain holds - colabfold-cpp esmfold2_export.h appendChainIds)
+if (jobRequest?.chainIds !== undefined) {
+  const { appendChainIds } = await import("../../../js/fold/input/entities.js");
+  jobRequest.chainIds = appendChainIds(jobRequest.chainIds, option("ligands", "").split(",").filter(Boolean).length + smiles.length);
+}
 for (const spec of option("modify", "").split(",").filter(Boolean)) {
   const [code, at, chain] = spec.split("@");
   modifications.push({ chain: Number(chain ?? 0), position: Number(at), ...(await ccd(code)) });

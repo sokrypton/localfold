@@ -114,6 +114,7 @@ if (noWeights) {
 }
 
 let batch = null;
+let linkBonds = null;                   // the LINK records' bonds, where the featuriser renames an end (mseRenamedBonds)
 if (!weightsOnly) {
 // The batch: featurised here from --sequence (chains joined by ":") and an optional --a3m,
 // through the same function the page and fold.js use; or from an AlphaFold 3 job JSON (--job),
@@ -258,9 +259,21 @@ if (sequence !== "") {
   const smiles = option("smiles", "").split("|").filter(Boolean);
   const smilesNames = nameSmilesLigands(smiles);
   for (let i = 0; i < smiles.length; i += 1) ligands.push(await smilesComponent(smiles[i], { code: smilesNames[i] }));
+  // (a ligand appended to a job takes the first chain label no job chain holds - colabfold-cpp af3_export.h appendChainIds)
+  if (jobRequest?.chainIds !== undefined) {
+    const { appendChainIds } = await import(`${repo}/js/fold/input/entities.js`);
+    jobRequest.chainIds = appendChainIds(jobRequest.chainIds, option("ligands", "").split(",").filter(Boolean).length + smiles.length);
+  }
   for (const spec of option("modify", "").split(",").filter(Boolean)) {
     const [code, at, chain] = spec.split("@");
     modifications.push({ chain: Number(chain ?? 0), position: Number(at), ...(await ccd(code)) });
+  }
+  // (a family reading MSE as methionine moves a declared bond on its selenium to SD, and the LINK records below are
+  // written from those bonds - colabfold-cpp af3_export.h hands featuriseProtein request.bonds to rewrite)
+  if (jobRequest?.bonds !== undefined) {
+    const { mseRenamedBonds } = await import(`${repo}/js/shared/af3/featurise/featurise.js`);
+    const renamed = mseRenamedBonds(sequence, { ...featuriserDialect(dialect), ligands, modifications, bonds: jobRequest.bonds });
+    if (renamed !== null) linkBonds = renamed.bonds;
   }
   batch = af3BatchFromA3m(sequence, alignment, {
     maxSequences: Number(option("max-msa", "1024")),     // AF3's num_msa (evoformer.py), and af3's --msa cap
@@ -628,7 +641,7 @@ try {
   const slots = new Float32Array(batch.tokens * batch.dense * 3);
   for (let i = 0; i < batch.tokens * batch.dense; i += 1) slots[i * 3] = i;
   // (and the job's declared bonds as LINK records: the native writer copies them, so the fold's PDB draws them)
-  writeFileSync(`${out}/template.pdb`, toPdb(batch, slots, null, { links: jobRequest?.bonds, chainIds: jobRequest?.chainIds }) + "\n");
+  writeFileSync(`${out}/template.pdb`, toPdb(batch, slots, null, { links: linkBonds ?? jobRequest?.bonds, chainIds: jobRequest?.chainIds }) + "\n");
 } catch (error) {
   console.log(`no PDB template (${error.message}); the native writer will name residues itself`);
 }
