@@ -375,6 +375,9 @@ if (templateSpecs.length > 0) {
   const { buildTemplate, templateDropReason } = await import(`${repo}/js/fold/input/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
   const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
+  // (a batch read from a dump names no query: buildTemplate would map the template residue for residue onto the
+  // tokens - 5CAJ's 261 onto a 255-token dump, every residue after the first gap one place off - so it is refused)
+  if (sequence === "") throw new Error("--template needs the query it aligns to: --sequence or --job, not a --batch dump");
   const chains = sequence.split(":");
   // which token each chain's residue occupies (a modified residue or ligand shifts them)
   const tokenOfResidue = new Int32Array(batch.chainOfResidue.length).fill(-1);
