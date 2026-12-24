@@ -51,7 +51,9 @@ METALC_BAD_ENDPOINTS = [("no-atom", [["A", 8, "XX"], ["B", 1, "ZN"]]), ("past-en
 # where both twins could accept a job together that colabfold-jax refuses
 MUST_REFUSE = {**{f"{prefix}metalc-{bad}": None for prefix in ("bond-", "ef2-", "bioemu2-") for bad, _ in METALC_BAD_ENDPOINTS},
                "bond-no-residue": None, "bioemu2-bond-no-residue": None,
-               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3", "mol1"}}
+               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3", "mol1"},
+               "cpp130-af2-metalc-refused": None,
+               **{f"cpp127-{n}-refused": None for n in ("rna-template", "template-index-0", "template-index-1", "template-index-2")}}
 AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1", "mol1"]
 
 
@@ -207,6 +209,27 @@ def butanol(code, hydrogens=True, stereo_column=True, flat=False):
     return text + "".join(f"{code} {a} {b} SING N\n" for a, b in bonds)
 
 
+def butanol_no_comp_id(code):
+    """butanol(code) with comp_id dropped from its atom and bond loops: a single-component block leaves it implicit"""
+    lines = butanol(code, hydrogens=False).split("\n")
+    out, drop, column, in_loop = [], None, 0, None
+    for line in lines:
+        if line == "loop_":
+            in_loop, column, drop = [], 0, None
+        elif line.startswith("_chem_comp_atom.") or line.startswith("_chem_comp_bond."):
+            if line.endswith(".comp_id"):
+                drop = column
+                column += 1
+                continue
+            column += 1
+        elif drop is not None and line and not line.startswith(("_", "data_")):
+            v = line.split()
+            del v[drop]
+            line = " ".join(v)
+        out.append(line)
+    return "\n".join(out)
+
+
 def chain_sequence(name, chain):
     """A crystal's chain, one letter a residue, from its CA records"""
     three = {"ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C", "GLN": "Q", "GLU": "E", "GLY": "G", "HIS": "H",
@@ -218,6 +241,40 @@ def chain_sequence(name, chain):
             seen.add(line[22:27])
             out.append(three.get(line[17:20], "X"))
     return "".join(out)
+
+
+def template_cif_variants(cif):
+    """(PR digit, name, mmCIF): the 6MRR sample template, each changed where colabfold-cpp #136-#138 changed the reader"""
+    atoms = cif.index("loop_\n_atom_site.")
+    polyseq = cif.index("loop_\n_entity_poly_seq.")
+    scheme = cif.index("loop_\n_pdbx_poly_seq_scheme.")
+    end_of = lambda at: cif.index("\n#", at) + 3
+    first_row = cif.index("1 n GLY 1", polyseq)
+    rows = cif[atoms:].split("\n")
+    first = next(i for i, line in enumerate(rows) if line.startswith("ATOM"))
+    quoted = rows[:]
+    quoted[first + 20] = quoted[first + 20].replace(" C ", " 'C'' ", 1)
+    no_tables = cif[:polyseq] + cif[end_of(polyseq):scheme] + cif[end_of(scheme):]
+    other = ("data_other\n#\nloop_\n_entity_poly_seq.entity_id\n_entity_poly_seq.mon_id\n_entity_poly_seq.num\n"
+             + "".join(f"1 ALA {n}\n" for n in range(1, 81)) + "#\n")
+    fake = ("_struct.pdbx_descriptor\n;\nloop_\n_atom_site.group_PDB\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n"
+            "_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n"
+            "ATOM CA ALA A 1 1.0 2.0 3.0\nATOM CA ALA B 2 1.0 2.0 3.0\n;\n#\n")
+    return [
+        (6, "polyseq-num", cif[:first_row] + "1 n ALA 0\n1 n ALA -2\n1 n ALA 3000000000\n" + cif[first_row:]),
+        (6, "label-seq-range", cif[:atoms] + "\n".join(
+            line.replace(" GLY A 1 1  ", " GLY A 1 3000000000 ") if line.startswith("ATOM") else line for line in rows)),
+        (7, "loop-uppercase", cif[:atoms] + "LOOP_" + cif[atoms + 5:]),
+        (7, "quoted-prime", cif[:atoms] + "\n".join(quoted)),
+        (8, "text-field", cif[:atoms] + fake + cif[atoms:]),
+        (8, "second-block", no_tables + other),
+    ]
+
+
+def crlf(path):
+    """path's text with Windows line ends, written beside it in WORK"""
+    text = open(path).read().replace("\r\n", "\n").replace("\n", "\r\n")
+    return generated("crlf-" + os.path.basename(path), text)
 
 
 def synthetic_a3m(name, query, rows, seed):
@@ -587,6 +644,61 @@ def cases():
         ("template-null-indices", "af3", job("t", [protein("A", SEQ_6MRR, templates=[
             {"mmcif": sample_template["mmcif"], "queryIndices": [], "templateIndices": None}])]), [], ["af3"]),
     ]
+    # colabfold-cpp #115-#138's twins (js: one commit a PR) - each case failed on js 1b7cec4 or names a behaviour already
+    # matched
+    out += [
+        # (#127: a lifted template is a protein chain's only - an RNA chain's stays on the job for the reader to refuse by
+        # name, where it was dropped unsaid - and an index that is negative, fractional or text is refused)
+        ("cpp127-rna-template-refused", "af3", job("t", [protein("A", SEQ_6MRR), {"rna": {"id": "B", "sequence": "ACGU",
+            "templates": [{"mmcif": sample_template["mmcif"], "queryIndices": [0], "templateIndices": [0]}]}}]), [], ["af3"]),
+        *[(f"cpp127-template-index-{k}-refused", "af3", job("t", [protein("A", SEQ_6MRR, templates=[
+            {"mmcif": sample_template["mmcif"], "queryIndices": q, "templateIndices": t}])]), [], ["af3"])
+          for k, (q, t) in enumerate([([-1], [0]), (["x"], [0]), ([0], [1.5])])],
+        # (#131: the Protenix family pools an RNA chain's alignment when it is the only one - the protein's empty - where
+        # the batch was left with AlphaFold 3's MSA: a duplicated row and an insertion, which the two pool differently)
+        ("cpp131-rna-only-msa", "af3", job("t", [
+            protein("A", "GWSTELEKHREELKEFLKKEG", unpairedMsa="", pairedMsa=""),
+            {"rna": {"id": "B", "sequence": "GGCUAGCC", "unpairedMsa": ">q\nGGCUAGCC\n>r1\nGGCUAGCA\n>r1dup\nGGCUAGCA\n"
+                                                                      ">r2\nGGcaCUAGCC\n>r3\nAG-UAGCU\n"}},
+            {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}]), [], AF3_FAMILIES),
+        # (#129 is prepare-input's validateMsa, which neither twin here runs: a job's own alignment with a # comment and
+        # whitespace-only lines, read alike by both job readers - kept as the check that they do)
+        ("cpp129-msa-comments", "af3", job("t", [
+            protein("A", "GWSTELEKHREELKEFLKKEG", pairedMsa="",
+                    unpairedMsa="# a comment\n>q\nGWSTELEKHREELKEFLKKEG\n  \n\t\n>p1\nGWSTELEKHREELKEFLKKEA\n# another\n"
+                                ">p2\nGWSTEL-KHREELKEFLKKEG\n")]), [], AF3_FAMILIES),
+        # (#128 is prepare-input's expandCrosslinks, which neither twin here runs: a crosslink beside a coordination bond
+        # and a covalent one, the bridge's bonds appended after both, through each port's own expansion)
+        *[(f"cpp128-{port}-metalc-crosslink", port, job("t", [
+            protein("A", "MKTAYIAKQRQISFVKSHFSRQ"), protein("B", "GSKELAAKLGKEAYEKCAH"),
+            {"ligand": {"id": "C", "ccdCodes": ["ZN"]}}, {"ligand": {"id": "D", "ccdCodes": ["GOL"]}}],
+            bondedAtomPairs=[[["B", 17, "SG"], ["C", 1, "ZN"]], [["A", 13, "OG"], ["D", 1, "C1"]]],
+            bondedAtomTypes=["metalc", "covale"],
+            crosslinks=[{"name": "DSSO", "residue_pairs": [[["A", 2], ["B", 3]]]}]), [], families)
+          for port, families in (("af3", AF3_FAMILIES), ("ef2", ["ef2"]), ("bioemu2", ["bioemu2"]))],
+        # (#120 and #119 are finalize-output's publishCif, which neither twin here runs: the featurisers' side of each - a
+        # declared DOUBLE bond to a converted selenomethionine's SE, and a single-component userCCD whose atom and bond
+        # loops leave comp_id implicit)
+        ("cpp120-mse-bond-order", "af3", job("t", [
+            protein("A", "GSKTAMIAKQRQISFVK", modifications=[{"ptmType": "MSE", "ptmPosition": 6}]),
+            {"ligand": {"id": "B", "ccdCodes": ["GOL"]}}],
+            bondedAtomPairs=[[["A", 6, "SE"], ["B", 1, "C1"]]], bondedAtomOrders=["doub"]), [], [*AF3_FAMILIES, "mol1"]),
+        ("cpp119-userccd-no-comp-id", "af3", job("t", [protein("A", "GAG"), {"ligand": {"id": "B", "ccdCodes": ["XB5"]}}],
+                                                 userCCD=butanol_no_comp_id("XB5")), [], AF3_FAMILIES),
+        # (#136-#138, the template mmCIF reader: a poly_seq num that is not a whole number from 1 skipped; a header and a
+        # quoted value read as CIF has them - LOOP_ in any case, 'C1'' one value; a semicolon text field and a second data_
+        # block's tables not this structure's)
+        *[(f"cpp13{k}-template-{name}", "af3", job("t", [protein("A", SEQ_6MRR, templates=[
+            {**sample_template, "mmcif": cif}])]), [], AF3_FAMILIES)
+          for k, name, cif in template_cif_variants(sample_template["mmcif"])],
+        *[(f"cpp13{k}-af2-template-{name}", "af2", job("t", [protein("A", SEQ_6MRR, templates=[
+            {**sample_template, "mmcif": cif}])]), [], AF2)
+          for k, name, cif in template_cif_variants(sample_template["mmcif"])],
+        *[(f"cpp129-{port}-msa-comments", port, job("t", [
+            protein("A", "GWSTELEKHREELKEFLKKEG", pairedMsa="",
+                    unpairedMsa="# a comment\n>q\nGWSTELEKHREELKEFLKKEG\n  \n\t\n>p1\nGWSTELEKHREELKEFLKKEA\n# another\n"
+                                ">p2\nGWSTEL-KHREELKEFLKKEG\n")]), [], [port]) for port in ("ef2", "bioemu2")],
+    ]
     out += [
         ("af2-6mrr", "af2", job("t", [protein("A", SEQ_6MRR)]), [], AF2),
         ("af2-6mrr-msa", "af2", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={m6}", "--seed=7", "--recycles=2"], AF2),
@@ -604,6 +716,10 @@ def cases():
         ("af2-5caj-template", "af2", job("t", [protein("A", caj)]), ["--template=@F/5caj-crystal.pdb:A"], AF2),
         ("af2-1brs-template", "af2", job("t", [protein("A", brs_a), protein("D", brs_d)]),
          ["--template=@F/1brs-crystal.pdb:A@0+@F/1brs-crystal.pdb:D@1"], AF2),
+        # (colabfold-cpp #130: a coordination bond, metalc, is a declared bond AlphaFold 2 refuses - here between two of
+        # its own cysteines, where no ligand refuses the job first)
+        ("cpp130-af2-metalc-refused", "af2", job("t", [protein("A", "MKTCYKACQR")], bondedAtomPairs=[[["A", 4, "SG"], ["A", 8, "SG"]]],
+                                                 bondedAtomTypes=["metalc"]), [], AF2),
         ("af2-ligand-refused", "af2", job("t", [protein("A", SEQ_6MRR), {"ligand": {"id": "B", "ccdCodes": ["GOL"]}}]), [], AF2),
         # (a job's own alignments are AlphaFold 3's: refused with the page's sentence - they had been dropped in silence and
         # the fold run from one row under "the file's own alignments" - and --a3m names an alignment instead)
@@ -616,6 +732,24 @@ def cases():
         ("af2-job-template-pad", "af2", job("t", [protein("A", SEQ_6MRR, templates=[sample_template]), protein("B", brs_d)]),
          ["--template-pad=zero"], ["multimer"]),
         ("af2-6mrr-unmasked", "af2", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={m6}", "--msa-mask=0"], AF2),
+    ]
+    # (colabfold-cpp #115: an alignment saved on Windows reads as its twin with Unix line ends - "\r" hid ColabFold's block
+    # markers, ">101" among them, and changed the rows - through every reader of an outside alignment: ColabFold's
+    # complex A3M, a chain's own and its paired file, AlphaFold 2's, ESMFold2's and BioEmu2's merged one)
+    out += [
+        ("cpp115-crlf-colabfold-complex", "af3", job("t", [protein("A", brs_a), protein("D", brs_d)]),
+         [f"--a3m={crlf(cf_ad)}"], no_chai),
+        ("cpp115-crlf-a3ms", "af3", job("t", [protein("A", brs_a), protein("D", brs_d)]),
+         [f"--a3m={crlf(sa)},{crlf(sd)}"], no_chai),
+        ("cpp115-crlf-a3ms-paired", "af3", job("t", [protein("A", brs_a), protein("D", brs_d)]),
+         [f"--a3m={crlf(sa)},{crlf(sd)}", f"--paired-a3m={crlf(pa)},{crlf(pd)}"], no_chai),
+        ("cpp115-crlf-af2-paired", "af2", job("t", [protein("A", brs_a), protein("D", brs_d)]),
+         [f"--a3m={crlf(sa)},{crlf(sd)}", f"--paired-a3m={crlf(pa)},{crlf(pd)}"], AF2),
+        ("cpp115-crlf-af2", "af2", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={crlf(m6)}"], AF2),
+        ("cpp115-crlf-ef2", "ef2", job("t", [protein("A", brs_a), protein("D", brs_d)]), [f"--a3m={crlf(sa)},{crlf(sd)}"], ["ef2"]),
+        ("cpp115-crlf-bioemu2-merged", "bioemu2", os.path.join(FIX, "bioemu2", "heteromer-nomsa.json"),
+         [f"--a3m={crlf(os.path.join(FIX, 'bioemu2', 'msa', 'merged.a3m'))}",
+          f"--paired-a3m={crlf(os.path.join(FIX, 'bioemu2', 'msa', 'merged-paired.a3m'))}"], ["bioemu2"]),
     ]
     # ESMFold2 (tools/native-ref/ef2/export_input.mjs)
     EF = ["ef2"]
@@ -674,6 +808,11 @@ def cases():
     out += [(f"bioemu2-{n}", "bioemu2", os.path.join(BF, f"{n}.json"), [], B)
             for n in ("6mrr", "6mrr-gol-sep", "rna-dna", "smiles", "6mrr-nag-ret", "heteromer")]
     out += [
+        # (colabfold-cpp #134: a chiral secondary phosphine or arsine - two heavy neighbours and a bracket H - through the
+        # SMILES template's InChI round trip, whose stereo entry was two neighbours long; the page already drops it)
+        *[(f"cpp134-bioemu2-{name}", "bioemu2", job("t", [protein("A", "GWSTELEKHREELKEFLKKEG"),
+                                                          {"ligand": {"id": "B", "smiles": smiles}}]), [], B)
+          for name, smiles in (("phosphine", "C[P@H]CC"), ("phosphine-cw", "C[P@@H]CC"), ("arsine", "C[As@H]CC"))],
         ("bioemu2-glycan", "bioemu2", os.path.join(FIX, "glycan-standalone.json"), [], B),
         # (a coordination bond, metalc: out of the features - colabfold-jax's bioemu2_features reads covalent_bond_pairs -
         # and in the structure's LINK records and the physicality report's declared bonds, beside the covalent one)
