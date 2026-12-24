@@ -86,10 +86,9 @@ if (option("job", "") !== "") {
   if (other.length > 0) throw new Error(`AlphaFold 2 folds protein chains only; this job has ${[...new Set(other)].join(", ")}`);
   if (request.ligandCodes.length > 0) throw new Error("AlphaFold 2 folds protein chains only; this job has a ligand");
   if (request.modifications.length > 0) throw new Error("AlphaFold 2 folds the standard residues only; this job has a modified residue");
-  // (a coordination bond, metalc, too: expandEntities keeps it apart, in coordinationBonds - colabfold-cpp #130)
-  if ((request.bonds ?? []).length > 0 || (request.coordinationBonds ?? []).length > 0) {
-    throw new Error("AlphaFold 2 takes no declared bond; this job has one");
-  }
+  // (a coordination bond, metalc, is left out and the job folds as without it - as colabfold-jax and colabfold-cpp's
+  // af2_topology_test.py have it; expandEntities keeps it apart, in coordinationBonds, which nothing here reads)
+  if ((request.bonds ?? []).length > 0) throw new Error("AlphaFold 2 takes no declared bond; this job has one");
   // (a pocket or contact constraint is refused by name: js/shared/af3/featurise/constraints.js)
   const { applyConstraints } = await import("../../../js/shared/af3/featurise/constraints.js");
   applyConstraints({}, request.constraints, null, "AlphaFold 2");

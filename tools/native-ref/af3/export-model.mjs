@@ -124,6 +124,7 @@ let sequence = option("sequence", "");
 let jobRequest = null;
 let searchedHits = null, searchedProteinAt = null;   // --search's template hits, by protein chain
 const jobTemplates = [];                // [slot k] -> the job's k-th template of each chain
+let jobSeed = "20260831";               // the conformers' seed without --seed: the job's modelSeeds[0] (af3_export.h)
 let jobUserCcd = null;                  // the job's own component definitions (userCCD), mmCIF
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
@@ -162,7 +163,7 @@ if (option("job", "") !== "") {
     console.log(`job: inline alignments for ${job.alignments.unpaired.filter(Boolean).length} chains (unpaired),`
       + ` ${job.alignments.paired.filter(Boolean).length} (paired)`);
   }
-  if (job.seed !== undefined) entries.push(["m", "job.seed", job.seed]);
+  if (job.seed !== undefined) { entries.push(["m", "job.seed", job.seed]); jobSeed = String(job.seed); }
   console.log(`job ${job.name ?? "(unnamed)"}: ${jobRequest.chains.length} chains (${jobRequest.chainKinds.join(", ")}),`
     + ` ${jobRequest.ligandCodes.length} ligands, ${jobRequest.modifications.length} modifications,`
     + ` ${(jobRequest.bonds ?? []).length} bonds${job.seed === undefined ? "" : `, seed ${job.seed}`}`);
@@ -278,7 +279,7 @@ if (sequence !== "") {
   batch = af3BatchFromA3m(sequence, alignment, {
     maxSequences: Number(option("max-msa", "1024")),     // AF3's num_msa (evoformer.py), and af3's --msa cap
     ...(jobRequest?.msaColumnKinds === undefined ? {} : { msaColumnKinds: jobRequest.msaColumnKinds }),
-    seed: Number(option("seed", "20260831")),
+    seed: Number(option("seed", jobSeed)),
     ...featuriserDialect(dialect),
     ...(ligands.length === 0 ? {} : { ligands }),
     ...(modifications.length === 0 ? {} : { modifications }),

@@ -52,7 +52,6 @@ METALC_BAD_ENDPOINTS = [("no-atom", [["A", 8, "XX"], ["B", 1, "ZN"]]), ("past-en
 MUST_REFUSE = {**{f"{prefix}metalc-{bad}": None for prefix in ("bond-", "ef2-", "bioemu2-") for bad, _ in METALC_BAD_ENDPOINTS},
                "bond-no-residue": None, "bioemu2-bond-no-residue": None,
                "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3", "mol1"},
-               "cpp130-af2-metalc-refused": None,
                **{f"cpp127-{n}-refused": None for n in ("rna-template", "template-index-0", "template-index-1", "template-index-2")}}
 AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1", "mol1"]
 
@@ -627,6 +626,16 @@ def cases():
          no_chai),
         ("colabfold-homodimer", "af3", job("t", [protein(["A", "B"], SEQ_6MRR)]), [f"--a3m={cf_aa}"], no_chai),
     ]
+    # the conformers' seed is the job's own modelSeeds[0] when no --seed is given, and --seed wins (colabfold-cpp #152):
+    # a SMILES ligand's conformer is drawn at it in every family (AF3's N(0,1) move, the Protenix lineage's U(-1,1),
+    # Boltz-2's choice among its stored ten) - at seed 7, at --seed=7 over a job's 1, and at --seed=3 over a job's 7
+    biotin = {"ligand": {"id": "B", "smiles": "OC(=O)CCCC[C@@H]1SC[C@@H]2NC(=O)N[C@H]12"}}
+    seeded = lambda seed: {**job("t", [protein("A", SEQ_6MRR), biotin]), "modelSeeds": [seed]}
+    out += [
+        ("job-seed-conformers", "af3", seeded(7), [], AF3_FAMILIES),
+        ("cli-seed-conformers", "af3", seeded(1), ["--seed=7"], AF3_FAMILIES),
+        ("cli-seed-over-job-seed", "af3", seeded(7), ["--seed=3"], AF3_FAMILIES),
+    ]
     out += [
         ("self-msa", "af3", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={query_only}"], AF3_FAMILIES),
         ("nonprotein-msa", "af3", job("t", [protein("A", SEQ_6MRR), {"rna": {"id": "B", "sequence": "GGACUUCGGUCC"}},
@@ -716,9 +725,10 @@ def cases():
         ("af2-5caj-template", "af2", job("t", [protein("A", caj)]), ["--template=@F/5caj-crystal.pdb:A"], AF2),
         ("af2-1brs-template", "af2", job("t", [protein("A", brs_a), protein("D", brs_d)]),
          ["--template=@F/1brs-crystal.pdb:A@0+@F/1brs-crystal.pdb:D@1"], AF2),
-        # (colabfold-cpp #130: a coordination bond, metalc, is a declared bond AlphaFold 2 refuses - here between two of
-        # its own cysteines, where no ligand refuses the job first)
-        ("cpp130-af2-metalc-refused", "af2", job("t", [protein("A", "MKTCYKACQR")], bondedAtomPairs=[[["A", 4, "SG"], ["A", 8, "SG"]]],
+        # (a coordination bond, metalc, is LEFT OUT by AlphaFold 2 and the job folds as without it - colabfold-cpp
+        # af2_topology_test.py, colabfold-jax's rule; #130 refused it and was reverted - between two of its own cysteines,
+        # where no ligand refuses the job first)
+        ("af2-metalc-left-out", "af2", job("t", [protein("A", "MKTCYKACQR")], bondedAtomPairs=[[["A", 4, "SG"], ["A", 8, "SG"]]],
                                                  bondedAtomTypes=["metalc"]), [], AF2),
         ("af2-ligand-refused", "af2", job("t", [protein("A", SEQ_6MRR), {"ligand": {"id": "B", "ccdCodes": ["GOL"]}}]), [], AF2),
         # (a job's own alignments are AlphaFold 3's: refused with the page's sentence - they had been dropped in silence and
