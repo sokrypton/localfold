@@ -284,7 +284,7 @@ def cases(offline):
          None, None, None, "propagation starts from a structure"),
         ("bioemu2 refused: propagating another input's frame", {"family": "bioemu2",
          "controls": be2(**{"bioemu2-mode": "propagate"}), "entities": [protein(s5)], "job": job([s5]),
-         "bioemu2Frame": "previous"}, None, None, None, "atom(s) of this input"),
+         "bioemu2Frame": "previous"}, None, None, None, "atom mapping for this input"),
     ]
     # biohub's released ESMFold2-Fast and ESMFold2 (ESM-C 6B, local exports only: metal/dev/METAL.md) where their bundles
     # are on disk under the names fetch-weights gives them - nothing downloads them, so absent is a skip, not a failure
