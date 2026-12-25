@@ -10,17 +10,25 @@
 // search" row has no file - its structure is the search's best hit, which the exporters fetch
 // (--template-search-chains).
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { expandEntities, templateKind } from "../../js/fold/input/entities.js";
+import { expandEntities, templateAsked, templateKind } from "../../js/fold/input/entities.js";
 import { fetchStructure } from "../../js/fold/input/template-source.js";
+
+const hasMappedTemplate = ({ template, templates } = {}) =>
+  [template, ...(templates ?? [])].some((t) => t && (t.kind == null || templateAsked(t))
+    && ["mapping", "queryIndices", "templateIndices"].some((key) => t[key] != null));
 
 const [requestPath, out] = process.argv.slice(2);
 if (!out) { console.error("usage: resolve_templates.mjs <request.json> <out dir>"); process.exit(1); }
 const request = JSON.parse(readFileSync(requestPath, "utf8"));
+if (request.entities?.some(hasMappedTemplate)) {
+  throw new Error("Native template uploads cannot preserve explicit residue mappings");
+}
 const { templates } = expandEntities(request.entities ?? []);
 mkdirSync(out, { recursive: true });
 const resolved = [];
 for (const [k, template] of (templates ?? []).entries()) {
   const kind = templateKind(template);
+  if (kind === "none") continue;
   const source = (template.source ?? "").trim();
   if (kind === "search") { resolved.push({ chain: template.chain, kind }); continue; }
   let text, chainId, named;
@@ -29,7 +37,7 @@ for (const [k, template] of (templates ?? []).entries()) {
     chainId = source === "" ? undefined : source;
     named = template.filename ?? "the uploaded structure";
   } else {
-    if (kind === "none" || source === "") continue;
+    if (source === "") continue;
     const structure = await fetchStructure(source, { kind });
     text = structure.text; chainId = structure.chain; named = source;
   }
