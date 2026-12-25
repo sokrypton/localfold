@@ -214,7 +214,11 @@ features.forEach((f, k) => {
 const templateSpecs = option("template", "").split(",").filter(Boolean);
 // --template-search-chains=<chains>: the page's "from the MSA search" template - each listed chain's BEST
 // hit from the same search, aligned and placed as any other part, all in the one slot AF2 takes
-const searchChains = option("template-search-chains", "").split(",").filter(Boolean).map(Number);
+const searchChains = option("template-search-chains", "").split(",").filter(Boolean).map((raw) => {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`--template-search-chains: "${raw}" is not a chain number, from 0`);
+  return n;
+});
 // (zero by default: an untemplated chain is restype 0, as AlphaFold-Multimer pads it - colabfold-cpp 80ecd6b)
 const templatePad = option("template-pad", "zero");
 if (templatePad !== "gap" && templatePad !== "zero") throw new Error(`--template-pad is gap or zero, not ${templatePad}`);
@@ -254,7 +258,9 @@ if (templateSpecs.length > 0 || searchChains.length > 0 || jobTemplates.length >
       if (!Number.isInteger(chain) || chain < 0 || chain > 2147483647) {
         throw new Error(`--template: "@${at ?? ""}" is not a chain number, from 0 (as in a.pdb:A@0+b.pdb:A@1)`);
       }
-      return { path: where.slice(0, cut), chain: where.slice(cut + 1) || undefined, at: chain };
+      return cut >= 0
+        ? { path: where.slice(0, cut), chain: where.slice(cut + 1) || undefined, at: chain }
+        : { path: where, chain: undefined, at: chain };
     }) : (chains0 ?? "").split("+").map((c, at) => ({ path: path0, chain: c || undefined, at }));
     const jobParts = (jobTemplates[0] ?? []).map((t) => ({ text: t.text, at: t.chain, mapping: t.mapping, label: t.label }));
     const all = [...parts.map((p) => ({ ...p, text: readFileSync(p.path, "utf8") })), ...searchParts, ...jobParts];
