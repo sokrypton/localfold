@@ -109,7 +109,8 @@ const request = { sequence,
   ...(ligands.length === 0 ? {} : { ligands }),
   ...(modifications.length === 0 ? {} : { modifications }),
   ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }),
-  ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }) };
+  ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }),
+  ...(jobRequest?.proteinContexts === undefined ? {} : { proteinContexts: jobRequest.proteinContexts }) };
 const f = featuriseForEsmfold2(request);
 const lm = languageModelInput(f);
 const T = f.tokens, A = f.atoms;

@@ -324,7 +324,7 @@ if (dialect?.chaiTokenEmbedding === true) delete batch.bondMatrix;
 // every token's row (js/shared/af3/featurise/esm2-input.js) - unless the batch already carries the embeddings (a dump's)
 if (dialect?.chaiTokenEmbedding === true && batch.esmEmbeddings === undefined) {
   const { esm2Inputs } = await import(`${repo}/js/shared/af3/featurise/esm2-input.js`);
-  const e = esm2Inputs(batch);
+  const e = esm2Inputs(batch, jobRequest?.proteinContexts);
   add("esm.ids", e.ids); add("esm.chainLengths", e.chainLengths); add("esm.tokenRow", e.tokenRow);
 }
 // each token's contact class (js/shared/af3/featurise/contact-classes.js); the binary counts the page's contact
