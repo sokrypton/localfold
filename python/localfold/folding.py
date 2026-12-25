@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 
 from . import BIN
+from ._numbering import author_ids, numbering_job
 
 _AF3 = {'alphafold3', 'openbind0', 'boltz2', 'intellifold2', 'rosettafold3',
         'chai1', 'protenix2', 'mol1', 'opendde', 'opendde_v2', 'helico'}
@@ -39,15 +41,20 @@ def _flags(options):
             minimum = 0 if key in {'seed', 'recycles'} else 1
             if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
                 raise ValueError(f'{key} must be an integer >= {minimum}')
-        if value is False:
-            continue
         if key == 'seeds':
-            seeds = list(value)
+            if isinstance(value, (bool, str, bytes)):
+                raise ValueError('seeds must be a non-empty sequence of integers >= 0')
+            try:
+                seeds = list(value)
+            except TypeError as cause:
+                raise ValueError('seeds must be a non-empty sequence of integers >= 0') from cause
             if not seeds or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in seeds):
                 raise ValueError('seeds must be a non-empty sequence of integers >= 0')
             if len(set(seeds)) != len(seeds):
                 raise ValueError('seeds must not contain duplicates')
             value = ','.join(map(str, seeds))
+        if value is False:
+            continue
         flag = '--' + key + ('' if value is True else '=' + str(value))
         if '\n' in flag or '\r' in flag:
             raise ValueError('Native arguments cannot contain newlines')
@@ -67,6 +74,22 @@ def _is_cif(path):
     return name.endswith(('.cif', '.mmcif'))
 
 
+def _score_files(output):
+    if output.suffix.lower() in ('.gz', '.zst', '.xz'):
+        output = output.with_suffix('')
+    pattern = re.compile(re.escape(output.stem) + r'(?:_sample-\d+)?_confidences\.json')
+    return (p for p in output.parent.iterdir() if pattern.fullmatch(p.name) and p.is_file())
+
+
+def _publish_ids(job, output):
+    for path in _score_files(output):
+        scores = json.loads(path.read_bytes())
+        ids = author_ids(job, scores['token_chain_ids'], scores['token_res_ids'])
+        if ids != scores['token_res_ids']:
+            scores['token_res_ids'] = ids
+            path.write_text(json.dumps(scores, separators=(',', ':')))
+
+
 class ModelRunner:
     """One resident model, using the same options as ``cf-<port>``.
 
@@ -77,6 +100,8 @@ class ModelRunner:
 
     def __init__(self, model, model_dir, *, bin_dir=None, timeout=1200, **options):
         self.model = _ALIASES.get(model, model)
+        if model in ('protenix1', 'protenix_v1'):
+            raise ValueError(f'{model} is unavailable. Only protenix2 is supported')
         checkpoint = re.fullmatch(r'model_[1-5]_(ptm|multimer_v3)', model)
         if checkpoint:
             self.model = 'af2_multimer' if checkpoint[1] == 'multimer_v3' else 'af2_ptm'
@@ -91,7 +116,7 @@ class ModelRunner:
         self.binary = Path(bin_dir or BIN).resolve() / f'cf-{self.port}'
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
             raise FileNotFoundError(f'Native executable is missing: {self.binary}')
-        if not 0 < timeout <= threading.TIMEOUT_MAX:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= threading.TIMEOUT_MAX:
             raise ValueError(f'timeout must be positive and at most {threading.TIMEOUT_MAX} seconds')
         self.timeout = timeout
         if {'serve', 'server', 'batch', 'job', 'out', 'weights', 'model'} & options.keys():
@@ -167,11 +192,22 @@ class ModelRunner:
         # caller asks for prepared=, since preparing a JSON job is a separate, stricter path.
         if _is_cif(source):
             options.setdefault('prepared', output.with_name(output.stem + '_input.cif'))
+        direct = self.port == 'ef2' and not options.get('prepared') and not _is_cif(source) and Path(source).is_file()
+        job = numbering_job(json.loads(Path(source).read_bytes())) if direct else {}
+        remap = job.get('residueNumbering') or job.get('modelResidueNumbering')
         command = [str(self.binary), f'--server={self.directory}',
                    *_flags(dict(job=Path(source).resolve(), out=output, **options))]
         with tempfile.TemporaryFile(mode='w+') as log:
             with self._lock:
                 self.start()
+                if remap and output.parent.exists():
+                    # Only translate sidecars produced by this request, even on coarse timestamp filesystems.
+                    stale = list(_score_files(output))
+                    source_path = Path(source).resolve()
+                    if any(source_path == p.resolve() for p in stale):
+                        raise ValueError("input path conflicts with a confidence output")
+                    for path in stale:
+                        path.unlink()
                 server = self.process
                 process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
                 self._clients.add(process)
@@ -189,6 +225,8 @@ class ModelRunner:
             if code:
                 log.seek(0)
                 raise RuntimeError(log.read()[-4000:])
+            if remap:
+                _publish_ids(job, output)
 
     def fold_batch(self, requests, *, prefetch=True, continue_on_error=False):
         """Return ordered per-request outcomes, with bounded CPU/GPU overlap."""
