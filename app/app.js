@@ -84,6 +84,10 @@ import { jobFromJson, jobInputJson } from "../js/fold/index.js";
 import {
   clearSession, jobMeta, readSession, readSessionMeta, saveSession,
 } from "./fold-session.js";
+import {
+  af2TemplateKeyText, af3TemplateKeyEntry, esmfold2ModificationKeys, templateSourceCommon,
+  hasMappedTemplate, restoreTemplateUploads,
+} from "./fold-keys.js";
 import { looksLikeZip, readZip, writeZip } from "../js/fold/index.js";
 import { createEntityList } from "./entity-ui.js";
 import { buildTemplate, describeCoverage, fetchStructure, mergeAtom37Templates, padUntemplatedChains, parseSource }
@@ -187,7 +191,7 @@ const randomSeed = () => {
   const parsed = Number(input.value);
   return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 0;
 };
-const maxMsaConfig = () => {
+const maxMsaConfig = (templated = false) => {
   const select = document.getElementById("max-msa");
   const value = select ? select.value : "512:1024";
   const [msaPart, extraPart] = value.split(":").map((part) => Number(part.trim()));
@@ -197,7 +201,7 @@ const maxMsaConfig = () => {
   // templates, so a templated model_1 reads 508. AF3 takes no template rows out
   // of its MSA budget - `num_msa` is the whole of it - so the same dial has to
   // mean 512 there, and reusing the AF2 number would quietly drop four rows.
-  const maxMsaSequences = requested === 512 ? 508 : requested;
+  const maxMsaSequences = templated && requested === 512 ? 508 : requested;
   const maxExtraSequences = Number.isFinite(extraPart) && extraPart >= 0 ? extraPart : 1024;
   // ...and for a model with a cap of its own (BioEmu2, ESMFold2), the dial's override or null on "Default" (its value "")
   const override = Number.isFinite(msaPart) && msaPart > 0 ? msaPart : null;
@@ -355,6 +359,7 @@ const MODEL_ALIASES = { openbind: "openbind0", ob: "openbind0", ob0: "openbind0"
                         af2: "monomer", mono: "monomer", multi: "multimer",
                         // ...the name this model shipped under first.
                         esmfold2: "ef2-fast-600m", ef2: "ef2-fast-600m",
+                        esmfold2_lm600m: "ef2-fast-600m", esmfold2_lm300m: "ef2-fast-300m",
                         // 🔴 THE VERSION IS PART OF THE NAME, for the same
                         // reason OpenFold3's preview is not an alias for
                         // OpenBind above: Boltz-1 and Boltz-2 are different
@@ -362,7 +367,7 @@ const MODEL_ALIASES = { openbind: "openbind0", ob: "openbind0", ob0: "openbind0"
                         // family name resolves to the release this page
                         // actually carries rather than standing for whatever
                         // the name means next.
-                        boltz: "boltz2", protenix: "protenix2", "mol-1": "mol1" };
+                        boltz: "boltz2", protenix: "protenix2", protenix_v2: "protenix2", "mol-1": "mol1" };
 
 function applyModelFromUrl() {
   let asked;
@@ -375,6 +380,10 @@ function applyModelFromUrl() {
   const select = document.getElementById("model-family");
   if (select === null) return;
   const wanted = MODEL_ALIASES[asked.trim().toLowerCase()] ?? asked.trim().toLowerCase();
+  if (wanted === "protenix1" || wanted === "protenix_v1") {
+    modelFromUrlProblem = `${wanted} is unavailable. Only protenix2 is supported. Selected model: ${select.value}.`;
+    return;
+  }
   const offered = [...select.options].map((option) => option.value);
   // 🔴 A FAMILY THE MODEL ROW DOES NOT OFFER MAY STILL BE REACHABLE. EF2-fast's
   // two checkpoints share one entry and the PLM row picks between them, so
@@ -2796,7 +2805,8 @@ function syncAf3Count() {
   }
   const ef2 = isEsmfold2(chosenFamily());
   const table = ef2 ? ESMFOLD2_COUNTS : AF3_COUNTS;
-  const { label, values, preferred } = table[ef2 ? ESMFOLD2_SAMPLER_MODE : "diffusion"];
+  const { label, values, preferred: fallback } = table[ef2 ? ESMFOLD2_SAMPLER_MODE : "diffusion"];
+  const preferred = preferredSteps(chosenFamily(), fallback);
   const title = document.getElementById("af3-count-label");
   if (title !== null) title.textContent = label;
   const select = document.getElementById("af3-count");
@@ -3054,7 +3064,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     constraints: foldContext.constraints ?? [],
     alignment: alignmentBlocks === null ? null : cheapHash(JSON.stringify(alignmentBlocks)),
     // ...and a template: adding one to a fold just run reused the trunk without it, and the status line said it had been used.
-    templates: templates.map(({ chain, kind, source, text }) => [chain, kind, source, text === undefined ? null : cheapHash(text)]),
+    templates: templates.map((template) => af3TemplateKeyEntry(template, cheapHash)),
   });
   const cached = trunkCache?.key === trunkKey ? trunkCache.reusable : undefined;
   const reuse = cached !== undefined && cached.recycles <= recycles ? cached : undefined;
@@ -3360,7 +3370,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
       // it: a fold with a ligand or a modified residue has more tokens than
       // residues, so the archive's own fallback refused it.
       tokens: result.batch === undefined ? undefined
-        : tokenLayoutFrom(result.batch.asymId, result.batch.residueIndex),
+        : tokenLayoutFrom(result.batch.outputAsymId ?? result.batch.asymId, result.batch.residueIndex),
       ...foldContext,
     }, family);
     void rememberSessionWhenSettled(lastPrediction);
@@ -3547,6 +3557,10 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
  * syncModelControls exists to prevent, and a preset table is exactly the kind
  * of thing that gains a value on the page before it gains one in the code.
  */
+function preferredSteps(family, fallback) {
+  return ["ef2-fast-600m", "ef2-fast-300m"].includes(family) ? 200 : fallback;
+}
+
 function samplerPreset({ atomised = false, residues = 0 } = {}) {
   // 🔴 THE MODEL DECIDES THE MODE, NOT THE HIDDEN SELECT. Hiding a control does
   // not change its value - that is what put "unknown model esmfold2" in front
@@ -3561,7 +3575,7 @@ function samplerPreset({ atomised = false, residues = 0 } = {}) {
   // the symptom and not the cause.
   const chosen = document.getElementById("af3-count")?.value;
   const dial = chosen === undefined || chosen === ""
-    ? ESMFOLD2_COUNTS[mode]?.preferred ?? ESMFOLD2_COUNTS.diffusion.preferred
+    ? preferredSteps(chosenFamily(), ESMFOLD2_COUNTS[mode]?.preferred ?? ESMFOLD2_COUNTS.diffusion.preferred)
     : Number(chosen);
   // ...raised for a ligand or a modified residue, whose per-atom tokens eleven steps leave torn
   // (ESMFOLD2_ATOMISED_STEPS), and for a long input, whose backbone they leave short (ESMFOLD2_LONG_RESIDUES)
@@ -3745,8 +3759,8 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
   const trunkKey = JSON.stringify({
     family: chosenFamily(), chains, chainKinds, ligandCodes,
     // A modification changes what is folded, so a trunk cached for the plain
-    // chain is not this fold's.
-    modifications: modifications.map((one) => `${one.code}@${one.position}`),
+    // chain is not this fold's (and moving a modification across chains must miss too).
+    modifications: esmfold2ModificationKeys(modifications),
     // ...and so does a declared bond: `token_bonds` reaches the trunk's pair
     bonds: declaredBonds,
     loops: recycleCount() + 1,
@@ -4467,6 +4481,9 @@ async function foldOnBackend({ chains, chainKinds, ligandCodes, modifications,
   // said, and resolve it the way this page does.
   const { entities, controls } = formInputs();
   const request = { entities, controls };
+  if (entities.some(hasMappedTemplate)) {
+    throw new Error("Native template uploads cannot preserve explicit residue mappings");
+  }
   const label = MODEL_LABELS[family] ?? family;
   // 🔴 EVERY REMOTE FOLD IS A CUDA FOLD (remoteBackendChoice), HANDED THE JOB AS
   // AlphaFold 3 JSON, written by the same module that writes the archive's
@@ -5133,8 +5150,7 @@ async function fold(event) {
     for (const template of request.templates ?? []) {
       const kind = templateKind(template);
       const source = (template.source ?? "").trim();
-      const common = { chain: template.chain, spanChains: template.spanChains === true,
-                       origin: template.origin };
+      const common = templateSourceCommon(template);
       if (kind === "search") {
         // Resolved after the search, which is when the hits exist.
         templateSources.push({ ...common, auto: true });
@@ -5451,7 +5467,7 @@ async function fold(event) {
     // 🔴 THE RESUME DECISION COMES BEFORE THE OBJECT, because what the object
     // is rewound TO depends on it. These four were declared further down, next
     // to the model call that reads them; the key needs them here.
-    const { maxMsaSequences, maxExtraSequences } = maxMsaConfig();
+    const { maxMsaSequences, maxExtraSequences } = maxMsaConfig(templateSources.length > 0);
     // 🔴 THE GRAPH, NOT THE FAMILY. `multimer-2` is a delta on model_1 and runs
     // model_1's graph; asking whether its NAME is "multimer" sent it through
     // the monomer driver, which has no multimer template embedder and died in
@@ -5524,8 +5540,7 @@ async function fold(event) {
       // ...the SOURCE rather than the slot: the slot is megabytes of float and
       // the text plus the chain is what decides every one of them.
       template: af2Template === undefined ? null
-        : cheapHash(templateSources.map((source) =>
-          `${source.chain ?? ""}\u0000${source.text}\u0000${source.chainId ?? ""}`).join("\u0001")),
+        : cheapHash(af2TemplateKeyText(templateSources)),
     });
     // 🔴 AND A SWEEP IS NEVER A CONTINUATION. The cache holds ONE model's trunk
     // under a key naming that model, so resuming a five-model run would replay
@@ -6398,7 +6413,7 @@ async function readHandedFile(bytes, { name = "", textIs = "alignment" } = {}) {
     // says only `useStructureTemplate: true`, which reads back as "from the
     // search" - so an uploaded crystal came back as a search nobody asked for.
     // The archive carries the files and an index naming each one's chain.
-    const usedTemplates = templatesFromArchive(files);
+    const usedTemplates = archivedTemplates(files);
     if (usedTemplates.length > 0 && typeof loadedJob === "string"
         && !loadedJob.startsWith("job not loaded")) {
       const rows = entityList.read();
@@ -6407,12 +6422,15 @@ async function readHandedFile(bytes, { name = "", textIs = "alignment" } = {}) {
       rows.forEach((row, at) => {
         if (POLYMER_TYPES.includes(row.type)) for (let c = 0; c < row.copies; c += 1) rowOfChain.push(at);
       });
+      const uploads = new Map();
       for (const used of usedTemplates) {
         const row = rows[rowOfChain[used.chain]];
-        if (row?.type !== "protein") continue;
-        row.template = { kind: "upload", text: used.text, filename: used.filename,
-                         source: used.structureChain ?? "" };
+        if (row?.type !== "protein" || row.template?.mapping !== undefined) continue;
+        if (!uploads.has(row)) uploads.set(row, []);
+        uploads.get(row).push({ kind: "upload", text: used.text, filename: used.filename,
+          source: used.structureChain ?? "", ...(used.mapping === undefined ? {} : { mapping: used.mapping }) });
       }
+      for (const [row, templates] of uploads) restoreTemplateUploads(row, templates);
       entityList.set(rows);
       loadedJob += ` · ${usedTemplates.length} template${usedTemplates.length === 1 ? "" : "s"}`;
     }
@@ -6691,6 +6709,15 @@ function holdsAlignment(msas) {
   return (msas.unpaired ?? []).some((text) => typeof text === "string" && text !== "");
 }
 
+function archivedTemplates(files) {
+  const index = [...files.keys()].find(path => /^templates\/.*_templates\.json$/.test(path));
+  const entries = JSON.parse(files.get(index) ?? "[]").filter(t => files.has(t.file));
+  return templatesFromArchive(files).map((t, i) => {
+    const { mapping } = entries[i];
+    return mapping === undefined ? t : { ...t, mapping };
+  });
+}
+
 function archiveFor(pred, { includeAlignment = true } = {}) {
   // 🔴 WHAT IS ACTUALLY HELD DECIDES, NOT WHERE THE PREDICTION CAME FROM. This
   // read `pred.restored !== true`, from when a restored session never carried
@@ -6701,7 +6728,7 @@ function archiveFor(pred, { includeAlignment = true } = {}) {
   // for space still lands in the third state, correctly - see
   // js/fold/output/fold-archive.js.
   const holds = includeAlignment && holdsAlignment(pred.msas);
-  return buildFoldArchive({
+  const files = buildFoldArchive({
     stem: pred.stem,
     model: pred.model ?? "AlphaFold",
     settings: pred.settings,
@@ -6742,6 +6769,24 @@ function archiveFor(pred, { includeAlignment = true } = {}) {
         },
       },
   });
+  const name = safeJobName(pred.stem);
+  const index = `templates/${name}_templates.json`;
+  if (files.has(index) && pred.templates.some(t => t?.mapping !== undefined)) {
+    const entries = JSON.parse(files.get(index));
+    const templates = pred.templates.filter(t => t?.text);
+    entries.forEach((entry, i) => { entry.mapping = templates[i].mapping; });
+    files.set(index, JSON.stringify(entries, null, 1));
+  }
+  const summary = `${name}_summary_confidences_0.json`;
+  const { rankingScore, multimerScore, hasClash } = pred.confidence ?? {};
+  if (files.has(summary) && (rankingScore != null || hasClash != null)) {
+    const scores = JSON.parse(files.get(summary));
+    if (Number.isFinite(rankingScore)) scores.ranking_score = Math.round(rankingScore * 100) / 100;
+    else if (hasClash && multimerScore == null) delete scores.ranking_score;
+    if (hasClash != null) scores.has_clash = hasClash;
+    files.set(summary, JSON.stringify(scores, null, 2) + "\n");
+  }
+  return files;
 }
 
 element("download-all").addEventListener("click", async () => {

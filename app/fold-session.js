@@ -154,7 +154,8 @@ export function jobMeta({ stem, model, prediction, sequence, settings, entities,
     // the hit. `origin` is deliberately dropped: it carries the live fetch's
     // status, which is about a request that is long finished.
     templates: (prediction?.templates ?? []).map(
-      ({ text, chain, source }) => ({ text, chain, source })),
+      ({ text, chain, chainId, source, mapping }) => ({ text, chain, source,
+        ...(chainId === undefined ? {} : { chainId }), ...(mapping === undefined ? {} : { mapping }) })),
     // ...and everything `buildFoldArchive` reads, so "Download all" on a
     // restored session writes the same archive a live fold does.
     // 🔴 THE SUMMARY ONLY - THE MATRICES ARE ALREADY IN THE FRAMES. Storing
@@ -180,6 +181,8 @@ export function jobMeta({ stem, model, prediction, sequence, settings, entities,
       ptm: confidence.ptm,
       iptm: confidence.iptm,
       multimerScore: confidence.multimerScore,
+      rankingScore: confidence.rankingScore,
+      hasClash: confidence.hasClash,
       chainPairIptm: confidence.chainPairIptm,
       chainPtm: confidence.chainPtm,
       chainIptm: confidence.chainIptm,
@@ -333,7 +336,14 @@ export async function clearSession() {
   const db = await open();
   if (db === undefined) return false;
   return new Promise((resolve) => {
-    const transaction = db.transaction(STORE, "readwrite");
+    let transaction;
+    try {
+      transaction = db.transaction(STORE, "readwrite");
+    } catch {
+      db.close();
+      resolve(false);
+      return;
+    }
     transaction.oncomplete = () => { db.close(); resolve(true); };
     transaction.onerror = () => { db.close(); resolve(false); };
     transaction.onabort = () => { db.close(); resolve(false); };
