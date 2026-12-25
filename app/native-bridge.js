@@ -162,13 +162,18 @@ function installNativeStatus() {
   // the service lives, and a single attempt at load lost the race often enough
   // that the badge read "Colab runtime" with no card.
   let card = "";
+  let named = false;
   let releases = false;
   let place = "Remote runtime";
   let nativeOffered = null;
   const nameTheCard = async () => {
-    if (card !== "") return;
+    if (named) return;
     try {
-      const health = await (await fetch(door("/health"))).json();
+      const response = await fetch(door("/health"));
+      if (!response.ok) return;
+      const health = await response.json();
+      if (health.ok !== true) return;
+      named = true;
       const gpu = health.gpu ?? {};
       card = gpu.name ?? "";
       // 🔴 AND WHETHER DISCONNECT RELEASES THE MACHINE OR ONLY STOPS THE
