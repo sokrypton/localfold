@@ -111,14 +111,19 @@ for (const table of Object.keys(mine)) compare(table, mine[table], theirs[table]
 const cell = (v) => v === undefined ? "" : v === null ? "null" : typeof v === "boolean" ? String(v)
   : typeof v === "number" ? String(v) : typeof v === "string" ? `s:${v}`
   : Array.isArray(v) ? `[${v.join(", ")}]` : undefined;
-// Rows that exist natively only for a VARIANT colabfold-js does not have (cpp/featurise/variants.h: opendde_v2, helico):
+// Rows that exist natively only for a VARIANT colabfold-js does not have (cpp/featurise/variants.h: opendde_v2, helico, helixfold3):
 // a variant may override only a row its family states, so each base family states it false there. Here they are
 // held to exactly that - false for every family - which is what leaving them unset means to the web featuriser.
-const NATIVE_VARIANT_ROWS = ["emptyTemplateGapAll", "unknownMasked", "msaFree", "ccdIdealConformers"];
+const NATIVE_VARIANT_ROWS = ["emptyTemplateGapAll", "unknownMasked", "msaFree", "ccdIdealConformers",
+                             "helixfold3Conformers", "hf3EmptyTemplates", "hf3Features", "dedupeUnpairedMsa",
+                             // (helixfold3's network: its template features and the trunk and sampler conventions)
+                             "hf3TemplateFeatures", "relposSameResidue", "bf16TriAttBias", "templateMultichainMask",
+                             "seqIndexRope", "samplerGammaTokenCutoff"];
 const { families, rows } = native.dialects;
 for (const key of NATIVE_VARIANT_ROWS) {
   if (!(key in rows)) failures.push(`dialects.${key}: named a native variant row here, and native has no such row - delete it`);
-  else if (rows[key].some((c) => c !== "false")) failures.push(`dialects.${key}: a base family states it natively (${rows[key]}), so colabfold-js must too`);
+  // (samplerGammaTokenCutoff is a number whose unset value is null; every other row here is a boolean and must read false)
+  else if (rows[key].some((c) => c !== "false" && !(c === "null" && key === "samplerGammaTokenCutoff"))) failures.push(`dialects.${key}: a base family states it natively (${rows[key]}), so colabfold-js must too`);
 }
 for (const [i, family] of families.entries()) {
   const d = DIALECTS[family];
