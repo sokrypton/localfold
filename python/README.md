@@ -130,3 +130,85 @@ Set `LOCALFOLD_TEST_NATIVE` to the built featurizer and `LOCALFOLD_TEST_CCD` to
 also use the JAX adapter and AtomWorks in the test environment; set
 `LOCALFOLD_TEST_FEATURISERS` to enable them. These checks complement GPU inference
 and chemistry qualification; they do not establish cross-model accuracy parity.
+
+### Optional AtomWorks matrix
+
+[35 reproducible assemblies and setup](https://github.com/sokrypton/colabfold-jax/pull/41)
+live in the companion JAX test suite. Follow its `dev/atomworks_matrix/README.md`
+through the build step and keep the environment variables exported. Use the
+same Python 3.12 environment for pytest, NumPy and Biotite. Set `JAX_TREE` to the
+checkout containing the fixture builder. The native CPU test reads the resulting
+CIFs directly and never calls JAX or loads checkpoints.
+
+The two retinal checks require the [annotated AF3 ligand fix](https://github.com/sokrypton/colabfold-cpp/pull/50).
+With the older pinned parser they expose a spurious O1 token. To verify a build
+of the fix, point `LOCALFOLD_TEST_NATIVE` at that build's `featurise` binary.
+
+From the LocalFold repository root on Linux, with submodules initialized, run
+
+```bash
+(cd cuda && bash build.sh featurise)
+export LOCALFOLD_TEST_NATIVE="$PWD/cuda/cpp/featurise/featurise"
+export LOCALFOLD_TEST_CCD="$LIBCIFPP_DATA_DIR/components.cif"
+export PYTHONPATH="$PWD/python:$JAX_TREE"
+"$JAX_TREE/.venv/bin/python" -m pytest -q python/tests/check_atomworks_matrix.py
+```
+
+The current 20 models × 35 inputs give 323 feature exports and 377 required
+refusals. A refusal must exit with status 1 and identify the expected unsupported
+feature. Both preparation and export can reject an input. Successful cases
+check indexing, topology, chain numbering, template coordinates and packed
+tensor ranges. Large binary files are discarded after each test. The suite is
+explicitly invoked so ordinary pytest discovery stays small.
+
+An additional 20 tests use the companion builder's `crops/context.cif`.
+They check a 31-residue two-chain crop, including full-sequence row offsets
+for ESM-C and ESM2. These require a build with the
+[context reader](https://github.com/sokrypton/colabfold-cpp/pull/49).
+
+Use the replay helper from [colabfold-jax #41](https://github.com/sokrypton/colabfold-jax/pull/41).
+The prediction tests read saved `<case>/<case>_model.cif` files and the
+adjacent `<case>_model.cif.json` written by the collector. Before scoring,
+they check the CUDA engine, model, case, seed and SHA-256 digests of the
+input, output and any alignment. This catches swapped crop files, too.
+Missing predictions fail. For older files with no metadata, set
+`FOLD_MATRIX_ALLOW_UNVERIFIED=1` to run geometry checks with a warning.
+Existing metadata must still match. No worker, weights or GPU are needed
+for replay.
+
+The offline reader also accepts `.mmcif` and `.bcif`, plus `.gz`, `.gzip`,
+`.xz` and `.zst` on any of the three formats. Keep a single file per stem.
+Append `.json` to its complete filename, for example
+`bare/bare_model.cif.gz.json`. The digests cover the stored bytes.
+The native generator still uses the original annotated `.cif` fixtures.
+
+```bash
+export FOLD_MATRIX_MODEL=alphafold3
+export FOLD_MATRIX_OUTPUT=/path/to/saved/candidates
+"$JAX_TREE/.venv/bin/python" -m pytest -q python/tests/check_native_folds.py \
+  --junitxml="$FOLD_MATRIX_OUTPUT/quality.xml" -o junit_family=legacy
+```
+
+For optional generation outside pytest use a compatible GPU and matching
+port binaries. Set `LOCALFOLD_BIN` for a custom binary directory, and
+`ESM_WEIGHTS` or `ESMC_WEIGHTS` when needed for the selected port.
+
+```bash
+export FOLD_MATRIX_MODEL=alphafold3
+export FOLD_MATRIX_WEIGHTS=/path/to/native/weights
+export FOLD_MATRIX_OUTPUT="$(mktemp -d)"
+"$JAX_TREE/.venv/bin/python" python/tests/generate_native_folds.py
+```
+
+Set `FOLD_MATRIX_CROPS=1` to run or replay only the two dimer controls,
+`context` and `bare`, with and without the full chain context, respectively.
+
+For a comparison to FastPLMs on `esmfold2_lm300m` or `esmfold2_lm600m`,
+add `--fastplms-reference` to the standalone generation command. It sets
+`--lm-dropout=0.0`, matching the experimental checkpoint configuration.
+The default CUDA command follows Biohub's processor and retains LM dropout
+on builds with [CUDA #67](https://github.com/sokrypton/colabfold-cuda/pull/67).
+Earlier builds use zero on these models and reject the explicit flag. Run
+those builds without the switch. Record the effective dropout, seed, number
+of passes, sampling steps and sample count before comparing manifests.
+Use separate output directories for controls and default runs.
