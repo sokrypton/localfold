@@ -31,6 +31,7 @@ LOCALFOLD_WEIGHTS_DIR.
 """
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -38,6 +39,53 @@ import subprocess
 import sys
 import time
 import traceback
+
+def numbering_job(job):
+    """Validate optional residueNumbering/modelResidueNumbering maps on a job dict (or non-empty job list)."""
+    if isinstance(job, list) and job:
+        job = job[0]
+    if not isinstance(job, dict):
+        raise ValueError("expected a job object or a non-empty list of jobs")
+    for key in ("residueNumbering", "modelResidueNumbering"):
+        numbering = job.get(key, {})
+        if not isinstance(numbering, dict):
+            raise ValueError(f"{key} must be an object")
+        for chain, values in numbering.items():
+            if not isinstance(values, list) or any(not isinstance(v, int) or isinstance(v, bool) for v in values):
+                raise ValueError(f"{key} for {chain} must be a list of integers")
+            if len(set(values)) != len(values):
+                raise ValueError(f"duplicate residue numbers in {key} for {chain}")
+    author = job.get("residueNumbering", {})
+    model = job.get("modelResidueNumbering", {})
+    for chain in author.keys() & model.keys():
+        if len(author[chain]) != len(model[chain]):
+            raise ValueError(f"inconsistent residue numbering for {chain}")
+    return job
+
+
+def author_ids(job, chains, residues):
+    """Translate raw ESMFold2 model positions to authored residue numbers before publishing scores."""
+    job = numbering_job(job)
+    author = job.get("residueNumbering", {})
+    model = job.get("modelResidueNumbering", {})
+    if not (author or model):
+        return residues
+    if len(chains) != len(residues):
+        raise ValueError("token chain and residue counts differ")
+    maps = {}
+    for chain in author.keys() | model.keys():
+        positions = model.get(chain)
+        labels = author.get(chain)
+        dense = range(1, len(labels if positions is None else positions) + 1)
+        if positions is None:
+            positions = dense
+        if labels is None:
+            labels = dense
+        maps[chain] = dict(zip(positions, labels))
+    try:
+        return [maps[c][r] if c in maps else r for c, r in zip(chains, residues)]
+    except KeyError as error:
+        raise ValueError(f"unknown model residue {error.args[0]}") from error
 
 # the checkout (python/localfold/ is two below it) - or, installed, whatever `localfold serve` says
 REPO = os.environ.get("LOCALFOLD_REPO") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -337,11 +385,16 @@ def protein_chain_count(job_json):
                for e in spec.get("sequences", []) if "protein" in e)
 
 
-def pdb_atoms(pdb):
+def pdb_atoms(pdb, chain_ids=None):
     atoms = []
     for line in pdb.splitlines():
         if line.startswith(("ATOM", "HETATM")) and len(line) >= 66:
             atoms.append({"chain": line[21].strip(), "res": line[22:26].strip(), "b": float(line[60:66])})
+    if chain_ids is not None:
+        if len(chain_ids) != len(atoms):
+            raise ValueError("atom_chain_ids count differs from PDB atom count")
+        for atom, chain in zip(atoms, chain_ids):
+            atom["chain"] = chain
     return atoms
 
 
@@ -586,6 +639,276 @@ def streaming(job):
     return job.get("frames", True) is not False
 
 
+def _template_asked(template):
+    """Whether a validated entity template dict actually requests a structure (mirrors js/fold/input/entities.js)."""
+    if not isinstance(template, dict):
+        return False
+    kind = template.get("kind")
+    if kind in (None, "none"):
+        return False
+    if kind == "search":
+        return True
+    if kind == "upload":
+        return bool(template.get("text"))
+    if kind in ("pdb", "afdb"):
+        return bool((template.get("source") or "").strip())
+    return False
+
+
+def _validate_bioemu2(job, controls):
+    """Validate BioEmu2 mode, sampler, propagation frame and lag before any WORK directory changes."""
+    choice = controls.get("bioemu2-mode") or "structure"
+    sampler = controls.get("bioemu2-sampler") or "edm"
+    if sampler not in ("edm", "edm_gd", "edm_fk", "edm_fkc"):
+        raise Refused(f"BioEmu2 sampler {sampler}: edm, edm_gd, edm_fk or edm_fkc")
+    frame = None
+    lag = None
+    steps = None
+    if choice == "propagate":
+        raw = controls.get("bioemu2-propagation-steps", 1)
+        try:
+            steps = int(raw) if type(raw) in (int, str) else 0
+        except (TypeError, ValueError):
+            steps = 0
+        if steps < 1:
+            raise Refused("bioemu2-propagation-steps must be a positive integer")
+        if steps > 1 and sampler in ("edm_fk", "edm_fkc"):
+            raise Refused(f"BioEmu2 {sampler} supports only one propagation step")
+        frame = job.get("bioemu2Frame")
+        if not frame or not isinstance(frame, str):
+            raise Refused("propagation starts from a structure of this same input - fold it with BioEmu2 first, or"
+                          " upload a PDB of it")
+        raw_lag = controls.get("bioemu2-lag")
+        try:
+            lag = 1.0 if raw_lag in (None, "") else (float("nan") if isinstance(raw_lag, bool) else float(raw_lag))
+        except (TypeError, ValueError):
+            lag = float("nan")
+        if not (math.isfinite(lag) and lag > 0):
+            raise Refused("the propagation lag must be a positive number of nanoseconds")
+    return choice, sampler, frame, lag, steps
+
+
+def _is_nonneg_int_list(values):
+    """Whether `values` is a JSON list of non-negative 32-bit integers (excluding booleans)."""
+    return (isinstance(values, list)
+            and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0x7FFFFFFF for v in values))
+
+
+def _validate_inline_template(template):
+    """Validate one inline protein template entry from an AlphaFold 3 job JSON."""
+    if not isinstance(template, dict):
+        raise Refused("the fold request job JSON has invalid protein templates")
+    if template.get("mmcifPath") is not None:
+        raise Refused("the fold request job JSON protein template mmcifPath is not supported - inline mmcif instead")
+    mmcif = template.get("mmcif")
+    if not isinstance(mmcif, str) or not mmcif.strip():
+        raise Refused("the fold request job JSON protein template mmcif must be a non-empty string")
+    has_query = "queryIndices" in template
+    has_template = "templateIndices" in template
+    if has_query or has_template:
+        if not (has_query and has_template):
+            raise Refused("the fold request job JSON protein template queryIndices and templateIndices must both"
+                          " be provided")
+        q_idx = template["queryIndices"]
+        raw_t_idx = template["templateIndices"]
+        # AlphaFold < 3.0.4 wrote an empty map as `templateIndices: null`, which pairs with `queryIndices: []`.
+        t_idx = [] if raw_t_idx is None and isinstance(q_idx, list) and len(q_idx) == 0 else raw_t_idx
+        if not (_is_nonneg_int_list(q_idx) and _is_nonneg_int_list(t_idx) and len(q_idx) == len(t_idx)):
+            raise Refused("the fold request job JSON protein template queryIndices and templateIndices must be"
+                          " equal-length lists of non-negative integers")
+
+
+def _validate_fold_request(job):
+    """Validate every fold request field strictly before WORK is touched, returning the parsed inputs."""
+    if not isinstance(job, dict):
+        raise Refused("the fold request must be a JSON object")
+    controls = job.get("controls")
+    if controls is None:
+        controls = {}
+    elif not isinstance(controls, dict):
+        raise Refused("the fold request controls must be a JSON object")
+    family = job.get("family") or controls.get("model-family", "af3")
+    if not isinstance(family, str):
+        raise Refused("the fold request family must be a string")
+    family = {"esmfold2_lm600m": "ef2-fast-600m", "esmfold2_lm300m": "ef2-fast-300m",
+              "protenix_v2": "protenix2"}.get(family, family)
+    # 🔴 AF2's FAMILY CARRIES ITS MODEL NUMBER (the page resolves the number box into `monomer-2`,
+    # `multimer-5`): models 2-5 are published as deltas on model 1 and read as the page reads them
+    # (common.cuh's loadBundle --delta, bit-exact against js/shared/bundles/delta-tensor-store.js)
+    base, _, number = family.partition("-")
+    af2_model = 1
+    if base in ("monomer", "multimer"):
+        # (the family names models 2-5; model 1's is the bare family, and its af2Model may read "all" - the page's
+        # "All 5" sends `monomer` for model 1 with the row's own value, which int() refused: the sweep's first job failed)
+        chosen = str(controls.get("af2Model") or "1")
+        af2_model = int(number) if number.isdigit() else int(chosen) if chosen.isdigit() else 1
+        if not 1 <= af2_model <= 5:
+            raise Refused(f"AlphaFold 2 has models 1 to 5, not {af2_model}")
+        family = base
+    if family in ("protenix1", "protenix_v1"):
+        raise Refused(f"{family} is unavailable. Only protenix2 is supported")
+    if family in AF3_FAMILIES:
+        port = "af3"
+    elif family in ("monomer", "multimer"):
+        port = "af2"
+    elif family in ("ef2-fast-600m", "ef2-fast-300m", "ef2-fast", "ef2", "ef2.1-fast", "ef2.1"):
+        port = "ef2"          # (ef2-fast and ef2: biohub's released two, on ESM-C 6B; ef2.1-fast and ef2.1 their 2.1)
+    elif family == "bioemu2":
+        port = "bioemu2"
+    else:
+        raise Refused(f"the {NATIVE_NAME} backend has no port of {family!r} (it folds the AF3 lineage, AlphaFold 2,"
+                      " ESMFold2 and BioEmu2)")
+    # one sampler: a job from an older page that still asks for Flow is refused by name, not folded otherwise
+    if controls.get("af3-mode", "diffusion") != "diffusion":
+        raise Refused("Flow was removed - every fold samples with diffusion now (js/docs/AF3.md, \"Flow removed\")")
+    job_text = job.get("job")
+    if not isinstance(job_text, str) or not job_text.strip():
+        raise Refused("the fold request is missing its job JSON")
+    try:
+        spec = json.loads(job_text)
+    except ValueError as cause:
+        raise Refused(f"the fold request job JSON is invalid: {cause}") from cause
+    if isinstance(spec, list):
+        if not spec:
+            raise Refused("the fold request job JSON is empty")
+        spec = spec[0]
+    if not isinstance(spec, dict):
+        raise Refused("the fold request job JSON must be a JSON object")
+    if port == "ef2":
+        try:
+            numbering_job(spec)
+        except ValueError as cause:
+            raise Refused(str(cause)) from cause
+    sequences = spec.get("sequences", [])
+    if not isinstance(sequences, list) or not all(isinstance(entry, dict) for entry in sequences):
+        raise Refused("the fold request job JSON has invalid sequences")
+    for entry in sequences:
+        for kind in ("protein", "dna", "rna"):
+            if kind in entry:
+                body = entry[kind]
+                if not isinstance(body, dict) or not isinstance(body.get("sequence"), str):
+                    raise Refused(f"the fold request job JSON has an invalid {kind} chain")
+                for path_field in ("unpairedMsaPath", "pairedMsaPath"):
+                    if body.get(path_field) is not None:
+                        raise Refused(f"the fold request job JSON {kind} {path_field} is not supported -"
+                                      " inline the alignment instead")
+                for msa_field in ("unpairedMsa", "pairedMsa"):
+                    msa_val = body.get(msa_field)
+                    if msa_val is not None and not isinstance(msa_val, str):
+                        raise Refused(f"the fold request job JSON {kind} {msa_field} must be a string")
+                if kind == "protein" and "templates" in body and body["templates"] is not None:
+                    inline_templates = body["templates"]
+                    if not isinstance(inline_templates, list):
+                        raise Refused("the fold request job JSON has invalid protein templates")
+                    for tpl in inline_templates:
+                        _validate_inline_template(tpl)
+    if "entities" in job:
+        entities = job["entities"]
+        if not isinstance(entities, list) or not all(isinstance(entity, dict) for entity in entities):
+            raise Refused("the fold request entities must be a list of objects")
+    else:
+        entities = []
+    for entity in entities:
+        templates = entity.get("templates", [])
+        if not isinstance(templates, list):
+            raise Refused("the fold request entity templates must be a list")
+        if entity.get("template") is not None:
+            templates = [entity["template"], *templates]
+        for template in templates:
+            if not isinstance(template, dict):
+                raise Refused("the fold request entity template must be a JSON object")
+            tpl_kind = template.get("kind")
+            if tpl_kind is not None and not isinstance(tpl_kind, str):
+                raise Refused("the fold request entity template kind must be a string")
+            for field in ("source", "text", "filename"):
+                val = template.get(field)
+                if val is not None and not isinstance(val, str):
+                    raise Refused(f"the fold request entity template {field} must be a string")
+            if (tpl_kind is None or _template_asked(template)) and any(
+                    template.get(k) is not None for k in ("mapping", "queryIndices", "templateIndices")):
+                raise Refused("native template uploads cannot preserve explicit residue mappings")
+    schedule = job.get("schedule")
+    if schedule is not None and not isinstance(schedule, dict):
+        raise Refused("the fold request schedule must be a JSON object")
+    proteins = protein_chain_count(job_text)
+    # (ESMFold2's experimental tier reads no alignment; the released Fast reads its profile, Full encodes it)
+    mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast", "ef2.1", "ef2.1-fast") else "none"
+    if mode not in ("none", "search", "paste", "upload"):
+        raise Refused(f"the {NATIVE_NAME} backend does not know the MSA mode {mode!r}")
+    msas = None
+    if mode in ("paste", "upload"):
+        if mode == "paste":
+            msa_text = controls.get("msa-text")
+            if msa_text is not None and not isinstance(msa_text, str):
+                raise Refused("the fold request msa-text must be a string")
+            msas = {"merged": msa_text or ""}
+        else:
+            raw_msas = job.get("msas")
+            if raw_msas is None:
+                msas = {}
+            elif not isinstance(raw_msas, dict):
+                raise Refused("the fold request msas must be a JSON object")
+            else:
+                msas = raw_msas
+        merged = msas.get("merged")
+        if merged is not None and not isinstance(merged, str):
+            raise Refused("the fold request merged MSA must be a string")
+        if merged and not merged.strip():
+            raise Refused("the fold request merged MSA must not be empty")
+        unpaired = msas.get("unpaired")
+        if unpaired is not None and (not isinstance(unpaired, list)
+                                     or not all(t is None or isinstance(t, str) for t in unpaired)):
+            raise Refused("the fold request unpaired MSAs must be a list of strings")
+        paired = msas.get("paired")
+        if paired is not None and (not isinstance(paired, list)
+                                   or not all(t is None or isinstance(t, str) for t in paired)):
+            raise Refused("the fold request paired MSAs must be a list of strings")
+        if not merged and not any(isinstance(t, str) and t.strip() for t in (unpaired or [])):
+            raise Refused(f"the MSA mode is {mode!r} but no alignment came with the job")
+        if mode == "upload":
+            if merged and (any(unpaired or []) or any(paired or [])):
+                raise Refused("the fold request cannot supply both a merged alignment and per-chain uploaded alignments")
+            if not merged:
+                if not unpaired or not all(isinstance(t, str) and t.strip() for t in unpaired):
+                    raise Refused("every uploaded per-chain unpaired alignment must be a non-empty string")
+                if len(unpaired) > proteins:
+                    raise Refused(f"too many uploaded unpaired alignments ({len(unpaired)}) for {proteins} protein chain(s)")
+                if len(unpaired) > 1 and len(unpaired) != proteins:
+                    raise Refused(f"{len(unpaired)} uploaded unpaired alignments for {proteins} protein chain(s)")
+                if paired is not None and len(paired) > proteins:
+                    raise Refused(f"too many uploaded paired alignments ({len(paired)}) for {proteins} protein chain(s)")
+                if paired is not None and any(paired):
+                    if not all(isinstance(t, str) and t.strip() for t in paired):
+                        raise Refused("every uploaded per-chain paired alignment must be a non-empty string")
+                    if len(paired) != proteins or len(unpaired) != proteins:
+                        raise Refused(f"{len(paired)} uploaded paired alignments for {proteins} protein chain(s)")
+    asked_templates = [entity["template"] for entity in entities
+                       if entity.get("type") == "protein" and _template_asked(entity.get("template"))]
+    if asked_templates and port == "ef2":
+        raise Refused("ESMFold2 takes no template")
+    if asked_templates and port == "bioemu2":
+        raise Refused("BioEmu2 takes no template")
+    if asked_templates and port == "af2" and family == "monomer" and af2_model > 2:
+        raise Refused(f"AlphaFold 2's model {af2_model} has no template embedder (models 3, 4 and 5 are"
+                      " template-free) - pick model 1 or 2, or drop the template")
+    if any(t.get("kind") == "search" for t in asked_templates) and mode != "search":
+        raise Refused("a template from the MSA search needs an MSA search: set the MSA to search, or name a"
+                      " structure instead")
+    if port == "bioemu2":
+        _validate_bioemu2(job, controls)
+        if mode == "search" and not protein_sequences(job_text):
+            raise Refused("an MSA search needs a protein chain")
+    elif port == "ef2":
+        if mode == "search" and proteins > 1:
+            raise Refused(f"ESMFold2's MMseqs2 search here takes one protein chain, and this job has {proteins} -"
+                          " upload an alignment a chain, or fold it single sequence")
+        if msas is not None and msas.get("merged") and proteins > 1:
+            raise Refused("ESMFold2 reads one alignment a protein chain, and this is one merged alignment over"
+                          f" {proteins} - upload an alignment a chain")
+    residues = sum(len(chain) for chain in polymer_chains(job_text))
+    return controls, family, port, af2_model, job_text, entities, mode, msas, residues
+
+
 class Worker:
     # 🔴 SEVERAL MODELS MAY STAY ON THE CARD, WHILE THERE IS ROOM. A change of model paid its server's start
     # (0.3-0.56 s on an A100 - the context, the weights) and a first fold in a fresh process; idle, the three
@@ -624,35 +947,8 @@ class Worker:
         return server
 
     def fold(self, job):
-        controls = job.get("controls", {})
-        family = job.get("family") or controls.get("model-family", "af3")
-        # 🔴 AF2's FAMILY CARRIES ITS MODEL NUMBER (the page resolves the number box into `monomer-2`,
-        # `multimer-5`): models 2-5 are published as deltas on model 1 and read as the page reads them
-        # (common.cuh's loadBundle --delta, bit-exact against js/shared/bundles/delta-tensor-store.js)
-        base, _, number = family.partition("-")
-        af2_model = 1
-        if base in ("monomer", "multimer"):
-            # (the family names models 2-5; model 1's is the bare family, and its af2Model may read "all" - the page's
-            # "All 5" sends `monomer` for model 1 with the row's own value, which int() refused: the sweep's first job failed)
-            chosen = str(controls.get("af2Model") or "1")
-            af2_model = int(number) if number.isdigit() else int(chosen) if chosen.isdigit() else 1
-            if not 1 <= af2_model <= 5:
-                raise Refused(f"AlphaFold 2 has models 1 to 5, not {af2_model}")
-            family = base
-        if family in AF3_FAMILIES:
-            port = "af3"
-        elif family in ("monomer", "multimer"):
-            port = "af2"
-        elif family in ("ef2-fast-600m", "ef2-fast-300m", "ef2-fast", "ef2", "ef2.1-fast", "ef2.1"):
-            port = "ef2"          # (ef2-fast and ef2: biohub's released two, on ESM-C 6B; ef2.1-fast and ef2.1 their 2.1)
-        elif family == "bioemu2":
-            port = "bioemu2"
-        else:
-            raise Refused(f"the {NATIVE_NAME} backend has no port of {family!r} (it folds the AF3 lineage, AlphaFold 2,"
-                          " ESMFold2 and BioEmu2)")
-        # one sampler: a job from an older page that still asks for Flow is refused by name, not folded otherwise
-        if controls.get("af3-mode", "diffusion") != "diffusion":
-            raise Refused("Flow was removed - every fold samples with diffusion now (js/docs/AF3.md, \"Flow removed\")")
+        controls, family, port, af2_model, job_text, entities, mode, msas, residues = _validate_fold_request(job)
+
         emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · reading the job")
         if port == "af2" and self.sweep and self.sweep["key"] == sweep_key(job) and af2_model in self.sweep["results"]:
             return self.replay(job, family, port, af2_model)
@@ -665,27 +961,22 @@ class Worker:
         log = []
         job_path = os.path.join(WORK, "job.json")
         with open(job_path, "w") as handle:
-            handle.write(job["job"])
+            handle.write(job_text)
         request_path = os.path.join(WORK, "request.json")
         with open(request_path, "w") as handle:
-            json.dump({"entities": job.get("entities", [])}, handle)
-
-        residues = sum(len(chain) for chain in polymer_chains(job["job"]))
-        # the alignment, as the page's MSA row asked for it
-        # (ESMFold2's experimental tier reads no alignment; the released Fast reads its profile, Full encodes it)
-        mode = controls.get("msa-mode", "none") if port != "ef2" or family in ("ef2", "ef2-fast", "ef2.1", "ef2.1-fast") else "none"
+            json.dump({"entities": entities}, handle)
+        # write the validated alignment into WORK
         flags, a3m = [], None
         if mode == "search":
             flags.append("--search")
         elif mode in ("paste", "upload"):
-            msas = {"merged": controls.get("msa-text") or ""} if mode == "paste" else (job.get("msas") or {})
             if msas.get("merged"):
                 path = os.path.join(WORK, "msa.a3m")
                 with open(path, "w") as handle:
                     handle.write(msas["merged"])
                 flags.append(f"--a3m={path}")
                 a3m = msas["merged"]
-            elif any(msas.get("unpaired") or []):
+            else:
                 paths = {"unpaired": [], "paired": []}       # (merged by each exporter as the page merges them)
                 for side in paths:
                     for index, text in enumerate(msas.get(side) or []):
@@ -696,16 +987,12 @@ class Worker:
                 flags.append("--a3m=" + ",".join(paths["unpaired"]))
                 if any(msas.get("paired") or []):
                     flags.append("--paired-a3m=" + ",".join(paths["paired"]))
-            else:
-                raise Refused(f"the MSA mode is {mode!r} but no alignment came with the job")
-        elif mode != "none":
-            raise Refused(f"the {NATIVE_NAME} backend does not know the MSA mode {mode!r}")
 
         dev("reading the job", (time.time() - started) * 1000, begin=started)
         # the templates, resolved by the page's own code - where a row asks for one (templateKind: a row's
         # template with no kind, or "none", is no template; a Node start is 0.13 s of a 0.5 s warm fold)
         templates = []
-        if any((entity.get("template") or {}).get("kind") not in (None, "none") for entity in job.get("entities", [])):
+        if any((entity.get("template") or {}).get("kind") not in (None, "none") for entity in entities):
             at = time.time()
             templates = json.loads(featurise([featuriser("resolve-templates"), request_path, os.path.join(WORK, "templates")],
                                              "resolving the templates", log).strip().splitlines()[-1] or "[]")
@@ -772,9 +1059,10 @@ class Worker:
             if steps:
                 # ...the page's floor: a modified residue's atoms stay compressed below sixteen steps (app.js)
                 spec = json.loads(job["job"])
-                spec = spec[0] if isinstance(spec, list) else spec
-                modified = any(body.get("modifications") for entry in spec.get("sequences", [])
-                               for body in entry.values() if isinstance(body, dict))
+                spec = spec[0] if isinstance(spec, list) and spec else spec
+                modified = isinstance(spec, dict) and any(
+                    body.get("modifications") for entry in spec.get("sequences", [])
+                    for body in entry.values() if isinstance(body, dict))
                 steps = max(steps, 16) if modified else steps
                 fold.append(f"--steps={steps}")
             if recycles not in (None, ""):
@@ -805,7 +1093,7 @@ class Worker:
                 key = ("af2", family, af2_model)
                 server = self.server_for(key, lanes[0], residues)
             export = [featuriser("af2-featurise"), inputs, f"--bundle={bundle}", f"--job={job_path}",
-                      f"--max-msa={508 if requested == 512 else requested}", f"--max-extra={extra}", f"--seed={seed}", *flags]
+                      f"--max-msa={508 if templates and requested == 512 else requested}", f"--max-extra={extra}", f"--seed={seed}", *flags]
             if recycles not in (None, ""):
                 export.append(f"--recycles={int(recycles)}")
             at = time.time()
@@ -856,9 +1144,7 @@ class Worker:
             # floor for per-atom tokens - a ligand or a modified residue is torn at 11 steps and whole at 45 - and for
             # a long input, whose backbone 11 steps leave short (ESMFOLD2_LONG_RESIDUES)
             # (js/fold/esmfold2/model.js, ESMFOLD2_ATOMISED_STEPS) - applied here too, for a job no page sent
-            steps = int((job.get("schedule") or {}).get("steps") or 0)
-            if atomised_job(job["job"]) or job_residues(job["job"]) > ESMFOLD2_LONG_RESIDUES:
-                steps = max(steps or ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS)
+            steps = _ef2_steps(job, family)
             if steps:
                 fold.append(f"--steps={steps}")
             total = 0
@@ -956,26 +1242,40 @@ class Worker:
         """One streamed result of a fold, as it lands (or replayed from the sweep): its events to the page."""
         tag = re.search(r"(\d+)-of-(\d+)", name)
         if name.startswith("pass-") and name.endswith(".pdb"):
+            if tag is None:
+                return
             index, passes = int(tag.group(1)), int(tag.group(2))
-            emit("frame", open(path).read())
-            emit_scores(json.load(open(path[:-4] + ".json")), os.path.join(os.path.dirname(path), f"pae-{tag.group(0)}.u8"), passes)
+            if passes <= 0:
+                return
+            with open(path) as handle:
+                emit("frame", handle.read())
+            with open(path[:-4] + ".json") as handle:
+                emit_scores(json.load(handle), os.path.join(os.path.dirname(path), f"pae-{tag.group(0)}.u8"), passes)
             emit("progress", 0.15 + 0.85 * (index + 1) / passes)
             emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · pass {index + 1}/{passes}")
         elif name.startswith("contacts-"):
+            if tag is None:
+                return
             index, passes = int(tag.group(1)), int(tag.group(2))
+            if passes <= 0:
+                return
             emit_contacts(path, index, passes)
             if port != "af2":
                 emit("progress", 0.15 + 0.15 * (index + 1) / passes)
                 emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · trunk pass {index + 1}/{passes}")
         elif name.startswith("frame-"):
             # frame-SSSS.pdb (af3, its step count the job's) or frame-SSSS-NNNN.pdb (ef2)
-            step = int(name[6:10])
-            steps = int(name[11:15]) if name[10] == "-" else total
+            matched = re.match(r"frame-(\d+)(?:-(\d+))?\.pdb$", name)
+            if matched is None:
+                return
+            step = int(matched.group(1))
+            steps = int(matched.group(2)) if matched.group(2) is not None else total
             # 🔴 THE JOB'S STEP COUNT IS A LOWER BOUND, NOT THE COUNT: a model's schedule tail can add a step
             # (IntelliFold-2's scheduleTail 3, AF3's levels then a 0 - cuda/af3/src/sampler.cuh), so its 26th
             # frame of 25 steps read 1.028 and the bar went backwards to the result's 1.0
             steps = max(steps, step) if steps else steps
-            emit("frame", open(path).read())     # (superposed onto the first by the binary's writer)
+            with open(path) as handle:
+                emit("frame", handle.read())     # (superposed onto the first by the binary's writer)
             if steps:
                 emit("progress", 0.3 + 0.7 * step / steps)
                 emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · diffusion {step}/{steps}")
@@ -1001,21 +1301,16 @@ class Worker:
         count, its contacts, its propagation (the starting frame the page sends with the job, `bioemu2Frame`) and its
         sampler (edm, or the steered edm_gd / edm_fk)."""
         family = "bioemu2"
+        choice, sampler, frame, lag, propagation_steps = _validate_bioemu2(job, controls)
         at = time.time()
         weights = model_weights("bioemu2", log)
         dev("the weights on disk (fetched if missing)", (time.time() - at) * 1000, begin=at)
         key = ("bioemu2", family)
         server = self.server_for(key, [binary("bioemu2"), "-", f"--weights={weights[0]}", "--fast"], residues)
-        choice = controls.get("bioemu2-mode") or "structure"
         export = [featuriser("bioemu2-featurise"), os.path.join(WORK, "in"), f"--job={job_path}",
                   f"--mode={'equilibrium' if choice == 'propagate' else choice}", *max_msa_override(controls)]
         # the sampler (the page's bioemu2-sampler): edm, or the steered edm_gd / edm_fk / edm_fkc, which read the steering tables
         # the featuriser writes when asked, and the potentials the page hands over as text (bioemu2Potentials)
-        sampler = controls.get("bioemu2-sampler") or "edm"
-        if sampler not in ("edm", "edm_gd", "edm_fk", "edm_fkc"):
-            raise Refused(f"BioEmu2 sampler {sampler}: edm, edm_gd, edm_fk or edm_fkc")
-        if sampler != "edm" and choice == "propagate":
-            raise Refused("BioEmu2 propagation runs unsteered here; use the edm sampler to propagate")
         if sampler != "edm":
             export.append("--steering")
         # the page's Contact rows, as BioEmu2's Contact list (js/fold/bioemu2/model.js bioemu2ContactsFromRows) - the job's
@@ -1028,18 +1323,11 @@ class Worker:
                 handle.write(contacts)
             export.append(f"--contacts={path}")
         if choice == "propagate":
-            frame = job.get("bioemu2Frame")
-            if not frame:
-                raise Refused("propagation starts from a structure of this same input - fold it with BioEmu2 first, or"
-                              " upload a PDB of it")
             path = os.path.join(WORK, "frame.pdb")
             with open(path, "w") as handle:
                 handle.write(frame)
-            lag = controls.get("bioemu2-lag") or 1
-            if not float(lag) > 0:
-                raise Refused("the propagation lag must be a positive number of nanoseconds")
             export += [f"--propagate-from={path}", f"--lag-ns={lag}",
-                       f"--propagation-steps={max(1, int(controls.get('bioemu2-propagation-steps') or 1))}"]
+                       f"--propagation-steps={propagation_steps}"]
         # the alignment: the page's paste or upload as it hands them over; a search through the native MMseqs2 client,
         # each protein chain's unpaired and paired rows kept apart (msa-search), as BioEmu2's Boltz-1 MSA reads them
         if "--search" in flags:
@@ -1090,7 +1378,12 @@ class Worker:
         summary = json.load(open(f"{stem}_summary_confidences.json"))
         chain_ids = confidences["token_chain_ids"]
         res_ids = confidences["token_res_ids"]
-        plddt = confidences.get("token_plddts") or ([0] if port == "bioemu2" else token_plddt(pdb_atoms(pdb), chain_ids, res_ids))
+        if port == "ef2":
+            res_ids = author_ids(json.loads(job["job"]), chain_ids, res_ids)
+        plddt = confidences.get("token_plddts") or ([0] if port == "bioemu2" else None)
+        atoms = pdb_atoms(pdb, None if plddt else confidences.get("atom_chain_ids"))
+        if not plddt:
+            plddt = token_plddt(atoms, chain_ids, res_ids)
 
         raw = {}
 
@@ -1108,6 +1401,10 @@ class Worker:
         }
         if summary.get("iptm") is not None:
             confidence["iptm"] = summary["iptm"]
+        if summary.get("ranking_score") is not None:
+            confidence["rankingScore"] = confidence["multimerScore"] = summary["ranking_score"]
+        if summary.get("has_clash") is not None:
+            confidence["hasClash"] = summary["has_clash"]
         confidence.update(chain_scores(summary))
         mean = confidence["meanPlddt"]
         if port == "bioemu2":
@@ -1123,7 +1420,7 @@ class Worker:
             return {
                 "native": NATIVE, "model": f"{NATIVE} {port}", "family": family, "pdb": pdb, "samples": samples,
                 "confidence": confidence, "tokens": {"chainIds": chain_ids, "resIds": res_ids},
-                "chains": polymer_chains(job["job"]), "msas": {}, "atoms": len(pdb_atoms(pdb)),
+                "chains": polymer_chains(job["job"]), "msas": {}, "atoms": len(atoms),
                 "status": f"{family} on {NATIVE_NAME} ({self.device}) · done in {seconds:.1f} s · {len(samples)} sample"
                           f"{'' if len(samples) == 1 else 's'} · no confidence head",
                 "_raw": raw,
@@ -1133,10 +1430,19 @@ class Worker:
             "pdb": pdb, "confidence": confidence,
             "tokens": {"chainIds": chain_ids, "resIds": res_ids},
             "chains": polymer_chains(job["job"]), "msas": {},
-            "atoms": len(pdb_atoms(pdb)),
+            "atoms": len(atoms),
             "status": f"{family} on {NATIVE_NAME} ({self.device}) · done in {seconds:.1f} s · pLDDT {mean:.1f}",
             "_raw": raw,
         }
+
+
+def _ef2_steps(job, family):
+    steps = int((job.get("schedule") or {}).get("steps") or 0)
+    if not steps and family in ("ef2-fast-600m", "ef2-fast-300m"):
+        return 200
+    if atomised_job(job["job"]) or job_residues(job["job"]) > ESMFOLD2_LONG_RESIDUES:
+        return max(steps or ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS)
+    return steps
 
 
 def chain_scores(summary):

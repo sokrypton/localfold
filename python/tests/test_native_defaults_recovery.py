@@ -56,7 +56,7 @@ def test_close_only_waits_for_transient_nfs_root(runtime, monkeypatch, case):
 
 
 @pytest.mark.parametrize('number,nested', [(errno.EACCES, False), (errno.EIO, False), (errno.ENOTEMPTY, True)])
-def test_close_preserves_other_cleanup_errors(runtime, monkeypatch, number, nested):
+def test_close_preserves_other_cleanup_errors(runtime, monkeypatch, number, nested, request):
     monkeypatch.setattr(bridge.tempfile, 'tempdir', str(runtime))
     runner = bridge.ModelRunner('af3', runtime / 'weights', bin_dir=runtime)
     error = OSError(number, 'original failure', str(runner.directory / 'nested' if nested else runner.directory))
@@ -65,6 +65,8 @@ def test_close_preserves_other_cleanup_errors(runtime, monkeypatch, number, nest
         assert runner.log.closed
         raise error
 
+    # Run the real cleanup before another test can intercept the delayed GC finalizer.
+    request.addfinalizer(runner._temporary.cleanup)
     monkeypatch.setattr(runner._temporary, 'cleanup', fail_cleanup)
     with pytest.raises(OSError) as caught:
         runner.close()
