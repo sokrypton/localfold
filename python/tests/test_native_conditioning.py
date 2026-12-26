@@ -5,7 +5,6 @@ conditioning tensors, not GPU inference or cross-engine chemical policies.
 """
 import json
 import os
-from pathlib import Path
 
 import pytest
 np = pytest.importorskip("numpy")

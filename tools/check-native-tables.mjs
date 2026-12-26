@@ -111,21 +111,36 @@ for (const table of Object.keys(mine)) compare(table, mine[table], theirs[table]
 const cell = (v) => v === undefined ? "" : v === null ? "null" : typeof v === "boolean" ? String(v)
   : typeof v === "number" ? String(v) : typeof v === "string" ? `s:${v}`
   : Array.isArray(v) ? `[${v.join(", ")}]` : undefined;
-// Rows that exist natively only for a VARIANT colabfold-js does not have (cpp/featurise/variants.h: opendde_v2, helico):
-// a variant may override only a row its family states, so each base family states it false there. Here they are
-// held to exactly that - false for every family - which is what leaving them unset means to the web featuriser.
-const NATIVE_VARIANT_ROWS = ["emptyTemplateGapAll", "unknownMasked", "msaFree", "ccdIdealConformers"];
+// Rows that exist natively only for a VARIANT colabfold-js does not have (cpp/featurise/variants.h: opendde_v2, helico,
+// helixfold3): a variant may override only a row its family states, so each base family states its default there. Here
+// they are held to exactly that default for every family - which is what leaving them unset means to the web featuriser.
+const NATIVE_VARIANT_ROWS = {
+  emptyTemplateGapAll: "false",
+  unknownMasked: "false",
+  msaFree: "false",
+  ccdIdealConformers: "false",
+  helixfold3Conformers: "false",
+  hf3EmptyTemplates: "false",
+  hf3Features: "false",
+  dedupeUnpairedMsa: "false",
+  hf3TemplateFeatures: "false",
+  relposSameResidue: "false",
+  bf16TriAttBias: "false",
+  templateMultichainMask: "false",
+  seqIndexRope: "false",
+  samplerGammaTokenCutoff: "null",
+};
 const { families, rows } = native.dialects;
-for (const key of NATIVE_VARIANT_ROWS) {
+for (const [key, expected] of Object.entries(NATIVE_VARIANT_ROWS)) {
   if (!(key in rows)) failures.push(`dialects.${key}: named a native variant row here, and native has no such row - delete it`);
-  else if (rows[key].some((c) => c !== "false")) failures.push(`dialects.${key}: a base family states it natively (${rows[key]}), so colabfold-js must too`);
+  else if (rows[key].some((c) => c !== expected)) failures.push(`dialects.${key}: a base family states it natively (${rows[key]}), so colabfold-js must too`);
 }
 for (const [i, family] of families.entries()) {
   const d = DIALECTS[family];
   if (d === undefined) { failures.push(`dialects: ${family} is a native family colabfold-js has no dialect for`); continue; }
   const stated = new Set();
   for (const [key, cells] of Object.entries(rows)) {
-    if (NATIVE_VARIANT_ROWS.includes(key) && d[key] === undefined) continue;
+    if (key in NATIVE_VARIANT_ROWS && d[key] === undefined) continue;
     const [head, ...rest] = key.split(".");
     let v = d[head];
     for (const k of rest) v = v === undefined || v === null ? undefined : v[k];
