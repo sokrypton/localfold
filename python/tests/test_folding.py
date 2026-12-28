@@ -210,3 +210,61 @@ def test_fold_batch_abort_terminates_inflight_native_client(runtime):
         out = runtime / 'after.cif'
         runner.fold(runtime / 'ok.cif', out, seed=3)
         assert json.loads(out.read_text())['seed'] == '3'
+
+
+def test_stop_terminates_hung_client_without_10s_stall(tmp_path):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    fake = bin_dir / 'cf-af3'
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import sys, time\n"
+        "if any(a.startswith('--serve=') for a in sys.argv[1:]):\n"
+        "    print('serving', flush=True)\n"
+        "    while True:\n"
+        "        time.sleep(0.1)\n"
+        "else:\n"
+        "    time.sleep(15)\n"
+    )
+    fake.chmod(0o755)
+    weights = tmp_path / 'weights'
+    weights.mkdir()
+    job = tmp_path / 'job.json'
+    job.write_text('{}')
+    with bridge.ModelRunner('af3', weights, bin_dir=bin_dir, timeout=0.2) as runner:
+        t0 = time.monotonic()
+        with pytest.raises(subprocess.TimeoutExpired):
+            runner.fold(job, tmp_path / 'out.pdb')
+        elapsed = time.monotonic() - t0
+        assert elapsed < 2.0, f'_stop() stalled on hung client ({elapsed:.2f}s)'
+        assert not runner._clients
+
+
+def test_fold_batch_keyboard_interrupt_terminates_clients_promptly(runtime, monkeypatch):
+    from concurrent.futures import Future
+
+    orig_result = Future.result
+
+    def interrupt_first(self, timeout=None):
+        time.sleep(0.15)
+        raise KeyboardInterrupt('ctrl-c')
+
+    with bridge.ModelRunner('af3', runtime, bin_dir=runtime, timeout=5) as runner:
+        monkeypatch.setattr(Future, 'result', interrupt_first)
+        t0 = time.monotonic()
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                runner.fold_batch(
+                    [
+                        {'source': runtime / 'wait', 'output': runtime / 'd0' / 'a.cif'},
+                        {'source': runtime / 'wait', 'output': runtime / 'd1' / 'b.cif'},
+                    ],
+                    prefetch=True,
+                    continue_on_error=True,
+                )
+        finally:
+            monkeypatch.setattr(Future, 'result', orig_result)
+        elapsed = time.monotonic() - t0
+        assert elapsed < 2.0, f'fold_batch stalled after KeyboardInterrupt ({elapsed:.2f}s)'
+        assert not runner._clients
+        assert runner._cancel is None

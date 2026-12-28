@@ -129,8 +129,14 @@ class ModelRunner:
     def _stop(self):
         self._stop_process()
         for client in self._clients:
+            if client.poll() is None:
+                try:
+                    client.terminate()
+                except OSError:
+                    pass
+        for client in self._clients:
             try:
-                client.wait(timeout=10)
+                client.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 client.kill()
                 client.wait()
@@ -217,30 +223,35 @@ class ModelRunner:
             self.fold(**item)
 
         pool = ThreadPoolExecutor(max_workers=workers)
+        pending = deque()
+        completed = False
         try:
-            pending = deque(pool.submit(run, item) for item in items[:workers])
+            pending.extend(pool.submit(run, item) for item in items[:workers])
             for index in range(len(items)):
                 try:
                     pending.popleft().result()
                     results.append(None)
                 except Exception as error:
                     if not continue_on_error:
-                        with self._lock:
-                            aborted.set()
-                            for client in list(self._clients):
-                                try:
-                                    client.terminate()
-                                except OSError:
-                                    pass
-                        for future in pending:
-                            future.cancel()
                         raise
                     results.append(error)
                 if index + workers < len(items):
                     pending.append(pool.submit(run, items[index + workers]))
+            completed = True
             return results
         finally:
-            aborted.set()
+            if not completed:
+                with self._lock:
+                    aborted.set()
+                    for client in list(self._clients):
+                        try:
+                            client.terminate()
+                        except OSError:
+                            pass
+                for future in pending:
+                    future.cancel()
+            else:
+                aborted.set()
             pool.shutdown(wait=True)
             with self._lock:
                 if self._cancel is aborted:
