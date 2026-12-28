@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import math
 import os
 from pathlib import Path
 import re
@@ -35,6 +36,8 @@ def _flags(options):
             raise ValueError(f'Invalid native option: {key}')
         if value is None:
             continue
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f'{key} must be a finite number')
         if key in {'seed', 'recycles', 'steps', 'passes', 'samples'}:
             minimum = 0 if key in {'seed', 'recycles'} else 1
             if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
@@ -49,8 +52,8 @@ def _flags(options):
                 raise ValueError('seeds must not contain duplicates')
             value = ','.join(map(str, seeds))
         flag = '--' + key + ('' if value is True else '=' + str(value))
-        if '\n' in flag or '\r' in flag:
-            raise ValueError('Native arguments cannot contain newlines')
+        if '\n' in flag or '\r' in flag or '\x00' in flag:
+            raise ValueError('Native arguments cannot contain newlines or NUL bytes')
         flags.append(flag)
     if options.get('seed') is not None and options.get('seeds') is not None:
         raise ValueError('Pass either seed or seeds, not both')
@@ -151,7 +154,8 @@ class ModelRunner:
                 return
             self.process = subprocess.Popen(self.command, stdout=self.log, stderr=subprocess.STDOUT)
             deadline = time.monotonic() + self.timeout
-            while not re.search(r'(?:^|\s)serving(?:\s|$)', self.log_path.read_text(errors='replace')):
+            ready = re.compile(rf'(?m)^(?:serving|[a-z0-9._-]+: serving {re.escape(str(self.directory))})\s*$')
+            while not ready.search(self.log_path.read_text(errors='replace')):
                 if self.process.poll() is not None or time.monotonic() >= deadline:
                     detail = self.log_path.read_text(errors='replace')[-4000:]
                     self._reset_worker()
@@ -202,7 +206,9 @@ class ModelRunner:
         results = []
         def run(item):
             self.fold(**item)
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        pool = ThreadPoolExecutor(max_workers=workers)
+        completed = False
+        try:
             pending = deque(pool.submit(run, item) for item in items[:workers])
             for index in range(len(items)):
                 try:
@@ -216,7 +222,10 @@ class ModelRunner:
                     results.append(error)
                 if index + workers < len(items):
                     pending.append(pool.submit(run, items[index + workers]))
-        return results
+            completed = True
+            return results
+        finally:
+            pool.shutdown(wait=completed, cancel_futures=not completed)
 
     def close(self) -> None:
         """Release the resident GPU process and its private request directory."""

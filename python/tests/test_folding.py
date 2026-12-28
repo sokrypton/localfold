@@ -127,3 +127,66 @@ main()
     result = subprocess.run([sys.executable, '-c', script, '--help'], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert 'localfold af3' in result.stdout
+
+
+@pytest.mark.parametrize('options', [
+    {'tolerance': float('nan')},
+    {'tolerance': float('inf')},
+    {'tolerance': float('-inf')},
+    {'extra': 'ok\x00bad'},
+])
+def test_flags_rejects_non_finite_and_nul(options):
+    with pytest.raises(ValueError):
+        bridge._flags(options)
+
+
+@pytest.mark.parametrize('banner,should_match', [
+    ("print('warning: serving directory not ready yet', flush=True)", False),
+    ("print('serving', flush=True)", True),
+    ("import sys; d = [a.split('=', 1)[1] for a in sys.argv if a.startswith('--serve=')][0]; print(f'cf-af3: serving {d}', flush=True)", True),
+])
+def test_start_ready_sentinel_matches_only_real_serving_line(tmp_path, banner, should_match):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    fake = bin_dir / 'cf-af3'
+    fake.write_text(f"#!{sys.executable}\nimport time\n{banner}\ntime.sleep(2)\n")
+    fake.chmod(0o755)
+    weights = tmp_path / 'weights'
+    weights.mkdir()
+    runner = bridge.ModelRunner('af3', weights, bin_dir=bin_dir, timeout=0.25)
+    try:
+        if should_match:
+            runner.start()
+            assert runner.process is not None
+        else:
+            with pytest.raises(RuntimeError, match='stopped or timed out'):
+                runner.start()
+    finally:
+        runner.close()
+
+
+def test_fold_batch_fail_fast_does_not_block_on_inflight_sibling(runtime, monkeypatch):
+    started_second = threading.Event()
+    release_second = threading.Event()
+
+    def slow_fold(source, output):
+        if source == 0:
+            started_second.wait(timeout=2)
+            raise RuntimeError('boom-first')
+        started_second.set()
+        release_second.wait(timeout=2.0)
+
+    with bridge.ModelRunner('af3', runtime, bin_dir=runtime) as runner:
+        monkeypatch.setattr(runner, 'fold', slow_fold)
+        items = [
+            {'source': 0, 'output': runtime / 'd0' / 'a.cif'},
+            {'source': 1, 'output': runtime / 'd1' / 'b.cif'},
+        ]
+        t0 = time.monotonic()
+        try:
+            with pytest.raises(RuntimeError, match='boom-first'):
+                runner.fold_batch(items, prefetch=True, continue_on_error=False)
+            elapsed = time.monotonic() - t0
+            assert elapsed < 0.5, f'fold_batch blocked for {elapsed:.2f}s waiting for sibling'
+        finally:
+            release_second.set()
