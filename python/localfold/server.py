@@ -270,56 +270,49 @@ class Worker:
             text=True, bufsize=1, start_new_session=True)
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
+    def _detach_and_fail(self, proc, message):
+        with self.lock:
+            if proc is not self.proc:
+                return False
+            self.proc = None
+            seq = self.seq
+            self.seq += 1
+            kill_group(proc)
+            with MAIL_LOCK:
+                folding = FOLDING["on"]
+            if folding:
+                push_event({
+                    "kind": "result",
+                    "seq": seq,
+                    "at": int(time.time() * 1000),
+                    "payload": {"error": message},
+                })
+        return True
+
     def _read(self, proc):
         try:
             for line in proc.stdout:
                 try:
                     event = json.loads(line, parse_constant=_reject_non_finite)
                 except ValueError as cause:
-                    if line.strip():
-                        with MAIL_LOCK:
-                            folding = FOLDING["on"]
-                        if folding:
-                            with self.lock:
-                                seq = self.seq
-                                self.seq += 1
-                            push_event({
-                                "kind": "result",
-                                "seq": seq,
-                                "at": int(time.time() * 1000),
-                                "payload": {"error": f"malformed worker output: {cause}"},
-                            })
-                    continue
+                    if not line.strip():
+                        continue
+                    self._detach_and_fail(proc, f"malformed worker output: {cause}")
+                    return
                 if not isinstance(event, dict):
-                    with MAIL_LOCK:
-                        folding = FOLDING["on"]
-                    if folding:
-                        with self.lock:
-                            seq = self.seq
-                            self.seq += 1
-                        push_event({
-                            "kind": "result",
-                            "seq": seq,
-                            "at": int(time.time() * 1000),
-                            "payload": {"error": "malformed worker output: event must be an object"},
-                        })
-                    continue
+                    self._detach_and_fail(proc, "malformed worker output: event must be an object")
+                    return
                 if event.get("kind") in ("ready", "cuda-ready"):
                     continue
                 with self.lock:
+                    if proc is not self.proc:
+                        return
                     event["seq"] = self.seq
                     self.seq += 1
-                push_event(event)
+                    push_event(event)
         finally:
             # ...a worker that died mid-fold (or failed mid-read) must still end the fold.
-            with MAIL_LOCK:
-                folding = FOLDING["on"]
-            if folding and proc is self.proc:
-                with self.lock:
-                    seq = self.seq
-                    self.seq += 1
-                push_event({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
-                            "payload": {"error": "the native worker exited"}})
+            self._detach_and_fail(proc, "the native worker exited")
 
     def fold(self, payload):
         with self.lock:
@@ -594,9 +587,10 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             raw_length = raw_values[0].strip(" \t")
             if not (raw_length and raw_length.isascii() and raw_length.isdigit()):
                 raise ValueError("invalid Content-Length")
-            if len(raw_length.lstrip("0")) > 18:
+            stripped = raw_length.lstrip("0") or "0"
+            if len(stripped) > 18:
                 raise _PayloadTooLarge(f"request body exceeds {MAX_BODY} bytes")
-            length = int(raw_length)
+            length = int(stripped)
             if length > MAX_BODY:
                 raise _PayloadTooLarge(f"request body exceeds {MAX_BODY} bytes")
             return length

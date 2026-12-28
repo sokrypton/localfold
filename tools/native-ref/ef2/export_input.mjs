@@ -121,8 +121,11 @@ for (const spec of option("modify", "").split(",").filter(Boolean)) {
       throw new Error(`invalid --modify "${spec}": chain must be an integer >= 0`);
     }
   }
-  if (modifyChainCount === 0 || chainIndex >= modifyChainCount) {
-    throw new Error(`invalid --modify "${spec}": chain ${chainIndex} out of range (0..${Math.max(0, modifyChainCount - 1)})`);
+  if (modifyChainCount === 0) {
+    throw new Error(`invalid --modify "${spec}": job has no polymer chains`);
+  }
+  if (chainIndex >= modifyChainCount) {
+    throw new Error(`invalid --modify "${spec}": chain ${chainIndex} out of range (0..${modifyChainCount - 1})`);
   }
   modifications.push({ chain: chainIndex, position, ...(await ccd(code)) });
 }

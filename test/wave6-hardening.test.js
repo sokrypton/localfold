@@ -132,6 +132,37 @@ describe("entity-ui type-change state cleanup (W5L-05)", () => {
       dom.restore();
     }
   });
+
+  it("does not self-delete on protein->modification and remaps sibling modifications on polymer->ligand", () => {
+    const dom = installFakeDom();
+    try {
+      const rows = new dom.FakeElement("div");
+      const add = new dom.FakeElement("button");
+      const list = createEntityList(rows, add);
+
+      list.set([{ type: "protein", copies: 1, value: "A2 SEP", modifications: [] }]);
+      let typeSelects = rows.findAll((el) => el.className === "entity-type");
+      typeSelects[0].value = "modification";
+      typeSelects[0].dispatch("change");
+      expect(list.read().length).toBe(1);
+      expect(list.read()[0].type).toBe("modification");
+
+      list.set([
+        { type: "protein", copies: 1, value: "ACGTACGT", modifications: [{ position: 2, code: "SEP" }] },
+        { type: "protein", copies: 1, value: "MKTAYIAK", modifications: [{ position: 3, code: "TPO" }] },
+      ]);
+      typeSelects = rows.findAll((el) => el.className === "entity-type");
+      typeSelects[0].value = "ligand";
+      typeSelects[0].dispatch("change");
+      const read = list.read();
+      expect(read.length).toBe(2);
+      expect(read[0].type).toBe("ligand");
+      expect(read[1].type).toBe("protein");
+      expect(read[1].modifications).toEqual([{ position: 3, code: "TPO" }]);
+    } finally {
+      dom.restore();
+    }
+  });
 });
 
 function runExporterExpectError(scriptRelPath, extraArgs) {

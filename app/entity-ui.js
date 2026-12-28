@@ -510,10 +510,35 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
     type.addEventListener("change", () => {
       const wasProtein = entity.type === "protein";
       const from = entity.type;
+      const oldChains = rowChains(entities);
       const chainLetters = new Set(
-        rowChains(entities).filter((chain) => chain.entity === index).map((chain) => chain.letter),
+        oldChains.filter((chain) => chain.entity === index).map((chain) => chain.letter),
       );
       entity.type = type.value;
+      const newChains = rowChains(entities);
+      const chainRemap = new Map();
+      if (from !== entity.type) {
+        const oldByEntity = new Map();
+        for (const chain of oldChains) {
+          if (chain.entity === index || !POLYMER_TYPES.includes(chain.kind)) continue;
+          let list = oldByEntity.get(chain.entity);
+          if (!list) { list = []; oldByEntity.set(chain.entity, list); }
+          list.push(chain.letter);
+        }
+        const newByEntity = new Map();
+        for (const chain of newChains) {
+          if (chain.entity === index || !POLYMER_TYPES.includes(chain.kind)) continue;
+          let list = newByEntity.get(chain.entity);
+          if (!list) { list = []; newByEntity.set(chain.entity, list); }
+          list.push(chain.letter);
+        }
+        for (const [entIdx, oldLetters] of oldByEntity) {
+          const newLetters = newByEntity.get(entIdx) ?? [];
+          for (let k = 0; k < oldLetters.length && k < newLetters.length; k += 1) {
+            if (oldLetters[k] !== newLetters[k]) chainRemap.set(oldLetters[k], newLetters[k]);
+          }
+        }
+      }
       // 🔴 THE PROTEIN-ONLY SETTINGS AND MODIFICATIONS GO WITH THE TYPE.
       // Templates, per-chain MSA overrides, and amino-acid modifications are
       // invalid on non-protein rows, and their Options popup disappears once
@@ -531,10 +556,19 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         entity.modifications = [];
         if (chainLetters.size > 0) {
           entities = entities.filter((one) => {
-            if (one.type !== "modification") return true;
+            if (one === entity || one.type !== "modification") return true;
             const parsed = parseModification(one.value);
             return parsed === null || !chainLetters.has(parsed.chain);
           });
+        }
+      }
+      if (chainRemap.size > 0) {
+        for (const one of entities) {
+          if (one === entity || one.type !== "modification") continue;
+          const parsed = parseModification(one.value);
+          if (parsed !== null && chainRemap.has(parsed.chain)) {
+            one.value = `${chainRemap.get(parsed.chain)}${parsed.residue} ${parsed.code}`;
+          }
         }
       }
       // 🔴 AND THE VALUE GOES WITH IT WHEN THE ROW CHANGES CATEGORY, BECAUSE

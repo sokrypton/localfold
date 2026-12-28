@@ -288,8 +288,11 @@ if (sequence !== "" || jobRequest !== null) {
         throw new Error(`invalid --modify "${spec}": chain must be an integer >= 0`);
       }
     }
-    if (modifyChainCount === 0 || chainIndex >= modifyChainCount) {
-      throw new Error(`invalid --modify "${spec}": chain ${chainIndex} out of range (0..${Math.max(0, modifyChainCount - 1)})`);
+    if (modifyChainCount === 0) {
+      throw new Error(`invalid --modify "${spec}": job has no polymer chains`);
+    }
+    if (chainIndex >= modifyChainCount) {
+      throw new Error(`invalid --modify "${spec}": chain ${chainIndex} out of range (0..${modifyChainCount - 1})`);
     }
     modifications.push({ chain: chainIndex, position, ...(await ccd(code)) });
   }
@@ -427,6 +430,9 @@ if (templateSpecs.length > 0) {
         throw new Error(`invalid --template "${part}": query chain index must be an integer >= 0`);
       }
       const path = where.slice(0, cut), chain = where.slice(cut + 1) || undefined, index = Number(target);
+      if (chains.length === 0) {
+        throw new Error(`invalid --template "${part}": job has no polymer chains`);
+      }
       if (!Number.isSafeInteger(index) || index < 0 || index >= chains.length) {
         throw new Error(`invalid --template "${part}": query chain index ${target} out of range (0..${chains.length - 1})`);
       }

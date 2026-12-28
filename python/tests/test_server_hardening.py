@@ -358,6 +358,7 @@ def test_server_json_sanitizes_non_finite_and_rejects_nan_post(site_server):
         ("Content-Length: -1\r\n", b"", 400),
         ("Content-Length: \xd9\xa1\xd9\xa3\r\n", b'{"op":"stop"}', 400),
         ("Content-Length: " + ("9" * 40) + "\r\n", b"", 413),
+        ("Content-Length: " + ("0" * 5000) + "13\r\n", b'{"op":"stop"}', 200),
         ("Transfer-Encoding: chunked\r\n", b"d\r\n{\"op\":\"stop\"}\r\n0\r\n\r\n", 501),
         ("Transfer-Encoding: chunked\r\nContent-Length: 13\r\n", b'{"op":"stop"}', 400),
     ],
@@ -378,6 +379,8 @@ def test_w5l_01_worker_read_unwedges_folding_on_malformed_stdout(monkeypatch):
 
     monkeypatch.setattr(lf_server, "EVENTS", [])
     monkeypatch.setattr(lf_server, "FOLDING", {"on": True})
+    killed = []
+    monkeypatch.setattr(lf_server, "kill_group", lambda proc: killed.append(proc))
 
     w = lf_server.Worker.__new__(lf_server.Worker)
     w.lock = threading.Lock()
@@ -387,8 +390,47 @@ def test_w5l_01_worker_read_unwedges_folding_on_malformed_stdout(monkeypatch):
 
     w._read(proc)
     assert lf_server.FOLDING["on"] is False
+    assert w.proc is None
+    assert killed == [proc]
     assert any(ev.get("kind") == "result" and "malformed worker output" in ev.get("payload", {}).get("error", "")
                for ev in lf_server.EVENTS)
+
+
+def test_w5l_01_stale_worker_stdout_ignored_and_decode_error_detaches(monkeypatch):
+    import io as _io
+
+    monkeypatch.setattr(lf_server, "EVENTS", [])
+    monkeypatch.setattr(lf_server, "FOLDING", {"on": True})
+    killed = []
+    monkeypatch.setattr(lf_server, "kill_group", lambda proc: killed.append(proc))
+
+    w = lf_server.Worker.__new__(lf_server.Worker)
+    w.lock = threading.Lock()
+    w.seq = 0
+    proc1 = type("Proc", (), {"stdout": _io.StringIO('{"truncated\n')})()
+    proc2 = type("Proc", (), {"stdout": _io.StringIO("")})()
+    w.proc = proc2
+
+    w._read(proc1)
+    assert lf_server.FOLDING["on"] is True
+    assert w.proc is proc2
+    assert killed == []
+    assert lf_server.EVENTS == []
+
+    class _BadUtf8Stream:
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
+
+    proc3 = type("Proc", (), {"stdout": _BadUtf8Stream()})()
+    w.proc = proc3
+    with pytest.raises(UnicodeDecodeError):
+        w._read(proc3)
+    assert lf_server.FOLDING["on"] is False
+    assert w.proc is None
+    assert killed == [proc3]
 
 
 def test_w5l_01_post_fold_resets_folding_when_worker_fold_raises(site_server, monkeypatch):

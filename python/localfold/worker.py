@@ -146,8 +146,15 @@ def _parse_done_code(path):
         return 1
 
 
+class _SanitizedRaw:
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+
 def emit(kind, payload, raw=None):
-    """raw: {path tuple or placeholder string: JSON text} parsed, sanitized and merged before serialising."""
+    """raw: {path tuple or placeholder string: JSON text or sanitized value} merged before serialising."""
     if raw:
         def set_path(obj, path, value):
             if not path or not isinstance(obj, dict) or path[0] not in obj:
@@ -156,16 +163,21 @@ def emit(kind, payload, raw=None):
             copy[path[0]] = value if len(path) == 1 else set_path(obj[path[0]], path[1:], value)
             return copy
 
-        out_payload = payload
+        out_payload = _sanitize_json(payload)
         legacy = []
-        for target, text in raw.items():
-            parsed_raw = _loads_sanitized(text)
+        for target, value in raw.items():
+            if isinstance(value, _SanitizedRaw):
+                parsed_raw = value.value
+            elif isinstance(value, str):
+                parsed_raw = _loads_sanitized(value)
+            else:
+                parsed_raw = _sanitize_json(value)
             if isinstance(target, tuple):
                 out_payload = set_path(out_payload, target, parsed_raw)
             else:
                 legacy.append((target, parsed_raw))
         line = json.dumps(
-            {"kind": kind, "payload": _sanitize_json(out_payload), "at": int(time.time() * 1000)},
+            {"kind": kind, "payload": out_payload, "at": int(time.time() * 1000)},
             allow_nan=False,
         )
         for placeholder, parsed_raw in legacy:
@@ -182,9 +194,7 @@ def emit(kind, payload, raw=None):
     OUT.flush()
 
 
-def flat_matrix(text, key):
-    """The [[...]] matrix under `key` in a confidences file's text, as strict RFC 8259 JSON for one flat list - and
-    the file's text with it replaced by null."""
+def _flat_matrix_list(text, key):
     match = re.search(rf'"{re.escape(key)}"\s*:\s*(\[\s*\[)', text)
     if match is None:
         return text, None
@@ -202,8 +212,16 @@ def flat_matrix(text, key):
         return text, None
     if not isinstance(parsed, list):
         return text, None
-    flat = json.dumps(parsed, allow_nan=False)
-    return text[:start] + "null" + text[end:], flat
+    return text[:start] + "null" + text[end:], parsed
+
+
+def flat_matrix(text, key):
+    """The [[...]] matrix under `key` in a confidences file's text, as strict RFC 8259 JSON for one flat list - and
+    the file's text with it replaced by null."""
+    cleaned, parsed = _flat_matrix_list(text, key)
+    if parsed is None:
+        return text, None
+    return cleaned, json.dumps(parsed, allow_nan=False)
 
 
 JOB_STARTED = [0.0]        # (the job's start, which each step's `at` is counted from)
@@ -1312,8 +1330,8 @@ class Worker:
         stem = pdb_path[:-4]
         pdb = _read_text(pdb_path)
         text = _read_text(f"{stem}_confidences.json")
-        text, pae = flat_matrix(text, "pae")
-        text, contacts = flat_matrix(text, "contact_probs")
+        text, pae = _flat_matrix_list(text, "pae")
+        text, contacts = _flat_matrix_list(text, "contact_probs")
         confidences = _loads_sanitized(text)
         summary = _loads_sanitized(_read_text(f"{stem}_summary_confidences.json"))
         chain_ids = confidences["token_chain_ids"]
@@ -1337,9 +1355,9 @@ class Worker:
 
         raw = {}
         if pae is not None:
-            raw[("confidence", "predictedAlignedError")] = pae
+            raw[("confidence", "predictedAlignedError")] = _SanitizedRaw(pae)
         if contacts is not None:
-            raw[("confidence", "contactProbs")] = contacts
+            raw[("confidence", "contactProbs")] = _SanitizedRaw(contacts)
         confidence = {
             "plddt": clean_plddt,
             "meanPlddt": mean,
