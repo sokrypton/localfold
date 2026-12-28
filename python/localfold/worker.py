@@ -31,6 +31,7 @@ LOCALFOLD_WEIGHTS_DIR.
 """
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -38,6 +39,7 @@ import subprocess
 import sys
 import time
 import traceback
+import uuid
 
 # the checkout (python/localfold/ is two below it) - or, installed, whatever `localfold serve` says
 REPO = os.environ.get("LOCALFOLD_REPO") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -108,12 +110,43 @@ FEATURISE = os.environ.get("LOCALFOLD_FEATURISE_DIR") or os.path.join(REPO, NATI
 OUT = sys.stdout
 
 
+_CLOSE_MATRIX_RE = re.compile(r"\]\s*\]")
+_FLAT_STRIP_RE = re.compile(r"[\[\]\r\n]+")
+
+
 def emit(kind, payload, raw=None):
-    """raw: {placeholder string: JSON text} spliced in for the placeholder after serialising (a result's matrices,
+    """raw: {path tuple or placeholder string: JSON text} spliced in after serialising (a result's matrices,
     passed through as the binary wrote them - see collect)"""
-    line = json.dumps({"kind": kind, "payload": payload, "at": int(time.time() * 1000)})
-    for placeholder, text in (raw or {}).items():
-        line = line.replace(json.dumps(placeholder), text, 1)
+    if raw:
+        nonce = uuid.uuid4().hex
+
+        def set_path(obj, path, sentinel):
+            if not isinstance(obj, dict) or path[0] not in obj:
+                raise ValueError(f"raw path {path!r} not found in payload")
+            copy = dict(obj)
+            copy[path[0]] = sentinel if len(path) == 1 else set_path(obj[path[0]], path[1:], sentinel)
+            return copy
+
+        out_payload = payload
+        splices = []
+        legacy = []
+        for index, (target, text) in enumerate(raw.items()):
+            if isinstance(target, tuple):
+                sentinel = f"\x00raw:{nonce}:{index}"
+                out_payload = set_path(out_payload, target, sentinel)
+                splices.append((json.dumps(sentinel), text))
+            else:
+                legacy.append((target, text))
+        line = json.dumps({"kind": kind, "payload": out_payload, "at": int(time.time() * 1000)})
+        for needle, text in splices:
+            line = line.replace(needle, text, 1)
+        for placeholder, text in legacy:
+            needle = json.dumps(placeholder)
+            if line.count(needle) != 1:
+                raise ValueError(f"ambiguous raw placeholder {placeholder!r}")
+            line = line.replace(needle, text, 1)
+    else:
+        line = json.dumps({"kind": kind, "payload": payload, "at": int(time.time() * 1000)})
     OUT.write(line + "\n")
     OUT.flush()
 
@@ -123,13 +156,17 @@ def flat_matrix(text, key):
     file's text with it replaced by null. The binaries write it as rows of two-decimal numbers, so cutting the
     brackets out is the same list a parse, a flatten and a round produced, without the n^2 Python floats (95 ms of a
     261-token job's 167 ms of result handling: the load, the flatten and round, the dump)."""
-    at = text.find(f'"{key}": [[')
-    if at < 0:
+    match = re.search(rf'"{re.escape(key)}"\s*:\s*(\[\s*\[)', text)
+    if match is None:
         return text, None
-    start = at + len(key) + 4
-    end = text.index("]]", start) + 2
+    start = match.start(1)
+    close = _CLOSE_MATRIX_RE.search(text, match.end(1))
+    if close is None:
+        return text, None
+    end = close.end()
     # (the rows' newlines out too: the protocol is a JSON object a line)
-    flat = "[" + text[start + 1:end - 1].replace("[", "").replace("]", "").replace("\n", "") + "]"
+    inner = text[match.end(1):close.start()]
+    flat = "[" + _FLAT_STRIP_RE.sub("", inner).strip() + "]"
     return text[:start] + "null" + text[end:], flat
 
 
@@ -173,6 +210,36 @@ def fold_breakdown(said, fold_ms):
 
 class Refused(Exception):
     """A job this backend does not run, said as such rather than approximated."""
+
+
+def parse_int_control(value, name, minimum=0):
+    if isinstance(value, bool):
+        raise Refused(f"{name} must be an integer >= {minimum}")
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise Refused(f"{name} must be an integer >= {minimum}")
+        parsed = int(value)
+    else:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            raise Refused(f"{name} must be an integer >= {minimum}")
+    if parsed < minimum:
+        raise Refused(f"{name} must be an integer >= {minimum}")
+    return parsed
+
+
+def parse_float_control(value, name, minimum=0.0, strict=False):
+    if isinstance(value, bool):
+        raise Refused(f"{name} must be a finite number")
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        raise Refused(f"{name} must be a finite number")
+    if not math.isfinite(parsed) or (parsed <= minimum if strict else parsed < minimum):
+        op = ">" if strict else ">="
+        raise Refused(f"{name} must be a finite number {op} {minimum}")
+    return parsed
 
 
 def card_use(servers=()):
@@ -402,8 +469,12 @@ class Server:
         self.started = time.time()
         self.ready = None              # when it said it was serving: its weights are up
         self.reported = False          # (its load time in the report once, with the fold that waited for it)
-        self.proc = subprocess.Popen([*command, f"--serve={self.dir}"], cwd=REPO, stdout=self.log,
-                                     stderr=subprocess.STDOUT, preexec_fn=die_with_parent)
+        try:
+            self.proc = subprocess.Popen([*command, f"--serve={self.dir}"], cwd=REPO, stdout=self.log,
+                                         stderr=subprocess.STDOUT, preexec_fn=die_with_parent)
+        except BaseException:
+            self.log.close()
+            raise
         # 🔴 NOT WAITED FOR: the worker starts a model's server BEFORE it featurises the job, so the CUDA
         # context, the weights' upload and AF2's and ESMFold2's warm-up fold (--warm: every kernel, weight copy
         # and cuBLAS plan loaded) run beside the exporter or the MSA search; a job dropped meanwhile is taken
@@ -454,14 +525,18 @@ class Server:
         return said
 
     def close(self):
-        if self.proc.poll() is None:
-            with open(os.path.join(self.dir, "quit.tmp"), "w") as handle:
-                handle.write("quit\n")
-            os.rename(os.path.join(self.dir, "quit.tmp"), os.path.join(self.dir, "~quit.job"))
-            try:
-                self.proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        try:
+            if self.proc.poll() is None:
+                with open(os.path.join(self.dir, "quit.tmp"), "w") as handle:
+                    handle.write("quit\n")
+                os.rename(os.path.join(self.dir, "quit.tmp"), os.path.join(self.dir, "~quit.job"))
+                try:
+                    self.proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+        finally:
+            self.log.close()
 
 
 class MultiServer(Server):
@@ -485,8 +560,12 @@ class MultiServer(Server):
         self.started = time.time()
         self.ready = None
         self.reported = False
-        self.proc = subprocess.Popen(command, cwd=REPO, stdout=self.log, stderr=subprocess.STDOUT,
-                                     preexec_fn=die_with_parent)
+        try:
+            self.proc = subprocess.Popen(command, cwd=REPO, stdout=self.log, stderr=subprocess.STDOUT,
+                                         preexec_fn=die_with_parent)
+        except BaseException:
+            self.log.close()
+            raise
         self.count = 0
 
     def fold_all(self, inputs, flags, live=None, on_file=None):
@@ -538,15 +617,19 @@ class MultiServer(Server):
         return out
 
     def close(self):
-        if self.proc.poll() is None:
-            for where in self.lanes:                  # (each lane's thread ends at its own quit; the process when all have)
-                with open(os.path.join(where, "quit.tmp"), "w") as handle:
-                    handle.write("quit\n")
-                os.rename(os.path.join(where, "quit.tmp"), os.path.join(where, "~quit.job"))
-            try:
-                self.proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        try:
+            if self.proc.poll() is None:
+                for where in self.lanes:                  # (each lane's thread ends at its own quit; the process when all have)
+                    with open(os.path.join(where, "quit.tmp"), "w") as handle:
+                        handle.write("quit\n")
+                    os.rename(os.path.join(where, "quit.tmp"), os.path.join(where, "~quit.job"))
+                try:
+                    self.proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+        finally:
+            self.log.close()
 
 
 # "All 5": the sweep's other models, folded beside the one asked for and answered from here when their jobs come
@@ -616,6 +699,7 @@ class Worker:
         self.evict(key, everything=residues > self.LARGE)
         server = self.servers.pop(key, None)
         if server is not None and server.proc.poll() is not None:
+            server.close()
             server = None
         if server is None:
             emit("status", f"{key[1]} on {NATIVE_NAME} ({self.device}) · loading the weights onto the "
@@ -739,8 +823,10 @@ class Worker:
         if searched:
             flags.append("--template-search-chains=" + ",".join(str(c) for c in searched))
 
-        recycles = controls.get("recycles")
-        seed = int(controls.get("random-seed") or 1)
+        raw_recycles = controls.get("recycles")
+        recycles = None if raw_recycles in (None, "") else parse_int_control(raw_recycles, "recycles", minimum=0)
+        raw_seed = controls.get("random-seed")
+        seed = 1 if raw_seed in (None, "") else parse_int_control(raw_seed, "random-seed", minimum=0)
         depth = str(controls.get("max-msa") or "512:1024").split(":")
         requested = int(depth[0]) if depth[0].isdigit() else 512
         extra = int(depth[1]) if len(depth) > 1 and depth[1].isdigit() else 1024
@@ -768,7 +854,10 @@ class Worker:
             featurise([featuriser("af3-featurise"), inputs, "--no-weights", "--wide-tokens", dialect, f"--job={job_path}",
                        f"--max-msa={requested}", *flags, *local_ccd()], "featurising", log, live)
             dev("featurising" + (" and the MMseqs2 search" if mode == "search" else ""), (time.time() - at) * 1000, begin=at)
-            steps = int((job.get("schedule") or {}).get("steps") or controls.get("af3-count") or 0)
+            raw_steps = (job.get("schedule") or {}).get("steps")
+            if raw_steps in (None, ""):
+                raw_steps = controls.get("af3-count")
+            steps = 0 if raw_steps in (None, "", 0, "0") else parse_int_control(raw_steps, "steps", minimum=1)
             fold = [f"--out={out_pdb}"]
             if steps:
                 # ...the page's floor: a modified residue's atoms stay compressed below sixteen steps (app.js)
@@ -778,8 +867,8 @@ class Worker:
                                for body in entry.values() if isinstance(body, dict))
                 steps = max(steps, 16) if modified else steps
                 fold.append(f"--steps={steps}")
-            if recycles not in (None, ""):
-                fold.append(f"--recycles={int(recycles)}")
+            if recycles is not None:
+                fold.append(f"--recycles={recycles}")
             total = steps or 200                         # (af3's default)
         elif port == "af2":
             if templates and family == "monomer" and af2_model > 2:
@@ -807,12 +896,14 @@ class Worker:
                 server = self.server_for(key, lanes[0], residues)
             export = [featuriser("af2-featurise"), inputs, f"--bundle={bundle}", f"--job={job_path}",
                       f"--max-msa={508 if requested == 512 else requested}", f"--max-extra={extra}", f"--seed={seed}", *flags]
-            if recycles not in (None, ""):
-                export.append(f"--recycles={int(recycles)}")
+            if recycles is not None:
+                export.append(f"--recycles={recycles}")
+            raw_tolerance = controls.get("tolerance")
+            tolerance = 0.0 if raw_tolerance in (None, "") else parse_float_control(raw_tolerance, "tolerance", minimum=0.0)
             at = time.time()
             featurise(export, "featurising", log, live)
             dev("featurising" + (" and the MMseqs2 search" if mode == "search" else ""), (time.time() - at) * 1000, begin=at)
-            fold = [f"--out={out_pdb}", f"--tolerance={float(controls.get('tolerance') or 0)}"]   # (the page's early stop)
+            fold = [f"--out={out_pdb}", f"--tolerance={tolerance}"]   # (the page's early stop)
             total = 0
         elif port == "bioemu2":
             server, fold, total = self.bioemu2(job, controls, flags, job_path, residues, seed, recycles, log, live)
@@ -857,7 +948,8 @@ class Worker:
             # floor for per-atom tokens - a ligand or a modified residue is torn at 11 steps and whole at 45 - and for
             # a long input, whose backbone 11 steps leave short (ESMFOLD2_LONG_RESIDUES)
             # (js/fold/esmfold2/model.js, ESMFOLD2_ATOMISED_STEPS) - applied here too, for a job no page sent
-            steps = int((job.get("schedule") or {}).get("steps") or 0)
+            raw_steps = (job.get("schedule") or {}).get("steps")
+            steps = 0 if raw_steps in (None, "", 0, "0") else parse_int_control(raw_steps, "steps", minimum=1)
             if atomised_job(job["job"]) or job_residues(job["job"]) > ESMFOLD2_LONG_RESIDUES:
                 steps = max(steps or ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS)
             if steps:
@@ -1008,6 +1100,8 @@ class Worker:
         key = ("bioemu2", family)
         server = self.server_for(key, [binary("bioemu2"), "-", f"--weights={weights[0]}", "--fast"], residues)
         choice = controls.get("bioemu2-mode") or "structure"
+        if choice not in ("structure", "equilibrium", "propagate"):
+            raise Refused(f"BioEmu2 mode {choice!r}: structure, equilibrium or propagate")
         export = [featuriser("bioemu2-featurise"), os.path.join(WORK, "in"), f"--job={job_path}",
                   f"--mode={'equilibrium' if choice == 'propagate' else choice}", *max_msa_override(controls)]
         # the sampler (the page's bioemu2-sampler): edm, or the steered edm_gd / edm_fk / edm_fkc, which read the steering tables
@@ -1036,11 +1130,12 @@ class Worker:
             path = os.path.join(WORK, "frame.pdb")
             with open(path, "w") as handle:
                 handle.write(frame)
-            lag = controls.get("bioemu2-lag") or 1
-            if not float(lag) > 0:
-                raise Refused("the propagation lag must be a positive number of nanoseconds")
+            raw_lag = controls.get("bioemu2-lag")
+            lag = 1.0 if raw_lag in (None, "") else parse_float_control(raw_lag, "the propagation lag", minimum=0.0, strict=True)
+            raw_prop_steps = controls.get("bioemu2-propagation-steps")
+            prop_steps = 1 if raw_prop_steps in (None, "") else parse_int_control(raw_prop_steps, "propagation steps", minimum=1)
             export += [f"--propagate-from={path}", f"--lag-ns={lag}",
-                       f"--propagation-steps={max(1, int(controls.get('bioemu2-propagation-steps') or 1))}"]
+                       f"--propagation-steps={prop_steps}"]
         # the alignment: the page's paste or upload as it hands them over; a search through the native MMseqs2 client,
         # each protein chain's unpaired and paired rows kept apart (msa-search), as BioEmu2's Boltz-1 MSA reads them
         if "--search" in flags:
@@ -1068,17 +1163,22 @@ class Worker:
         at = time.time()
         featurise([*export, *local_ccd()], "featurising", log, live)
         dev("featurising" + (" and the MMseqs2 search" if "--search" in flags else ""), (time.time() - at) * 1000, begin=at)
-        steps = int((job.get("schedule") or {}).get("steps") or controls.get("af3-count") or BIOEMU2_DEFAULT_STEPS)
+        raw_steps = (job.get("schedule") or {}).get("steps")
+        if raw_steps in (None, ""):
+            raw_steps = controls.get("af3-count")
+        steps = BIOEMU2_DEFAULT_STEPS if raw_steps in (None, "", 0, "0") else parse_int_control(raw_steps, "steps", minimum=1)
+        raw_samples = controls.get("bioemu2-samples")
+        samples = 1 if raw_samples in (None, "") else parse_int_control(raw_samples, "samples", minimum=1)
         fold = [f"--out={os.path.join(WORK, 'fold.pdb')}", f"--steps={steps}", f"--seed={seed}",
-                f"--samples={max(1, int(controls.get('bioemu2-samples') or 1))}", f"--sampler={sampler}"]
+                f"--samples={samples}", f"--sampler={sampler}"]
         potentials = (job.get("bioemu2Potentials") or "").strip()
         if sampler != "edm" and potentials:
             path = os.path.join(WORK, "potentials.yaml")
             with open(path, "w") as handle:
                 handle.write(potentials + "\n")
             fold.append(f"--potentials={path}")
-        if recycles not in (None, ""):
-            fold.append(f"--passes={int(recycles) + 1}")
+        if recycles is not None:
+            fold.append(f"--passes={recycles + 1}")
         return server, fold, steps
 
     def collect(self, pdb_path, family, port, job, seconds):
@@ -1094,18 +1194,16 @@ class Worker:
         plddt = confidences.get("token_plddts") or ([0] if port == "bioemu2" else token_plddt(pdb_atoms(pdb), chain_ids, res_ids))
 
         raw = {}
-
-        def flat(text, name):                      # (a placeholder the emitter replaces with the matrix's text)
-            if text is None:
-                return None
-            raw["\u0000" + name] = text
-            return "\u0000" + name
+        if pae is not None:
+            raw[("confidence", "predictedAlignedError")] = pae
+        if contacts is not None:
+            raw[("confidence", "contactProbs")] = contacts
         confidence = {
             "plddt": [round(float(v), 2) for v in plddt],
             "meanPlddt": round(sum(plddt) / max(1, len(plddt)), 2),
             "ptm": summary.get("ptm"),
-            "predictedAlignedError": flat(pae, "pae"),
-            "contactProbs": flat(contacts, "contacts"),
+            "predictedAlignedError": None,
+            "contactProbs": None,
         }
         if summary.get("iptm") is not None:
             confidence["iptm"] = summary["iptm"]
