@@ -95,13 +95,19 @@ def clear_stale_work():
     import glob
     for path in glob.glob(f"/tmp/localfold-{NATIVE}-[0-9]*"):
         pid = path[len(f"/tmp/localfold-{NATIVE}-"):].split("-")[0]
-        if not pid.isdigit() or int(pid) == os.getpid():
+        if not (pid.isascii() and pid.isdigit()):
             continue
         try:
-            os.kill(int(pid), 0)               # (alive: someone else's, left alone)
+            pid_int = int(pid)
+        except ValueError:
+            continue
+        if not (0 < pid_int <= 2**31 - 1) or pid_int == os.getpid():
+            continue
+        try:
+            os.kill(pid_int, 0)               # (alive: someone else's, left alone)
         except ProcessLookupError:
             shutil.rmtree(path, ignore_errors=True)
-        except PermissionError:
+        except (PermissionError, OverflowError, OSError):
             pass
 AF3_FAMILIES = ("af3", "openbind0", "opendde", "opendde_v2", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1",
                 "mol1")
@@ -112,6 +118,20 @@ OUT = sys.stdout
 
 _CLOSE_MATRIX_RE = re.compile(r"\]\s*\]")
 _FLAT_STRIP_RE = re.compile(r"[\[\]\r\n]+")
+_TEMPLATE_CHAIN_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_TEMPLATE_FILE_BAD = set(",+&@:\r\n\x00")
+
+
+def _sanitize_json(value):
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _sanitize_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_json(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_sanitize_json(v) for v in value)
+    return value
 
 
 def emit(kind, payload, raw=None):
@@ -137,7 +157,10 @@ def emit(kind, payload, raw=None):
                 splices.append((json.dumps(sentinel), text))
             else:
                 legacy.append((target, text))
-        line = json.dumps({"kind": kind, "payload": out_payload, "at": int(time.time() * 1000)})
+        line = json.dumps(
+            {"kind": kind, "payload": _sanitize_json(out_payload), "at": int(time.time() * 1000)},
+            allow_nan=False,
+        )
         for needle, text in splices:
             line = line.replace(needle, text, 1)
         for placeholder, text in legacy:
@@ -146,7 +169,10 @@ def emit(kind, payload, raw=None):
                 raise ValueError(f"ambiguous raw placeholder {placeholder!r}")
             line = line.replace(needle, text, 1)
     else:
-        line = json.dumps({"kind": kind, "payload": payload, "at": int(time.time() * 1000)})
+        line = json.dumps(
+            {"kind": kind, "payload": _sanitize_json(payload), "at": int(time.time() * 1000)},
+            allow_nan=False,
+        )
     OUT.write(line + "\n")
     OUT.flush()
 
@@ -220,6 +246,8 @@ def parse_int_control(value, name, minimum=0):
             raise Refused(f"{name} must be an integer >= {minimum}")
         parsed = int(value)
     else:
+        if isinstance(value, str) and not value.isascii():
+            raise Refused(f"{name} must be an integer >= {minimum}")
         try:
             parsed = int(value)
         except (TypeError, ValueError):
@@ -227,6 +255,48 @@ def parse_int_control(value, name, minimum=0):
     if parsed < minimum:
         raise Refused(f"{name} must be an integer >= {minimum}")
     return parsed
+
+
+def parse_max_msa(controls, default=(512, 1024)):
+    raw = controls.get("max-msa")
+    if raw is None or raw == "":
+        return default
+    if isinstance(raw, bool):
+        raise Refused(f"invalid max-msa: {raw!r}")
+    parts = str(raw).split(":")
+    if len(parts) > 2 or any(not p.strip() for p in parts):
+        raise Refused(f"invalid max-msa: {raw!r}")
+    requested = parse_int_control(parts[0].strip(), "max-msa", minimum=1)
+    extra = parse_int_control(parts[1].strip(), "max-msa", minimum=1) if len(parts) == 2 else default[1]
+    return requested, extra
+
+
+def _validate_template_entry(entry, templates_dir):
+    if not isinstance(entry, dict):
+        raise Refused(f"invalid template entry: {entry!r}")
+    chain = entry.get("chain")
+    if isinstance(chain, bool) or not isinstance(chain, int) or chain < 0:
+        raise Refused(f"invalid template chain index: {chain!r}")
+    chain_id = entry.get("chainId")
+    if chain_id is not None and chain_id != "":
+        if (
+            not isinstance(chain_id, str)
+            or not _TEMPLATE_CHAIN_RE.match(chain_id)
+            or chain_id == "."
+            or ".." in chain_id
+        ):
+            raise Refused(f"invalid template chain ID: {chain_id!r}")
+    file_path = entry.get("file")
+    if not isinstance(file_path, str) or not file_path or any(ch in _TEMPLATE_FILE_BAD for ch in file_path):
+        raise Refused(f"invalid template file path: {file_path!r}")
+    base_real = os.path.realpath(templates_dir)
+    file_real = os.path.realpath(file_path)
+    try:
+        inside = os.path.commonpath([base_real, file_real]) == base_real and file_real != base_real
+    except ValueError:
+        inside = False
+    if not inside:
+        raise Refused(f"template file escapes work directory: {file_path!r}")
 
 
 def parse_float_control(value, name, minimum=0.0, strict=False):
@@ -352,8 +422,11 @@ def max_msa_override(controls):
     """The page's Max MSA where it overrides a model's own row cap - ESMFold2's 16384 and BioEmu2's 4092 - as the
     featuriser's flag; nothing on "Default" (the dial's empty value), so those folds are byte for byte what they were.
     AF3 and AF2 always take the dial (their featurisers' --max-msa above)."""
-    depth = str(controls.get("max-msa") or "").split(":")[0]
-    return [f"--max-msa={int(depth)}"] if depth.isdigit() and int(depth) > 0 else []
+    raw = controls.get("max-msa")
+    if raw is None or raw == "":
+        return []
+    requested, _ = parse_max_msa(controls)
+    return [f"--max-msa={requested}"]
 
 
 def featuriser(name):
@@ -638,8 +711,12 @@ SWEEP_MAX_RESIDUES = 400     # (past this a fold fills the card alone: 1.19x at 
 
 
 def sweep_key(job):
-    """What makes two of a sweep's jobs the same fold but for the model: everything the page sent but the family."""
+    """What makes two of a sweep's jobs the same fold but for the model: everything the page sent but the model number."""
+    controls = job.get("controls") or {}
+    family = job.get("family") or controls.get("model-family", "af3")
+    base = family.partition("-")[0] if isinstance(family, str) else family
     picked = {k: v for k, v in job.items() if k != "family"}
+    picked["family"] = base
     return hashlib.sha256(json.dumps(picked, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -714,15 +791,37 @@ class Worker:
         # 🔴 AF2's FAMILY CARRIES ITS MODEL NUMBER (the page resolves the number box into `monomer-2`,
         # `multimer-5`): models 2-5 are published as deltas on model 1 and read as the page reads them
         # (common.cuh's loadBundle --delta, bit-exact against js/shared/bundles/delta-tensor-store.js)
-        base, _, number = family.partition("-")
+        base, sep, number = family.partition("-")
         af2_model = 1
         if base in ("monomer", "multimer"):
             # (the family names models 2-5; model 1's is the bare family, and its af2Model may read "all" - the page's
             # "All 5" sends `monomer` for model 1 with the row's own value, which int() refused: the sweep's first job failed)
-            chosen = str(controls.get("af2Model") or "1")
-            af2_model = int(number) if number.isdigit() else int(chosen) if chosen.isdigit() else 1
-            if not 1 <= af2_model <= 5:
-                raise Refused(f"AlphaFold 2 has models 1 to 5, not {af2_model}")
+            raw_chosen = controls.get("af2Model")
+            if raw_chosen is not None and raw_chosen != "" and str(raw_chosen) != "all":
+                if isinstance(raw_chosen, bool):
+                    raise Refused(f"AlphaFold 2 has models 1 to 5, not {raw_chosen!r}")
+                chosen = str(raw_chosen).strip()
+                if not (chosen.isascii() and chosen.isdigit()):
+                    raise Refused(f"AlphaFold 2 has models 1 to 5, not {raw_chosen!r}")
+                try:
+                    chosen_model = int(chosen)
+                except ValueError:
+                    raise Refused(f"AlphaFold 2 has models 1 to 5, not {raw_chosen!r}")
+                if not 1 <= chosen_model <= 5:
+                    raise Refused(f"AlphaFold 2 has models 1 to 5, not {chosen_model}")
+            else:
+                chosen_model = 1
+            if sep:
+                if not (number.isascii() and number.isdigit()):
+                    raise Refused(f"AlphaFold 2 has models 1 to 5, not {family!r}")
+                try:
+                    af2_model = int(number)
+                except ValueError:
+                    raise Refused(f"AlphaFold 2 has models 1 to 5, not {family!r}")
+                if not 1 <= af2_model <= 5:
+                    raise Refused(f"AlphaFold 2 has models 1 to 5, not {af2_model}")
+            else:
+                af2_model = chosen_model
             family = base
         if family in AF3_FAMILIES:
             port = "af3"
@@ -790,9 +889,10 @@ class Worker:
         # the templates, resolved by the page's own code - where a row asks for one (templateKind: a row's
         # template with no kind, or "none", is no template; a Node start is 0.13 s of a 0.5 s warm fold)
         templates = []
+        templates_dir = os.path.join(WORK, "templates")
         if any((entity.get("template") or {}).get("kind") not in (None, "none") for entity in job.get("entities", [])):
             at = time.time()
-            templates = json.loads(featurise([featuriser("resolve-templates"), request_path, os.path.join(WORK, "templates")],
+            templates = json.loads(featurise([featuriser("resolve-templates"), request_path, templates_dir],
                                              "resolving the templates", log).strip().splitlines()[-1] or "[]")
             dev("resolving the templates", (time.time() - at) * 1000, begin=at)
         if templates and port == "ef2":
@@ -800,10 +900,15 @@ class Worker:
         if templates and port == "bioemu2":
             raise Refused("BioEmu2 takes no template")
         searched = [t["chain"] for t in templates if t["kind"] == "search"]
+        for c in searched:
+            if isinstance(c, bool) or not isinstance(c, int) or c < 0:
+                raise Refused(f"invalid template search chain index: {c!r}")
         if searched and mode != "search":
             raise Refused("a template from the MSA search needs an MSA search: set the MSA to search, or name a"
                           " structure instead")
         named = [t for t in templates if t["kind"] != "search"]
+        for t in named:
+            _validate_template_entry(t, templates_dir)
         if named:
             emit("status", f"{family} on {NATIVE_NAME} · templates {', '.join(t['source'] for t in named)}")
         if port == "af3":
@@ -827,9 +932,7 @@ class Worker:
         recycles = None if raw_recycles in (None, "") else parse_int_control(raw_recycles, "recycles", minimum=0)
         raw_seed = controls.get("random-seed")
         seed = 1 if raw_seed in (None, "") else parse_int_control(raw_seed, "random-seed", minimum=0)
-        depth = str(controls.get("max-msa") or "512:1024").split(":")
-        requested = int(depth[0]) if depth[0].isdigit() else 512
-        extra = int(depth[1]) if len(depth) > 1 and depth[1].isdigit() else 1024
+        requested, extra = parse_max_msa(controls)
         out_pdb = os.path.join(WORK, "fold.pdb")
         emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · featurising"
              + (" and searching the ColabFold MMseqs2 server" if mode == "search" else ""))
@@ -1076,6 +1179,7 @@ class Worker:
     def replay(self, job, family, port, model):
         """A sweep's model answered from what was folded beside the first: its passes streamed as they were, its result."""
         at = time.time()
+        JOB_STARTED[0] = at
         emit("progress", 0.15)
         frames = self.sweep["frames"].get(model)
         if frames and streaming(job) and os.path.isdir(frames):
@@ -1258,7 +1362,7 @@ def chain_scores(summary):
 def main():
     clear_stale_work()
     import atexit                                  # (this worker's own directories, as it leaves)
-    atexit.register(lambda: [shutil.rmtree(p, ignore_errors=True) for p in (WORK, WORK + "-serve")])
+    atexit.register(lambda: [shutil.rmtree(p, ignore_errors=True) for p in (WORK, WORK + "-serve", WORK + "-sweep")])
     emit("ready", {"at": int(time.time() * 1000), "native": NATIVE})
     worker = Worker()
     for line in sys.stdin:

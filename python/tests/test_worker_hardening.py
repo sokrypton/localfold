@@ -167,3 +167,186 @@ def test_server_init_closes_log_if_popen_fails(tmp_path, monkeypatch):
         lf_worker.Server(("af3", "missing"), [os.path.join(str(tmp_path), "does-not-exist")])
     assert len(opened) == 1
     assert opened[0].closed
+
+
+@pytest.mark.parametrize(
+    "chain_id,ok",
+    [
+        (None, True),
+        ("", True),
+        ("A", True),
+        ("A_1", True),
+        ("A-1", True),
+        ("A@0+/etc/passwd:A", False),
+        ("A,B", False),
+        ("A+B", False),
+        ("A&B", False),
+        ("A:B", False),
+        ("..", False),
+        (".", False),
+        ("A/B", False),
+    ],
+)
+def test_validate_template_entry_chain_id(tmp_path, chain_id, ok):
+    tdir = tmp_path / "templates"
+    tdir.mkdir()
+    tfile = tdir / "template-0.pdb"
+    tfile.write_text("END\n")
+    entry = {"chain": 0, "kind": "upload", "file": str(tfile), "chainId": chain_id, "source": "t.pdb"}
+    if ok:
+        lf_worker._validate_template_entry(entry, str(tdir))
+    else:
+        with pytest.raises(lf_worker.Refused, match="template chain ID"):
+            lf_worker._validate_template_entry(entry, str(tdir))
+
+
+def test_validate_template_entry_blocks_path_escape_and_symlink(tmp_path):
+    tdir = tmp_path / "templates"
+    tdir.mkdir()
+    outside = tmp_path / "secret.pdb"
+    outside.write_text("SECRET\n")
+    link = tdir / "link.pdb"
+    link.symlink_to(outside)
+
+    with pytest.raises(lf_worker.Refused, match="escapes work directory"):
+        lf_worker._validate_template_entry({"chain": 0, "file": str(outside), "chainId": "A"}, str(tdir))
+    with pytest.raises(lf_worker.Refused, match="escapes work directory"):
+        lf_worker._validate_template_entry({"chain": 0, "file": str(link), "chainId": "A"}, str(tdir))
+    with pytest.raises(lf_worker.Refused, match="invalid template file path"):
+        lf_worker._validate_template_entry({"chain": 0, "file": str(tdir / "bad:name.pdb"), "chainId": "A"}, str(tdir))
+
+
+def test_clear_stale_work_ignores_unicode_and_overflow_pids(tmp_path, monkeypatch):
+    tag = f"testw3lf3-{os.getpid()}"
+    monkeypatch.setattr(lf_worker, "NATIVE", tag)
+    bad_unicode = f"/tmp/localfold-{tag}-1\xb2"
+    bad_overflow = f"/tmp/localfold-{tag}-{'9' * 25}"
+    os.makedirs(bad_unicode, exist_ok=True)
+    os.makedirs(bad_overflow, exist_ok=True)
+    try:
+        lf_worker.clear_stale_work()
+        assert os.path.isdir(bad_unicode)
+        assert os.path.isdir(bad_overflow)
+    finally:
+        for p in (bad_unicode, bad_overflow):
+            if os.path.isdir(p):
+                os.rmdir(p)
+
+
+def test_emit_sanitizes_non_finite_floats_plain_and_raw(monkeypatch):
+    buf = io.StringIO()
+    monkeypatch.setattr(lf_worker, "OUT", buf)
+
+    def _forbid(constant):
+        raise AssertionError(f"unexpected non-finite constant: {constant}")
+
+    lf_worker.emit("result", {"confidence": {"ptm": float("nan"), "vals": [1.0, float("inf"), float("-inf")]}})
+    lf_worker.emit(
+        "result",
+        {"confidence": {"ptm": float("nan"), "pae": None}},
+        raw={("confidence", "pae"): "[0.1, 0.2]"},
+    )
+    lines = buf.getvalue().strip().splitlines()
+    assert len(lines) == 2
+    first = json.loads(lines[0], parse_constant=_forbid)
+    second = json.loads(lines[1], parse_constant=_forbid)
+    assert first["payload"]["confidence"] == {"ptm": None, "vals": [1.0, None, None]}
+    assert second["payload"]["confidence"] == {"ptm": None, "pae": [0.1, 0.2]}
+
+
+def test_sweep_key_distinguishes_base_family_and_replay_resets_job_started(monkeypatch):
+    job_json = json.dumps({"sequences": [{"protein": {"id": ["A", "B"], "sequence": "ACDEF"}}]})
+    base = {"job": job_json, "entities": [], "controls": {"af2Model": "all", "msa-mode": "none"}}
+    k_mono1 = lf_worker.sweep_key({**base, "family": "monomer"})
+    k_mono2 = lf_worker.sweep_key({**base, "family": "monomer-2"})
+    k_multi1 = lf_worker.sweep_key({**base, "family": "multimer"})
+    k_multi2 = lf_worker.sweep_key({**base, "family": "multimer-2"})
+    assert k_mono1 == k_mono2
+    assert k_multi1 == k_multi2
+    assert k_mono1 != k_multi1
+
+    buf = io.StringIO()
+    monkeypatch.setattr(lf_worker, "OUT", buf)
+    w = lf_worker.Worker()
+    w.sweep = {
+        "key": k_mono2,
+        "frames": {},
+        "results": {2: {"pdb": "END\n", "confidence": {}, "total": 10.0, "foldMs": 5.0}},
+    }
+    lf_worker.JOB_STARTED[0] = 0.0
+    w.replay({**base, "family": "monomer-2"}, "monomer", "af2", 2)
+    assert lf_worker.JOB_STARTED[0] > 1_000_000_000.0
+    dev_events = [
+        json.loads(line)["payload"]
+        for line in buf.getvalue().splitlines()
+        if json.loads(line)["kind"] == "dev"
+    ]
+    assert dev_events and all(0 <= ev.get("at", 0) < 5000 for ev in dev_events)
+
+
+def test_worker_main_registers_sweep_dir_in_atexit(monkeypatch):
+    registered = []
+    monkeypatch.setattr(lf_worker, "clear_stale_work", lambda: None)
+    monkeypatch.setattr(lf_worker, "emit", lambda *a, **kw: None)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    import atexit as _atexit
+    monkeypatch.setattr(_atexit, "register", lambda fn: registered.append(fn))
+
+    removed = []
+    monkeypatch.setattr(lf_worker.shutil, "rmtree", lambda p, ignore_errors=False: removed.append(p))
+    lf_worker.main()
+    assert len(registered) == 1
+    registered[0]()
+    assert lf_worker.WORK + "-sweep" in removed
+
+
+@pytest.mark.parametrize(
+    "family,controls",
+    [
+        ("monomer-bogus", {}),
+        ("monomer--1", {}),
+        ("monomer-", {}),
+        ("monomer-6", {}),
+        ("monomer-\xb2", {}),
+        ("monomer-" + ("1" * 5000), {}),
+        ("monomer", {"af2Model": "-1"}),
+        ("monomer", {"af2Model": "bogus"}),
+        ("monomer", {"af2Model": "6"}),
+        ("monomer", {"af2Model": "\xb2"}),
+        ("monomer", {"af2Model": True}),
+        ("af3", {"max-msa": "abc:def"}),
+        ("af3", {"max-msa": "0:0"}),
+        ("af3", {"max-msa": "-5:10"}),
+        ("af3", {"max-msa": "512:0"}),
+        ("af3", {"max-msa": "1:2:3"}),
+        ("af3", {"max-msa": "\xb2:10"}),
+        ("af3", {"max-msa": 0}),
+    ],
+)
+def test_worker_refuses_invalid_af2_and_max_msa_controls(tmp_path, monkeypatch, family, controls):
+    monkeypatch.setattr(lf_worker, "WORK", str(tmp_path / "work"))
+    monkeypatch.setattr(lf_worker, "OUT", io.StringIO())
+    monkeypatch.setattr(lf_worker, "binary", lambda _p: "/bin/false")
+    monkeypatch.setattr(lf_worker, "featuriser", lambda _n: "/bin/false")
+    monkeypatch.setattr(lf_worker, "featurise", lambda *a, **kw: "")
+    job = {
+        "family": family,
+        "job": json.dumps({"sequences": [{"protein": {"id": "A", "sequence": "ACDEF"}}]}),
+        "controls": controls,
+    }
+    with pytest.raises(lf_worker.Refused):
+        lf_worker.Worker().fold(job)
+
+
+@pytest.mark.parametrize(
+    "controls,expected_pair,expected_flag",
+    [
+        ({}, (512, 1024), []),
+        ({"max-msa": ""}, (512, 1024), []),
+        ({"max-msa": "256"}, (256, 1024), ["--max-msa=256"]),
+        ({"max-msa": "128:256"}, (128, 256), ["--max-msa=128"]),
+    ],
+)
+def test_max_msa_valid_values_preserved(controls, expected_pair, expected_flag):
+    assert lf_worker.parse_max_msa(controls) == expected_pair
+    assert lf_worker.max_msa_override(controls) == expected_flag

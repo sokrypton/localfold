@@ -13,6 +13,16 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { expandEntities, templateKind } from "../../js/fold/input/entities.js";
 import { fetchStructure } from "../../js/fold/input/template-source.js";
 
+const TEMPLATE_CHAIN_RE = /^[A-Za-z0-9_.-]+$/;
+
+function validateChainId(chainId) {
+  if (chainId == null || chainId === "") return;
+  if (typeof chainId !== "string" || !TEMPLATE_CHAIN_RE.test(chainId) || chainId === "." || chainId.includes("..")) {
+    console.error(`Error: invalid template chain ID ${JSON.stringify(chainId)}`);
+    process.exit(1);
+  }
+}
+
 const [requestPath, out] = process.argv.slice(2);
 if (!out) { console.error("usage: resolve_templates.mjs <request.json> <out dir>"); process.exit(1); }
 const request = JSON.parse(readFileSync(requestPath, "utf8"));
@@ -33,6 +43,7 @@ for (const [k, template] of (templates ?? []).entries()) {
     const structure = await fetchStructure(source, { kind });
     text = structure.text; chainId = structure.chain; named = source;
   }
+  validateChainId(chainId);
   const cif = /^\s*(data_|#|loop_|_)/m.test(text.slice(0, 4096)) && text.includes("_atom_site.");
   const file = `${out}/template-${k}.${cif ? "cif" : "pdb"}`;
   writeFileSync(file, text);
