@@ -112,6 +112,7 @@ class ModelRunner:
         self.process = None
         self._closed = False
         self._clients = set()
+        self._cancel = None
         self.command = [str(self.binary), f'--model={native_model}', f'--weights={Path(model_dir).resolve()}',
                         *flags, f'--serve={self.directory}']
 
@@ -175,6 +176,8 @@ class ModelRunner:
                    *_flags(dict(job=Path(source).resolve(), out=output, **options))]
         with tempfile.TemporaryFile(mode='w+') as log:
             with self._lock:
+                if self._cancel is not None and self._cancel.is_set():
+                    return
                 self.start()
                 server = self.process
                 process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
@@ -204,10 +207,16 @@ class ModelRunner:
             parallel = False
         workers = 2 if parallel else 1
         results = []
+        aborted = threading.Event()
+        with self._lock:
+            self._cancel = aborted
+
         def run(item):
+            if aborted.is_set():
+                return
             self.fold(**item)
+
         pool = ThreadPoolExecutor(max_workers=workers)
-        completed = False
         try:
             pending = deque(pool.submit(run, item) for item in items[:workers])
             for index in range(len(items)):
@@ -216,16 +225,26 @@ class ModelRunner:
                     results.append(None)
                 except Exception as error:
                     if not continue_on_error:
+                        with self._lock:
+                            aborted.set()
+                            for client in list(self._clients):
+                                try:
+                                    client.terminate()
+                                except OSError:
+                                    pass
                         for future in pending:
                             future.cancel()
                         raise
                     results.append(error)
                 if index + workers < len(items):
                     pending.append(pool.submit(run, items[index + workers]))
-            completed = True
             return results
         finally:
-            pool.shutdown(wait=completed, cancel_futures=not completed)
+            aborted.set()
+            pool.shutdown(wait=True)
+            with self._lock:
+                if self._cancel is aborted:
+                    self._cancel = None
 
     def close(self) -> None:
         """Release the resident GPU process and its private request directory."""

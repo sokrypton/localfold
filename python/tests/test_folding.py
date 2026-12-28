@@ -165,28 +165,48 @@ def test_start_ready_sentinel_matches_only_real_serving_line(tmp_path, banner, s
         runner.close()
 
 
-def test_fold_batch_fail_fast_does_not_block_on_inflight_sibling(runtime, monkeypatch):
+def test_fold_batch_abort_joins_running_worker_and_cancels_queued(runtime, monkeypatch):
     started_second = threading.Event()
-    release_second = threading.Event()
+    finished_second = threading.Event()
+    seen = []
 
-    def slow_fold(source, output):
+    def tracked_fold(source, output):
+        seen.append(source)
         if source == 0:
             started_second.wait(timeout=2)
             raise RuntimeError('boom-first')
-        started_second.set()
-        release_second.wait(timeout=2.0)
+        if source == 1:
+            started_second.set()
+            time.sleep(0.05)
+            finished_second.set()
 
     with bridge.ModelRunner('af3', runtime, bin_dir=runtime) as runner:
-        monkeypatch.setattr(runner, 'fold', slow_fold)
+        monkeypatch.setattr(runner, 'fold', tracked_fold)
         items = [
-            {'source': 0, 'output': runtime / 'd0' / 'a.cif'},
-            {'source': 1, 'output': runtime / 'd1' / 'b.cif'},
+            {'source': i, 'output': runtime / f'd{i}' / 'a.cif'}
+            for i in range(4)
         ]
+        with pytest.raises(RuntimeError, match='boom-first'):
+            runner.fold_batch(items, prefetch=True, continue_on_error=False)
+        assert finished_second.is_set(), 'fold_batch returned before joining running worker'
+        assert 2 not in seen and 3 not in seen
+
+
+def test_fold_batch_abort_terminates_inflight_native_client(runtime):
+    with bridge.ModelRunner('af3', runtime, bin_dir=runtime, timeout=5) as runner:
         t0 = time.monotonic()
-        try:
-            with pytest.raises(RuntimeError, match='boom-first'):
-                runner.fold_batch(items, prefetch=True, continue_on_error=False)
-            elapsed = time.monotonic() - t0
-            assert elapsed < 0.5, f'fold_batch blocked for {elapsed:.2f}s waiting for sibling'
-        finally:
-            release_second.set()
+        with pytest.raises(RuntimeError):
+            runner.fold_batch(
+                [
+                    {'source': runtime / 'bad', 'output': runtime / 'd0' / 'a.cif'},
+                    {'source': runtime / 'wait', 'output': runtime / 'd1' / 'b.cif'},
+                ],
+                prefetch=True,
+                continue_on_error=False,
+            )
+        elapsed = time.monotonic() - t0
+        assert elapsed < 2.0, f'in-flight native client was not terminated promptly ({elapsed:.2f}s)'
+        assert not runner._clients
+        out = runtime / 'after.cif'
+        runner.fold(runtime / 'ok.cif', out, seed=3)
+        assert json.loads(out.read_text())['seed'] == '3'
