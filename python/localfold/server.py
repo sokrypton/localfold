@@ -41,6 +41,7 @@ of origins cannot be written for a URL that changes every session.
 import argparse
 import hmac
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -59,6 +60,24 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.environ.get("LOCALFOLD_REPO") or os.path.normpath(os.path.join(HERE, "..", ".."))
 # ...and what is served: the checkout, or the wheel's built site
 SITE = os.environ.get("LOCALFOLD_SITE_DIR") or REPO
+
+# Only the public site's own assets are served statically; dotfiles, directory listings and out-of-root symlinks are refused.
+STATIC_FILES = frozenset(("index.html", "dev.html", "favicon.ico"))
+STATIC_DIRS = frozenset(("app", "js"))
+MAX_BODY = 64 * 1024 * 1024
+
+
+class _PayloadTooLarge(Exception):
+    """POST body exceeds MAX_BODY."""
+
+
+def _is_loopback(host):
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 NATIVE = "metal" if sys.platform == "darwin" else "cuda"
@@ -293,8 +312,8 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             pass
 
         def _cors(self):
-            # (not for a local server: its page is same-origin, and the wildcard would let any other page read it)
-            if local:
+            # (not for a local or unauthenticated server: its page is same-origin, and the wildcard would let any other page read it)
+            if local or token is None:
                 return
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Headers",
@@ -396,8 +415,67 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                                         "gpu": gpu})
             return super().do_GET()
 
-        def _body(self):
-            length = int(self.headers.get("Content-Length", "0"))
+        def list_directory(self, path):
+            self.send_error(403, "directory listing disabled")
+            return None
+
+        def _static_path_allowed(self):
+            route = urllib.parse.urlparse(self.path).path
+            decoded = urllib.parse.unquote(route)
+            if "\x00" in decoded or "\\" in decoded:
+                return False
+            parts = [part for part in decoded.split("/") if part]
+            if any(part.startswith(".") or part == ".." for part in parts):
+                return False
+            if not parts:
+                rel = "index.html"
+            elif (len(parts) == 1 and parts[0] in STATIC_FILES) or (len(parts) >= 2 and parts[0] in STATIC_DIRS):
+                rel = os.path.join(*parts)
+            else:
+                return False
+            site_real = os.path.realpath(self.directory)
+            candidate = os.path.realpath(os.path.join(site_real, rel))
+            try:
+                if os.path.commonpath([site_real, candidate]) != site_real:
+                    return False
+            except ValueError:
+                return False
+            if os.path.isdir(candidate):
+                return False
+            return True
+
+        def send_head(self):
+            if not self._static_path_allowed():
+                self.send_error(403, "Forbidden")
+                return None
+            return super().send_head()
+
+        def _origin_allowed(self):
+            if not local and token is not None:
+                return True
+            fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if fetch_site and fetch_site not in ("same-origin", "none"):
+                return False
+            origin = (self.headers.get("Origin") or "").strip()
+            if not origin:
+                return True
+            parsed = urllib.parse.urlparse(origin)
+            host_header = (self.headers.get("Host") or "").strip().lower()
+            return bool(host_header) and parsed.scheme in ("http", "https") and parsed.netloc.lower() == host_header
+
+        def _content_length(self):
+            raw_length = self.headers.get("Content-Length", "0")
+            try:
+                length = int(raw_length)
+            except ValueError:
+                raise ValueError("invalid Content-Length")
+            if length < 0:
+                raise ValueError("negative Content-Length")
+            if length > MAX_BODY:
+                raise _PayloadTooLarge(f"request body exceeds {MAX_BODY} bytes")
+            return length
+
+        def _body(self, length):
             return json.loads(self.rfile.read(length) or b"{}")
 
         def do_POST(self):
@@ -406,10 +484,24 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 return self._json(404, {"error": "no such route"})
             if not self._authorised():
                 return self._json(403, {"error": "token"})
+            if not self._origin_allowed():
+                return self._json(403, {"error": "cross-origin request refused"})
             try:
-                body = self._body()
+                length = self._content_length()
+            except _PayloadTooLarge as cause:
+                self.close_connection = True
+                return self._json(413, {"error": str(cause)})
+            except ValueError as cause:
+                return self._json(400, {"error": str(cause)})
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                return self._json(415, {"error": "Content-Type must be application/json"})
+            try:
+                body = self._body(length)
             except ValueError as cause:
                 return self._json(400, {"error": f"not JSON: {cause}"})
+            if not isinstance(body, dict):
+                return self._json(400, {"error": "JSON body must be an object"})
             op = body.get("op")
             # 🔴 SHUTDOWN ENDS THE SERVICE - the worker, the card it holds and
             # this process - so it is answered here, after the answer has been
@@ -461,24 +553,30 @@ def main():
                         help="this is the reader's own machine (localfold serve): no token unless --token names one,"
                              " and the page offers no Disconnect")
     arguments = parser.parse_args()
+    if arguments.token is not None and not arguments.token.strip():
+        parser.error("--token must not be empty")
+    if not 0 <= arguments.port <= 65535:
+        parser.error("--port must be between 0 and 65535")
 
     # 🔴 A LOCAL SERVER TAKES NO TOKEN, BY CHOICE: on the reader's own machine the link stays plain
     # (http://127.0.0.1:8710/index.html?backend=native). Anything else on this machine that can reach loopback - a
-    # page open in the browser included - can then ask it for a fold; Colab's port is reachable from outside, so a
-    # runtime keeps its token.
-    token = arguments.token or (None if arguments.local else secrets.token_urlsafe(24))
+    # page open in the browser included - can then ask it for a fold; Colab's port or any non-loopback bind is
+    # reachable from outside, so it keeps a token.
+    loopback_only = arguments.local and _is_loopback(arguments.host)
+    token = arguments.token or (None if loopback_only else secrets.token_urlsafe(24))
     worker = Worker() if arguments.native else None
     gpu = gpu_info()
-    httpd = serve(arguments.port, token, arguments.host, worker, gpu, local=arguments.local)
+    httpd = serve(arguments.port, token, arguments.host, worker, gpu, local=loopback_only)
+    bound_port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    print(f"serving {SITE} on {arguments.host}:{arguments.port}"
+    print(f"serving {SITE} on {arguments.host}:{bound_port}"
           + (" · Disconnect will release this Colab machine" if RUNTIME_ADDR
-             else " · Ctrl-C stops it" if arguments.local
+             else " · Ctrl-C stops it" if loopback_only
              else " · no Colab runtime here, Disconnect stops the service"),
           flush=True)
     # One line, machine-readable, for the notebook cell that prints the handle.
     print("BACKEND " + json.dumps({"token": token, "gpu": gpu}), flush=True)
-    url = (f"http://{'127.0.0.1' if arguments.host in ('0.0.0.0', '') else arguments.host}:{arguments.port}"
+    url = (f"http://{'127.0.0.1' if arguments.host in ('0.0.0.0', '') else arguments.host}:{bound_port}"
            f"/index.html?backend=native" + (f"&t={token}" if token else ""))
     print(f"open {url}", flush=True)
     if arguments.open:

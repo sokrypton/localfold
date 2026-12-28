@@ -12,7 +12,9 @@ The link is plain - no token: it is this machine's own server on loopback (`--to
 ends a fold; Ctrl-C stops the server.
 """
 import argparse
+import ipaddress
 import os
+import secrets
 import socket
 import sys
 
@@ -56,9 +58,20 @@ def featurisers(cache):
     return where
 
 
+def _is_loopback(host):
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def free_port(host, wanted):
     """`wanted` if nothing holds it, else the next free one (a second `localfold serve`, an old one still up)."""
-    for port in range(wanted, wanted + 50):
+    if not 1 <= wanted <= 65535:
+        raise ValueError(f"port must be between 1 and 65535, got {wanted}")
+    for port in range(wanted, min(wanted + 50, 65536)):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -77,8 +90,15 @@ def main(argv=None):
     parser.add_argument("--weights-dir", default=os.path.join(os.path.expanduser("~"), ".cache", "localfold"),
                         help="where the models' weights are kept (default ~/.cache/localfold)")
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
-    parser.add_argument("--token", default=None, help="a shared secret every request must carry (default: none)")
+    parser.add_argument("--token", default=None, help="a shared secret every request must carry (default: none on loopback)")
     arguments = parser.parse_args(argv)
+    if not 1 <= arguments.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    if arguments.token is not None and not arguments.token.strip():
+        parser.error("--token must not be empty")
+
+    loopback = _is_loopback(arguments.host)
+    token = arguments.token if arguments.token is not None else (None if loopback else secrets.token_urlsafe(24))
 
     cache = os.path.abspath(os.path.expanduser(arguments.weights_dir))
     os.makedirs(cache, exist_ok=True)
@@ -92,8 +112,10 @@ def main(argv=None):
     port = free_port(arguments.host, arguments.port)
     # (imported now: the server reads where it serves from the environment above)
     from . import server
-    sys.argv = ["localfold serve", "--native", "--local", "--host", arguments.host, "--port", str(port),
-                *(["--token", arguments.token] if arguments.token else []),
+    sys.argv = ["localfold serve", "--native",
+                *(["--local"] if loopback else []),
+                "--host", arguments.host, "--port", str(port),
+                *(["--token", token] if token is not None else []),
                 *([] if arguments.no_open else ["--open"])]
     server.main()
 
