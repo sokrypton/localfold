@@ -268,3 +268,71 @@ def test_fold_batch_keyboard_interrupt_terminates_clients_promptly(runtime, monk
         assert elapsed < 2.0, f'fold_batch stalled after KeyboardInterrupt ({elapsed:.2f}s)'
         assert not runner._clients
         assert runner._cancel is None
+
+
+def test_w5l_02_fold_batch_continue_on_error_timeout_does_not_kill_healthy_sibling(tmp_path):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    fake = bin_dir / 'cf-af3'
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, pathlib, sys, time\n"
+        "args = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)\n"
+        "if 'serve' in args:\n"
+        "    print('serving', flush=True)\n"
+        "    while True:\n"
+        "        time.sleep(0.05)\n"
+        "job = pathlib.Path(args['job']).name\n"
+        "if job.startswith('fast_ok'):\n"
+        "    time.sleep(0.15)\n"
+        "elif job.startswith('hang'):\n"
+        "    time.sleep(10)\n"
+        "elif job.startswith('slow_ok'):\n"
+        "    for _ in range(7):\n"
+        "        time.sleep(0.05)\n"
+        "        if not os.path.exists(args['server']):\n"
+        "            sys.exit(2)\n"
+        "pathlib.Path(args['out']).parent.mkdir(parents=True, exist_ok=True)\n"
+        "pathlib.Path(args['out']).write_text(json.dumps(args))\n"
+    )
+    fake.chmod(0o755)
+    weights = tmp_path / 'weights'
+    weights.mkdir()
+    for name in ('fast_ok.json', 'hang.json', 'slow_ok.json'):
+        (tmp_path / name).write_text('{}')
+
+    with bridge.ModelRunner('af3', weights, bin_dir=bin_dir, timeout=0.45) as runner:
+        results = runner.fold_batch(
+            [
+                {'source': tmp_path / 'fast_ok.json', 'output': tmp_path / 'd0' / 'out.cif'},
+                {'source': tmp_path / 'hang.json', 'output': tmp_path / 'd1' / 'out.cif'},
+                {'source': tmp_path / 'slow_ok.json', 'output': tmp_path / 'd2' / 'out.cif'},
+            ],
+            prefetch=True,
+            continue_on_error=True,
+        )
+    assert results[0] is None
+    assert isinstance(results[1], subprocess.TimeoutExpired)
+    assert results[2] is None
+    assert (tmp_path / 'd2' / 'out.cif').exists()
+
+
+@pytest.mark.parametrize(
+    'src_name,out_name,expected_prepared',
+    [
+        ('in.cif.gz', 'fold.cif.gz', 'fold_input.cif'),
+        ('in.cif.zst', 'fold.cif.zst', 'fold_input.cif'),
+        ('in.cif.xz', 'fold.mmcif.xz', 'fold_input.cif'),
+        ('in.mmcif.gz', 'fold.cif', 'fold_input.cif'),
+    ],
+)
+def test_w5l_02_compressed_cif_prepared_stem_strips_compression_suffix(
+    runtime, tmp_path, src_name, out_name, expected_prepared
+):
+    src = tmp_path / src_name
+    src.write_text('data_x\n')
+    out = tmp_path / out_name
+    with bridge.ModelRunner('af3', runtime, bin_dir=runtime) as runner:
+        runner.fold(src, out)
+    recorded = json.loads(out.read_text())
+    assert Path(recorded['prepared']).name == expected_prepared

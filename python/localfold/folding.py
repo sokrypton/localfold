@@ -70,6 +70,17 @@ def _is_cif(path):
     return name.endswith(('.cif', '.mmcif'))
 
 
+def _output_stem(path: Path) -> str:
+    """Output filename stem with optional compression suffix (.gz/.zst/.xz) stripped before the structure suffix."""
+    name = path.name
+    lower = name.lower()
+    for ext in ('.gz', '.zst', '.xz'):
+        if lower.endswith(ext):
+            name = name[:-len(ext)]
+            break
+    return Path(name).stem
+
+
 class ModelRunner:
     """One resident model, using the same options as ``cf-<port>``.
 
@@ -112,7 +123,9 @@ class ModelRunner:
         self.process = None
         self._closed = False
         self._clients = set()
+        self._collateral_reset = set()
         self._cancel = None
+        self._continue_on_error = True
         self.command = [str(self.binary), f'--model={native_model}', f'--weights={Path(model_dir).resolve()}',
                         *flags, f'--serve={self.directory}']
 
@@ -177,31 +190,52 @@ class ModelRunner:
         # A CIF job is always prepared (its annotations need it); a JSON job folds as `cf-<port> --job` does unless the
         # caller asks for prepared=, since preparing a JSON job is a separate, stricter path.
         if _is_cif(source):
-            options.setdefault('prepared', output.with_name(output.stem + '_input.cif'))
+            options.setdefault('prepared', output.with_name(_output_stem(output) + '_input.cif'))
         command = [str(self.binary), f'--server={self.directory}',
                    *_flags(dict(job=Path(source).resolve(), out=output, **options))]
-        with tempfile.TemporaryFile(mode='w+') as log:
-            with self._lock:
-                if self._cancel is not None and self._cancel.is_set():
-                    return
-                self.start()
-                server = self.process
-                process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
-                self._clients.add(process)
-            try:
-                code = process.wait(timeout=self.timeout)
-            except BaseException:
-                # Stop the consumer first so the native client can release its input safely.
+        for attempt in range(3):
+            with tempfile.TemporaryFile(mode='w+') as log:
                 with self._lock:
-                    if self.process is server:
-                        self._reset_worker()
-                raise
-            finally:
-                with self._lock:
-                    self._clients.discard(process)
-            if code:
-                log.seek(0)
-                raise RuntimeError(log.read()[-4000:])
+                    if self._cancel is not None and self._cancel.is_set():
+                        return
+                    self.start()
+                    server = self.process
+                    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+                    self._clients.add(process)
+                try:
+                    code = process.wait(timeout=self.timeout)
+                except BaseException:
+                    # Stop the consumer first so the native client can release its input safely.
+                    with self._lock:
+                        if not self._continue_on_error and self._cancel is not None:
+                            self._cancel.set()
+                        if self.process is server:
+                            if (
+                                self._continue_on_error
+                                and not self._closed
+                                and not (self._cancel is not None and self._cancel.is_set())
+                            ):
+                                for client in self._clients:
+                                    if client is not process:
+                                        self._collateral_reset.add(client)
+                            self._reset_worker()
+                    raise
+                finally:
+                    with self._lock:
+                        self._clients.discard(process)
+                        collateral = process in self._collateral_reset
+                        self._collateral_reset.discard(process)
+                if code:
+                    if (
+                        collateral
+                        and attempt < 2
+                        and not self._closed
+                        and not (self._cancel is not None and self._cancel.is_set())
+                    ):
+                        continue
+                    log.seek(0)
+                    raise RuntimeError(log.read()[-4000:])
+                return
 
     def fold_batch(self, requests, *, prefetch=True, continue_on_error=False):
         """Return ordered per-request outcomes, with bounded CPU/GPU overlap."""
@@ -216,6 +250,7 @@ class ModelRunner:
         aborted = threading.Event()
         with self._lock:
             self._cancel = aborted
+            self._continue_on_error = continue_on_error
 
         def run(item):
             if aborted.is_set():
@@ -256,6 +291,7 @@ class ModelRunner:
             with self._lock:
                 if self._cancel is aborted:
                     self._cancel = None
+                    self._continue_on_error = True
 
     def close(self) -> None:
         """Release the resident GPU process and its private request directory."""
