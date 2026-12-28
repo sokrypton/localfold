@@ -43,6 +43,7 @@ import hmac
 import http.server
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -79,6 +80,22 @@ def _is_loopback(host):
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def _sanitize_json(value):
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _sanitize_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_json(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_sanitize_json(v) for v in value)
+    return value
+
+
+def _reject_non_finite(constant):
+    raise ValueError(f"non-finite JSON constant: {constant}")
 
 
 def _address_family(host):
@@ -331,7 +348,7 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
         def _json(self, code, payload):
-            body = json.dumps(payload).encode()
+            body = json.dumps(_sanitize_json(payload), allow_nan=False).encode()
             # 🔴 COMPRESSED, BECAUSE ON COLAB THIS CROSSES THE INTERNET. A
             # finished fold's result is megabytes of JSON and a trajectory frame
             # a PDB's worth of text; gzip takes them 2.5x and 4-5x at its
@@ -359,7 +376,37 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 given = urllib.parse.parse_qs(query).get("t", [""])[0]
             return hmac.compare_digest(given, token)
 
+        def _host_allowed(self):
+            if not local and token is not None:
+                return True
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) != 1:
+                return False
+            host_header = hosts[0].strip()
+            if not host_header or any(ch.isspace() for ch in host_header):
+                return False
+            try:
+                parsed = urllib.parse.urlparse(f"http://{host_header}")
+                parsed_port = parsed.port
+            except ValueError:
+                return False
+            if (
+                parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.params
+                or parsed.query
+                or parsed.fragment
+                or not parsed.hostname
+            ):
+                return False
+            bound_port = self.server.server_address[1]
+            effective_port = parsed_port if parsed_port is not None else 80
+            return _is_loopback(parsed.hostname) and effective_port == bound_port
+
         def do_OPTIONS(self):
+            if not self._host_allowed():
+                return self._json(403, {"error": "invalid host"})
             self.send_response(204)
             self._cors()
             self.end_headers()
@@ -368,10 +415,12 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             try:
                 return max(0, int(asked.get("since", ["0"])[0]))
-            except ValueError:
+            except (ValueError, OverflowError):
                 return 0
 
         def do_GET(self):
+            if not self._host_allowed():
+                return self._json(403, {"error": "invalid host"})
             route = urllib.parse.urlparse(self.path).path
             if route in ("/down", "/health") and not self._authorised():
                 return self._json(403, {"error": "token"})
@@ -392,8 +441,14 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 since = self._since()
                 # `wait=MS` (at most ten seconds): held until there is an event past `since`, so the reader
                 # need not poll
-                wait = asked.get("wait", ["0"])[0]
-                wait = min(int(wait), 10000) / 1000 if wait.isdigit() else 0
+                raw_wait = asked.get("wait", ["0"])[0]
+                if raw_wait.isascii() and raw_wait.isdigit():
+                    try:
+                        wait = min(int(raw_wait), 10000) / 1000
+                    except (ValueError, OverflowError):
+                        wait = 0
+                else:
+                    wait = 0
                 with MAIL_LOCK:
                     if wait:
                         MAIL.wait_for(lambda: EVENT_BASE + len(EVENTS) > since, timeout=wait)
@@ -463,7 +518,7 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             return True
 
         def send_head(self):
-            if not self._static_path_allowed():
+            if not self._host_allowed() or not self._static_path_allowed():
                 self.send_error(403, "Forbidden")
                 return None
             return super().send_head()
@@ -471,6 +526,8 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
         def _origin_allowed(self):
             if not local and token is not None:
                 return True
+            if not self._host_allowed():
+                return False
             fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if fetch_site and fetch_site not in ("same-origin", "none"):
                 return False
@@ -505,9 +562,11 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             return length
 
         def _body(self, length):
-            return json.loads(self.rfile.read(length) or b"{}")
+            return json.loads(self.rfile.read(length) or b"{}", parse_constant=_reject_non_finite)
 
         def do_POST(self):
+            if not self._host_allowed():
+                return self._json(403, {"error": "invalid host"})
             route = urllib.parse.urlparse(self.path).path
             if route != "/in":
                 return self._json(404, {"error": "no such route"})

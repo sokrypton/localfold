@@ -259,3 +259,86 @@ def test_serve_forwards_leading_dash_token_for_server_argparse(tmp_path, monkeyp
 def test_free_port_raises_gaierror_on_unresolvable_host():
     with pytest.raises(socket.gaierror):
         lf_serve.free_port("nonexistent.invalid.localfold.test", 8710)
+
+
+@pytest.mark.parametrize(
+    "method,path,host_header,extra_headers,expected",
+    [
+        ("GET", "/down?since=0", "evil.attacker.com:{port}", "", 403),
+        ("GET", "/health", "evil.attacker.com:{port}", "", 403),
+        ("GET", "/index.html", "evil.attacker.com:{port}", "", 403),
+        ("HEAD", "/index.html", "evil.attacker.com:{port}", "", 403),
+        ("OPTIONS", "/in", "evil.attacker.com:{port}", "", 403),
+        ("POST", "/in", "evil.attacker.com:{port}", "Origin: http://evil.attacker.com:{port}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n", 403),
+        ("GET", "/down?since=0", "127.0.0.1:9999", "", 403),
+        ("GET", "/down?since=0", "localhost", "", 403),
+        ("GET", "/down?since=0", "127.0.0.1:{port}\r\nHost: evil.attacker.com:{port}", "", 403),
+        ("GET", "/down?since=0", "127.0.0.1:{port}", "", 200),
+        ("GET", "/down?since=0", "localhost:{port}", "", 200),
+        ("GET", "/down?since=0", "[::1]:{port}", "", 200),
+    ],
+)
+def test_local_host_validation_blocks_dns_rebinding(site_server, method, path, host_header, extra_headers, expected):
+    port = site_server(token=None, local=True)
+    host_val = host_header.format(port=port)
+    extra = extra_headers.format(port=port)
+    body = b'{"op":"stop"}' if method == "POST" else b""
+    cl = f"Content-Length: {len(body)}\r\n" if method == "POST" else ""
+    req = f"{method} {path} HTTP/1.1\r\nHost: {host_val}\r\n{extra}{cl}\r\n".encode() + body
+    status, _, _ = _raw_http(port, req)
+    assert status == expected
+
+
+def test_tokenized_remote_allows_non_loopback_host(site_server):
+    port = site_server(token="s3cr3t", local=False)
+    req = f"GET /health?t=s3cr3t HTTP/1.1\r\nHost: colab.example.com:{port}\r\n\r\n".encode()
+    status, _, _ = _raw_http(port, req)
+    assert status == 200
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "since=0&wait=%C2%B2",
+        "since=%C2%B2&wait=0",
+        "since=0&wait=%D9%A5",
+        "since=0&wait=" + ("9" * 5000),
+        "since=" + ("9" * 5000) + "&wait=0",
+    ],
+)
+def test_down_query_handles_unicode_and_oversized_digits(site_server, query):
+    port = site_server(token=None, local=True)
+    req = f"GET /down?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+    status, _, body = _raw_http(port, req)
+    assert status == 200
+    assert "events" in json.loads(body)
+
+
+def test_server_json_sanitizes_non_finite_and_rejects_nan_post(site_server):
+    port = site_server(token=None, local=True)
+    lf_server.push_event({
+        "kind": "result",
+        "seq": 0,
+        "at": 1700000000000,
+        "payload": {"confidence": {"ptm": float("nan"), "iptm": float("inf"), "neg": float("-inf")}},
+    })
+    req = f"GET /down?since=0 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+    status, _, body = _raw_http(port, req)
+    assert status == 200
+
+    def _forbid(constant):
+        raise AssertionError(f"unexpected non-finite JSON constant: {constant}")
+
+    parsed = json.loads(body.decode("utf-8"), parse_constant=_forbid)
+    conf = parsed["events"][-1]["payload"]["confidence"]
+    assert conf == {"ptm": None, "iptm": None, "neg": None}
+
+    for bad_body in (b'{"op":"fold","payload":{"x":NaN}}', b'{"op":"fold","payload":{"x":Infinity}}'):
+        post = (
+            f"POST /in HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+            f"Origin: http://127.0.0.1:{port}\r\nSec-Fetch-Site: same-origin\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(bad_body)}\r\n\r\n"
+        ).encode() + bad_body
+        p_status, _, p_raw = _raw_http(port, post)
+        assert p_status == 400
+        assert "non-finite JSON constant" in json.loads(p_raw)["error"]
