@@ -235,9 +235,10 @@ if (sequence !== "" || jobRequest !== null) {
   }
   const { CROSSLINKER_COMPONENTS } = await import(`${repo}/js/shared/chem/crosslinkers.js`);
   const ccd = async (code) => {
-    if (userComponents.has(code.toUpperCase())) return userComponents.get(code.toUpperCase());
+    const upper = code.toUpperCase();
+    if (userComponents.has(upper)) return userComponents.get(upper);
     // a crosslinker's bridge is built in (js/fold/af3/model.js)
-    if (CROSSLINKER_COMPONENTS[code] !== undefined) return parseCcdComponent(CROSSLINKER_COMPONENTS[code]);
+    if (CROSSLINKER_COMPONENTS[upper] !== undefined) return parseCcdComponent(CROSSLINKER_COMPONENTS[upper]);
     const response = await fetch(ccdUrl(code));
     if (!response.ok) throw new Error(`could not fetch ${code}: ${response.status}`);
     const component = parseCcdComponent(await response.text());
@@ -266,9 +267,31 @@ if (sequence !== "" || jobRequest !== null) {
     const { appendChainIds } = await import(`${repo}/js/fold/input/entities.js`);
     jobRequest.chainIds = appendChainIds(jobRequest.chainIds, option("ligands", "").split(",").filter(Boolean).length + smiles.length);
   }
+  const modifyChainCount = sequence === "" ? 0 : sequence.split(":").length;
   for (const spec of option("modify", "").split(",").filter(Boolean)) {
-    const [code, at, chain] = spec.split("@");
-    modifications.push({ chain: Number(chain ?? 0), position: Number(at), ...(await ccd(code)) });
+    const parts = spec.split("@");
+    if (parts.length < 2 || parts.length > 3) {
+      throw new Error(`invalid --modify "${spec}": expected CODE@position[@chain]`);
+    }
+    const [code, at, rawChain] = parts;
+    if (!code) throw new Error(`invalid --modify "${spec}": missing CCD code`);
+    if (!/^\d+$/.test(at)) throw new Error(`invalid --modify "${spec}": position must be an integer >= 1`);
+    const position = Number(at);
+    if (!Number.isSafeInteger(position) || position < 1) {
+      throw new Error(`invalid --modify "${spec}": position must be an integer >= 1`);
+    }
+    let chainIndex = 0;
+    if (rawChain !== undefined) {
+      if (!/^\d+$/.test(rawChain)) throw new Error(`invalid --modify "${spec}": chain must be an integer >= 0`);
+      chainIndex = Number(rawChain);
+      if (!Number.isSafeInteger(chainIndex) || chainIndex < 0) {
+        throw new Error(`invalid --modify "${spec}": chain must be an integer >= 0`);
+      }
+    }
+    if (modifyChainCount === 0 || chainIndex >= modifyChainCount) {
+      throw new Error(`invalid --modify "${spec}": chain ${chainIndex} out of range (0..${Math.max(0, modifyChainCount - 1)})`);
+    }
+    modifications.push({ chain: chainIndex, position, ...(await ccd(code)) });
   }
   // (a family reading MSE as methionine moves a declared bond on its selenium to SD, and the LINK records below are
   // written from those bonds - colabfold-cpp af3_export.h hands featuriseProtein request.bonds to rewrite)
@@ -391,9 +414,22 @@ if (templateSpecs.length > 0) {
     const packed = spec.includes("&");
     if (packed && spec.includes("+")) throw new Error(`template slot ${k} joins parts with both "+" and "&"`);
     const parts = spec.split(packed ? "&" : "+").map((part) => {
-      const [where, target = "0"] = part.split("@");
+      const atParts = part.split("@");
+      if (atParts.length > 2) {
+        throw new Error(`invalid --template "${part}": expected <file>:<chain>[@<query chain index>]`);
+      }
+      const [where, target = "0"] = atParts;
       const cut = where.lastIndexOf(":");
+      if (cut <= 0) {
+        throw new Error(`invalid --template "${part}": expected <file>:<chain>[@<query chain index>]`);
+      }
+      if (!/^\d+$/.test(target)) {
+        throw new Error(`invalid --template "${part}": query chain index must be an integer >= 0`);
+      }
       const path = where.slice(0, cut), chain = where.slice(cut + 1) || undefined, index = Number(target);
+      if (!Number.isSafeInteger(index) || index < 0 || index >= chains.length) {
+        throw new Error(`invalid --template "${part}": query chain index ${target} out of range (0..${chains.length - 1})`);
+      }
       const built = buildTemplate({
         text: readFileSync(path, "utf8"), chain, query: chains[index], tokens: batch.tokens, minConfidence: 0,
         tokenOf: (residue) => tokenOfResidue[(residuesOfChain[index] ?? [])[residue] ?? -1] ?? -1,
@@ -455,7 +491,16 @@ if (args.includes("--search-templates")) {
 // listed chain's BEST hit from the same search, every chain's in ONE slot as AF3 packs a chain's first
 // template (js/fold/af3/model.js packTemplateSlots) - a slot a chain refused six copies of a homomer; a
 // chain the search found nothing for is an error, as it is on the page
-const searchChains = option("template-search-chains", "").split(",").filter(Boolean).map(Number);
+const searchChains = option("template-search-chains", "").split(",").filter(Boolean).map((raw) => {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`invalid --template-search-chains entry "${raw}": expected an integer >= 0`);
+  }
+  const idx = Number(raw);
+  if (!Number.isSafeInteger(idx) || idx < 0) {
+    throw new Error(`invalid --template-search-chains entry "${raw}": expected an integer >= 0`);
+  }
+  return idx;
+});
 if (searchChains.length > 0) {
   if (searchedHits === null) throw new Error("--template-search-chains needs --search: the hits come from that search");
   const { fetchMmseqs2Templates } = await import(`${repo}/js/shared/input/mmseqs2-api.js`);

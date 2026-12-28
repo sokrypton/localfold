@@ -17,7 +17,7 @@
  */
 import { COMMON_IONS, COMMON_LIGANDS, ENTITY_LABELS, ENTITY_TYPES,
   MENU_CODES, MSA_KINDS, POLYMER_TYPES, TEMPLATE_KINDS, entitiesFromText, entityProblem, foldModificationRows,
-  modificationRows, newEntity, parseCrosslink, rowChains, templateAsked, templateKind, templateProblem }
+  modificationRows, newEntity, parseCrosslink, parseModification, rowChains, templateAsked, templateKind, templateProblem }
   from "../js/fold/index.js";
 import { cleanSequence, cleanSequenceMap, extractFastaHeader } from "../js/fold/index.js";
 import { fetchStructure, parseSource, structureChains } from "../js/fold/index.js";
@@ -510,12 +510,33 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
     type.addEventListener("change", () => {
       const wasProtein = entity.type === "protein";
       const from = entity.type;
+      const chainLetters = new Set(
+        rowChains(entities).filter((chain) => chain.entity === index).map((chain) => chain.letter),
+      );
       entity.type = type.value;
-      // 🔴 THE MODIFICATIONS GO WITH THE TYPE. They are amino-acid modifications
-      // resolved through the amino-acid table, so carrying them onto a DNA row
-      // leaves the row permanently invalid with its reason behind a button that
-      // the row no longer has.
-      if (wasProtein && entity.type !== "protein") entity.modifications = [];
+      // 🔴 THE PROTEIN-ONLY SETTINGS AND MODIFICATIONS GO WITH THE TYPE.
+      // Templates, per-chain MSA overrides, and amino-acid modifications are
+      // invalid on non-protein rows, and their Options popup disappears once
+      // the row leaves protein - leaving hidden state that permanently blocks
+      // folding. Unfolded `type: "modification"` rows targeting this polymer's
+      // chain letters must be pruned too, or `foldModificationRows()` folds
+      // them back onto the changed row on `list.read()`.
+      if (wasProtein && entity.type !== "protein") {
+        entity.modifications = [];
+        delete entity.template;
+        delete entity.templates;
+        delete entity.msa;
+      }
+      if (from !== entity.type && POLYMER_TYPES.includes(from)) {
+        entity.modifications = [];
+        if (chainLetters.size > 0) {
+          entities = entities.filter((one) => {
+            if (one.type !== "modification") return true;
+            const parsed = parseModification(one.value);
+            return parsed === null || !chainLetters.has(parsed.chain);
+          });
+        }
+      }
       // 🔴 AND THE VALUE GOES WITH IT WHEN THE ROW CHANGES CATEGORY, BECAUSE
       // THE SAME TEXT IS A DIFFERENT MOLECULE ON THE OTHER SIDE. Switching a
       // CCD row holding `C` to SMILES gives methane where it meant cytidine

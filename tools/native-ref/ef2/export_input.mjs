@@ -100,9 +100,31 @@ if (jobRequest?.chainIds !== undefined) {
   const { appendChainIds } = await import("../../../js/fold/input/entities.js");
   jobRequest.chainIds = appendChainIds(jobRequest.chainIds, option("ligands", "").split(",").filter(Boolean).length + smiles.length);
 }
+const modifyChainCount = sequence === "" ? 0 : sequence.split(":").length;
 for (const spec of option("modify", "").split(",").filter(Boolean)) {
-  const [code, at, chain] = spec.split("@");
-  modifications.push({ chain: Number(chain ?? 0), position: Number(at), ...(await ccd(code)) });
+  const parts = spec.split("@");
+  if (parts.length < 2 || parts.length > 3) {
+    throw new Error(`invalid --modify "${spec}": expected CODE@position[@chain]`);
+  }
+  const [code, at, rawChain] = parts;
+  if (!code) throw new Error(`invalid --modify "${spec}": missing CCD code`);
+  if (!/^\d+$/.test(at)) throw new Error(`invalid --modify "${spec}": position must be an integer >= 1`);
+  const position = Number(at);
+  if (!Number.isSafeInteger(position) || position < 1) {
+    throw new Error(`invalid --modify "${spec}": position must be an integer >= 1`);
+  }
+  let chainIndex = 0;
+  if (rawChain !== undefined) {
+    if (!/^\d+$/.test(rawChain)) throw new Error(`invalid --modify "${spec}": chain must be an integer >= 0`);
+    chainIndex = Number(rawChain);
+    if (!Number.isSafeInteger(chainIndex) || chainIndex < 0) {
+      throw new Error(`invalid --modify "${spec}": chain must be an integer >= 0`);
+    }
+  }
+  if (modifyChainCount === 0 || chainIndex >= modifyChainCount) {
+    throw new Error(`invalid --modify "${spec}": chain ${chainIndex} out of range (0..${Math.max(0, modifyChainCount - 1)})`);
+  }
+  modifications.push({ chain: chainIndex, position, ...(await ccd(code)) });
 }
 const request = { sequence,
   ...(kinds === "" ? {} : { chainKinds: kinds.split(",") }),
