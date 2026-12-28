@@ -158,8 +158,8 @@ int("distogram_atom_idx", representativeAtoms(f, T));
     }
     return { rows, dels };
   };
-  const chainSeqs = sequence.split(":");
-  const chainKinds = kinds === "" ? chainSeqs.map(() => "protein") : kinds.split(",");
+  const chainSeqs = sequence === "" ? [] : sequence.split(":");
+  const chainKinds = chainSeqs.length === 0 ? [] : (kinds === "" ? chainSeqs.map(() => "protein") : kinds.split(","));
   const a3ms = option("a3m", "").split(",");
   const firstToken = new Map();
   for (let t = 0; t < T; t += 1) if (!firstToken.has(f.asymId[t])) firstToken.set(f.asymId[t], t);

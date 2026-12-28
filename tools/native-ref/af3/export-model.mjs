@@ -168,7 +168,7 @@ if (option("job", "") !== "") {
     + ` ${jobRequest.ligandCodes.length} ligands, ${jobRequest.modifications.length} modifications,`
     + ` ${(jobRequest.bonds ?? []).length} bonds${job.seed === undefined ? "" : `, seed ${job.seed}`}`);
 }
-if (sequence !== "") {
+if (sequence !== "" || jobRequest !== null) {
   const { af3BatchFromA3m } = await import(`${repo}/js/shared/af3/featurise/batch.js`);
   const { featuriserDialect } = await import(`${repo}/js/shared/af3/dialect.js`);
   // --a3m=<one path per chain, comma-separated> and --paired-a3m=<the same for the paired block>,
@@ -182,9 +182,10 @@ if (sequence !== "") {
   // colabfold-cpp 9b0064e, 5eb2e39; js/shared/af3/featurise/colabfold-a3m.js)
   if (paired === null && unpaired?.length === 1) {
     const { colabFoldComplex } = await import(`${repo}/js/shared/af3/featurise/colabfold-a3m.js`);
-    const kinds = jobRequest?.chainKinds ?? (option("kinds", "") === "" ? sequence.split(":").map(() => "protein")
+    const chainSeqs = sequence === "" ? [] : sequence.split(":");
+    const kinds = jobRequest?.chainKinds ?? (option("kinds", "") === "" ? chainSeqs.map(() => "protein")
       : option("kinds", "").split(","));
-    const complex = colabFoldComplex(unpaired[0], sequence.split(":").filter((_, i) => kinds[i] === "protein"));
+    const complex = colabFoldComplex(unpaired[0], chainSeqs.filter((_, i) => kinds[i] === "protein"));
     if (complex !== null) ({ unpaired, paired } = complex);
   }
   let alignment = jobRequest?.alignment ?? (unpaired === null && paired === null ? null
@@ -195,7 +196,7 @@ if (sequence !== "") {
   if (args.includes("--search") || args.includes("--search-templates")) {
     if (alignment !== null) throw new Error("--search and an alignment both name the MSA");
     const { generateMmseqs2Msa, generateMmseqs2ComplexMsa } = await import(`${repo}/js/shared/input/mmseqs2-api.js`);
-    const allChains = sequence.split(":");
+    const allChains = sequence === "" ? [] : sequence.split(":");
     const allKinds = jobRequest?.chainKinds ?? (option("kinds", "") === "" ? allChains.map(() => "protein") : option("kinds", "").split(","));
     // (the protein chains only, in order: without nucleic coverage the featuriser maps the alignment's
     // columns onto the protein residues and skips the nucleic ones, wherever they sit)
@@ -377,8 +378,8 @@ if (templateSpecs.length > 0) {
   const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
   // (a batch read from a dump names no query: buildTemplate would map the template residue for residue onto the
   // tokens - 5CAJ's 261 onto a 255-token dump, every residue after the first gap one place off - so it is refused)
-  if (sequence === "") throw new Error("--template needs the query it aligns to: --sequence or --job, not a --batch dump");
-  const chains = sequence.split(":");
+  if (sequence === "" && jobRequest === null) throw new Error("--template needs the query it aligns to: --sequence or --job, not a --batch dump");
+  const chains = sequence === "" ? [] : sequence.split(":");
   // which token each chain's residue occupies (a modified residue or ligand shifts them)
   const tokenOfResidue = new Int32Array(batch.chainOfResidue.length).fill(-1);
   batch.residueOfToken.forEach((residue, token) => {
@@ -473,7 +474,7 @@ if (extraSlotParts.length > 0) {
   const { buildTemplate, templateDropReason } = await import(`${repo}/js/fold/input/template-source.js`);
   const { templatePolicyFor } = await import(`${repo}/js/shared/af3/dialect.js`);
   const { mergeTemplateSlots, shareAtomisedTemplate } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
-  const chains = sequence.split(":");
+  const chains = sequence === "" ? [] : sequence.split(":");
   const tokenOfResidue = new Int32Array(batch.chainOfResidue.length).fill(-1);
   batch.residueOfToken.forEach((residue, token) => {
     if (residue >= 0 && tokenOfResidue[residue] === -1) tokenOfResidue[residue] = token;
