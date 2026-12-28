@@ -121,7 +121,7 @@ def emit(kind, payload, raw=None):
         nonce = uuid.uuid4().hex
 
         def set_path(obj, path, sentinel):
-            if not isinstance(obj, dict) or path[0] not in obj:
+            if not path or not isinstance(obj, dict) or path[0] not in obj:
                 raise ValueError(f"raw path {path!r} not found in payload")
             copy = dict(obj)
             copy[path[0]] = sentinel if len(path) == 1 else set_path(obj[path[0]], path[1:], sentinel)
@@ -857,7 +857,7 @@ class Worker:
             raw_steps = (job.get("schedule") or {}).get("steps")
             if raw_steps in (None, ""):
                 raw_steps = controls.get("af3-count")
-            steps = 0 if raw_steps in (None, "", 0, "0") else parse_int_control(raw_steps, "steps", minimum=1)
+            steps = 0 if (not isinstance(raw_steps, bool) and raw_steps in (None, "", 0, "0")) else parse_int_control(raw_steps, "steps", minimum=1)
             fold = [f"--out={out_pdb}"]
             if steps:
                 # ...the page's floor: a modified residue's atoms stay compressed below sixteen steps (app.js)
@@ -949,7 +949,7 @@ class Worker:
             # a long input, whose backbone 11 steps leave short (ESMFOLD2_LONG_RESIDUES)
             # (js/fold/esmfold2/model.js, ESMFOLD2_ATOMISED_STEPS) - applied here too, for a job no page sent
             raw_steps = (job.get("schedule") or {}).get("steps")
-            steps = 0 if raw_steps in (None, "", 0, "0") else parse_int_control(raw_steps, "steps", minimum=1)
+            steps = 0 if (not isinstance(raw_steps, bool) and raw_steps in (None, "", 0, "0")) else parse_int_control(raw_steps, "steps", minimum=1)
             if atomised_job(job["job"]) or job_residues(job["job"]) > ESMFOLD2_LONG_RESIDUES:
                 steps = max(steps or ESMFOLD2_DEFAULT_STEPS, ESMFOLD2_ATOMISED_STEPS)
             if steps:
@@ -1166,7 +1166,7 @@ class Worker:
         raw_steps = (job.get("schedule") or {}).get("steps")
         if raw_steps in (None, ""):
             raw_steps = controls.get("af3-count")
-        steps = BIOEMU2_DEFAULT_STEPS if raw_steps in (None, "", 0, "0") else parse_int_control(raw_steps, "steps", minimum=1)
+        steps = BIOEMU2_DEFAULT_STEPS if (not isinstance(raw_steps, bool) and raw_steps in (None, "", 0, "0")) else parse_int_control(raw_steps, "steps", minimum=1)
         raw_samples = controls.get("bioemu2-samples")
         samples = 1 if raw_samples in (None, "") else parse_int_control(raw_samples, "samples", minimum=1)
         fold = [f"--out={os.path.join(WORK, 'fold.pdb')}", f"--steps={steps}", f"--seed={seed}",

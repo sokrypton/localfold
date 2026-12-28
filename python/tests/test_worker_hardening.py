@@ -21,6 +21,7 @@ from localfold import worker as lf_worker
         ("bioemu2", {"bioemu2-mode": "structure", "bioemu2-samples": 0}, {}),
         ("bioemu2", {"bioemu2-mode": "structure", "bioemu2-samples": True}, {}),
         ("bioemu2", {"bioemu2-mode": "structure"}, {"steps": -10}),
+        ("bioemu2", {"bioemu2-mode": "structure"}, {"steps": False}),
         ("bioemu2", {"bioemu2-mode": "propagate", "bioemu2-lag": "nan"}, {}),
         ("bioemu2", {"bioemu2-mode": "propagate", "bioemu2-lag": "inf"}, {}),
         ("bioemu2", {"bioemu2-mode": "propagate", "bioemu2-propagation-steps": 0}, {}),
@@ -29,12 +30,20 @@ from localfold import worker as lf_worker
         ("monomer", {"recycles": -3}, {}),
         ("af3", {"recycles": "nope"}, {}),
         ("af3", {"af3-count": -4}, {}),
+        ("af3", {}, {"steps": False}),
+        ("ef2-fast", {}, {"steps": False}),
     ],
 )
 def test_worker_refuses_invalid_controls(tmp_path, monkeypatch, family, controls, schedule):
     monkeypatch.setattr(lf_worker, "WORK", str(tmp_path / "work"))
     monkeypatch.setattr(lf_worker, "OUT", io.StringIO())
-    monkeypatch.setattr(lf_worker, "model_weights", lambda *_a, **_kw: [str(tmp_path / "weights.bin")])
+    monkeypatch.setattr(
+        lf_worker,
+        "model_weights",
+        lambda name, *_a, **_kw: [str(tmp_path / "weights.bin"), str(tmp_path / "tower.bin")]
+        if str(name).startswith("ef2")
+        else [str(tmp_path / "weights.bin")],
+    )
     monkeypatch.setattr(lf_worker, "featuriser", lambda name: f"/fake/{name}")
     monkeypatch.setattr(lf_worker, "binary", lambda name: f"/fake/{name}")
     monkeypatch.setattr(lf_worker, "featurise", lambda *_a, **_kw: None)
@@ -113,6 +122,12 @@ def test_emit_rejects_ambiguous_legacy_placeholder(monkeypatch):
             {"status": "\x00pae", "confidence": {"predictedAlignedError": "\x00pae"}},
             raw={"\x00pae": "[0.1, 0.2]"},
         )
+
+
+def test_emit_rejects_empty_tuple_path(monkeypatch):
+    monkeypatch.setattr(lf_worker, "OUT", io.StringIO())
+    with pytest.raises(ValueError, match="raw path"):
+        lf_worker.emit("result", {"a": 1}, raw={(): "[1, 2]"})
 
 
 def test_server_and_multiserver_close_release_log_fd(tmp_path, monkeypatch):
