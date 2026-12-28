@@ -185,6 +185,8 @@ def test_server_init_closes_log_if_popen_fails(tmp_path, monkeypatch):
         ("..", False),
         (".", False),
         ("A/B", False),
+        ("A\n", False),
+        ("\nA", False),
     ],
 )
 def test_validate_template_entry_chain_id(tmp_path, chain_id, ok):
@@ -317,10 +319,11 @@ def test_worker_main_registers_sweep_dir_in_atexit(monkeypatch):
         ("af3", {"max-msa": "abc:def"}),
         ("af3", {"max-msa": "0:0"}),
         ("af3", {"max-msa": "-5:10"}),
-        ("af3", {"max-msa": "512:0"}),
+        ("af3", {"max-msa": "512:-1"}),
         ("af3", {"max-msa": "1:2:3"}),
         ("af3", {"max-msa": "\xb2:10"}),
         ("af3", {"max-msa": 0}),
+        ("af3", {"max-msa": 128.5}),
     ],
 )
 def test_worker_refuses_invalid_af2_and_max_msa_controls(tmp_path, monkeypatch, family, controls):
@@ -345,8 +348,33 @@ def test_worker_refuses_invalid_af2_and_max_msa_controls(tmp_path, monkeypatch, 
         ({"max-msa": ""}, (512, 1024), []),
         ({"max-msa": "256"}, (256, 1024), ["--max-msa=256"]),
         ({"max-msa": "128:256"}, (128, 256), ["--max-msa=128"]),
+        ({"max-msa": "128:0"}, (128, 0), ["--max-msa=128"]),
+        ({"max-msa": 128}, (128, 1024), ["--max-msa=128"]),
+        ({"max-msa": 128.0}, (128, 1024), ["--max-msa=128"]),
     ],
 )
 def test_max_msa_valid_values_preserved(controls, expected_pair, expected_flag):
     assert lf_worker.parse_max_msa(controls) == expected_pair
     assert lf_worker.max_msa_override(controls) == expected_flag
+
+
+@pytest.mark.parametrize("bad_json", ['["not-a-dict"]', '{"bad": 1}'])
+def test_worker_fold_refuses_non_dict_template_entries(tmp_path, monkeypatch, bad_json):
+    monkeypatch.setattr(lf_worker, "WORK", str(tmp_path / "work"))
+    monkeypatch.setattr(lf_worker, "OUT", io.StringIO())
+    monkeypatch.setattr(lf_worker, "binary", lambda _p: "/bin/false")
+    monkeypatch.setattr(lf_worker, "featuriser", lambda _n: "/bin/false")
+    monkeypatch.setattr(lf_worker, "featurise", lambda *a, **kw: bad_json)
+    job = {
+        "family": "af3",
+        "job": json.dumps({"sequences": [{"protein": {"id": "A", "sequence": "ACDEF"}}]}),
+        "entities": [{"type": "protein", "copies": 1, "value": "ACDEF", "template": {"kind": "upload", "source": "A"}}],
+        "controls": {},
+    }
+    with pytest.raises(lf_worker.Refused, match="invalid template"):
+        lf_worker.Worker().fold(job)
+
+
+def test_server_and_worker_share_sanitize_json():
+    from localfold import server as lf_server
+    assert lf_worker._sanitize_json is lf_server._sanitize_json

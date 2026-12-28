@@ -11,7 +11,7 @@
 // (--template-search-chains).
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { expandEntities, templateKind } from "../../js/fold/input/entities.js";
-import { fetchStructure } from "../../js/fold/input/template-source.js";
+import { fetchStructure, parseSource } from "../../js/fold/input/template-source.js";
 
 const TEMPLATE_CHAIN_RE = /^[A-Za-z0-9_.-]+$/;
 
@@ -40,6 +40,7 @@ for (const [k, template] of (templates ?? []).entries()) {
     named = template.filename ?? "the uploaded structure";
   } else {
     if (kind === "none" || source === "") continue;
+    validateChainId(parseSource(source, kind).chain);
     const structure = await fetchStructure(source, { kind });
     text = structure.text; chainId = structure.chain; named = source;
   }

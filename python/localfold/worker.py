@@ -118,20 +118,13 @@ OUT = sys.stdout
 
 _CLOSE_MATRIX_RE = re.compile(r"\]\s*\]")
 _FLAT_STRIP_RE = re.compile(r"[\[\]\r\n]+")
-_TEMPLATE_CHAIN_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_TEMPLATE_CHAIN_RE = re.compile(r"\A[A-Za-z0-9_.-]+\Z")
 _TEMPLATE_FILE_BAD = set(",+&@:\r\n\x00")
 
-
-def _sanitize_json(value):
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, dict):
-        return {k: _sanitize_json(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_sanitize_json(v) for v in value]
-    if isinstance(value, tuple):
-        return tuple(_sanitize_json(v) for v in value)
-    return value
+try:
+    from ._strict_json import sanitize_json as _sanitize_json
+except ImportError:
+    from _strict_json import sanitize_json as _sanitize_json
 
 
 def emit(kind, payload, raw=None):
@@ -263,11 +256,13 @@ def parse_max_msa(controls, default=(512, 1024)):
         return default
     if isinstance(raw, bool):
         raise Refused(f"invalid max-msa: {raw!r}")
+    if isinstance(raw, (int, float)):
+        return parse_int_control(raw, "max-msa", minimum=1), default[1]
     parts = str(raw).split(":")
     if len(parts) > 2 or any(not p.strip() for p in parts):
         raise Refused(f"invalid max-msa: {raw!r}")
     requested = parse_int_control(parts[0].strip(), "max-msa", minimum=1)
-    extra = parse_int_control(parts[1].strip(), "max-msa", minimum=1) if len(parts) == 2 else default[1]
+    extra = parse_int_control(parts[1].strip(), "max-msa", minimum=0) if len(parts) == 2 else default[1]
     return requested, extra
 
 
@@ -281,7 +276,7 @@ def _validate_template_entry(entry, templates_dir):
     if chain_id is not None and chain_id != "":
         if (
             not isinstance(chain_id, str)
-            or not _TEMPLATE_CHAIN_RE.match(chain_id)
+            or not _TEMPLATE_CHAIN_RE.fullmatch(chain_id)
             or chain_id == "."
             or ".." in chain_id
         ):
@@ -899,18 +894,23 @@ class Worker:
             raise Refused("ESMFold2 takes no template")
         if templates and port == "bioemu2":
             raise Refused("BioEmu2 takes no template")
-        searched = [t["chain"] for t in templates if t["kind"] == "search"]
+        if not isinstance(templates, list):
+            raise Refused(f"invalid template list: {templates!r}")
+        for t in templates:
+            if not isinstance(t, dict):
+                raise Refused(f"invalid template entry: {t!r}")
+        searched = [t.get("chain") for t in templates if t.get("kind") == "search"]
         for c in searched:
             if isinstance(c, bool) or not isinstance(c, int) or c < 0:
                 raise Refused(f"invalid template search chain index: {c!r}")
         if searched and mode != "search":
             raise Refused("a template from the MSA search needs an MSA search: set the MSA to search, or name a"
                           " structure instead")
-        named = [t for t in templates if t["kind"] != "search"]
+        named = [t for t in templates if t.get("kind") != "search"]
         for t in named:
             _validate_template_entry(t, templates_dir)
         if named:
-            emit("status", f"{family} on {NATIVE_NAME} · templates {', '.join(t['source'] for t in named)}")
+            emit("status", f"{family} on {NATIVE_NAME} · templates {', '.join(str(t.get('source') or '') for t in named)}")
         if port == "af3":
             # as AlphaFold 3 packs them (js/fold/af3/model.js packTemplateSlots): every chain's k-th template in slot k,
             # joined by "&", which masks the cross-chain block - a slot a ROW (a chain copy) refused six copies of a

@@ -43,7 +43,6 @@ import hmac
 import http.server
 import ipaddress
 import json
-import math
 import os
 import re
 import secrets
@@ -82,16 +81,10 @@ def _is_loopback(host):
         return False
 
 
-def _sanitize_json(value):
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, dict):
-        return {k: _sanitize_json(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_sanitize_json(v) for v in value]
-    if isinstance(value, tuple):
-        return tuple(_sanitize_json(v) for v in value)
-    return value
+try:
+    from ._strict_json import sanitize_json as _sanitize_json
+except ImportError:
+    from _strict_json import sanitize_json as _sanitize_json
 
 
 def _reject_non_finite(constant):
@@ -398,6 +391,8 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 or parsed.query
                 or parsed.fragment
                 or not parsed.hostname
+                or parsed.netloc != host_header
+                or host_header.endswith(":")
             ):
                 return False
             bound_port = self.server.server_address[1]

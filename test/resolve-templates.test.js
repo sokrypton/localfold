@@ -12,17 +12,20 @@ const SAMPLE_PDB = [
   "END",
 ].join("\n") + "\n";
 
-function runResolve(source) {
+function runResolve(source, kind = "upload") {
   const work = mkdtempSync(join(tmpdir(), "lf-tpl-"));
   try {
     const reqPath = join(work, "request.json");
     const outDir = join(work, "templates");
+    const template = kind === "upload"
+      ? { kind, source, text: SAMPLE_PDB, filename: "t.pdb" }
+      : { kind, source };
     writeFileSync(reqPath, JSON.stringify({
       entities: [{
         type: "protein",
         copies: 1,
         value: "ACDEF",
-        template: { kind: "upload", source, text: SAMPLE_PDB, filename: "t.pdb" },
+        template,
       }],
     }));
     return execFileSync(process.execPath, [SCRIPT, reqPath, outDir], {
@@ -44,14 +47,30 @@ describe("resolve_templates.mjs chainId validation (W3-LF-1)", () => {
     }
   });
 
-  it("rejects delimiter-injected and traversal chainIds", () => {
-    for (const bad of ["A@0+/etc/passwd:A", "A,B", "A&B", "A:B", "..", ".", "A/B"]) {
+  it("rejects delimiter-injected, newline, and traversal chainIds", () => {
+    for (const bad of ["A@0+/etc/passwd:A", "A,B", "A&B", "A:B", "..", ".", "A/B", "A\nB"]) {
       let failed = false;
       try {
         runResolve(bad);
       } catch (err) {
         failed = true;
         expect(String(err.stderr || "")).toContain("invalid template chain ID");
+      }
+      expect(failed).toBe(true);
+    }
+  });
+
+  it("rejects bad pdb/afdb chainIds before network fetch", () => {
+    for (const [kind, source, expected] of [
+      ["pdb", "1abc_A,B", "is not a PDB entry"],
+      ["afdb", "P00533_A@0+/etc/passwd", "is not a UniProt accession"],
+    ]) {
+      let failed = false;
+      try {
+        runResolve(source, kind);
+      } catch (err) {
+        failed = true;
+        expect(String(err.stderr || "")).toContain(expected);
       }
       expect(failed).toBe(true);
     }
