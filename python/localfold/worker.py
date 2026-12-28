@@ -39,7 +39,6 @@ import subprocess
 import sys
 import time
 import traceback
-import uuid
 
 # the checkout (python/localfold/ is two below it) - or, installed, whatever `localfold serve` says
 REPO = os.environ.get("LOCALFOLD_REPO") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -122,45 +121,58 @@ _TEMPLATE_CHAIN_RE = re.compile(r"\A[A-Za-z0-9_.-]+\Z")
 _TEMPLATE_FILE_BAD = set(",+&@:\r\n\x00")
 
 try:
-    from ._strict_json import sanitize_json as _sanitize_json
+    from ._strict_json import loads_sanitized as _loads_sanitized, sanitize_json as _sanitize_json
 except ImportError:
-    from _strict_json import sanitize_json as _sanitize_json
+    from _strict_json import loads_sanitized as _loads_sanitized, sanitize_json as _sanitize_json
+
+
+def _read_text(path):
+    with open(path) as handle:
+        return handle.read()
+
+
+def _read_bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def _parse_done_code(path):
+    raw = _read_text(path).strip()
+    if not re.fullmatch(r"-?[0-9]+", raw):
+        return 1
+    try:
+        return int(raw)
+    except ValueError:
+        return 1
 
 
 def emit(kind, payload, raw=None):
-    """raw: {path tuple or placeholder string: JSON text} spliced in after serialising (a result's matrices,
-    passed through as the binary wrote them - see collect)"""
+    """raw: {path tuple or placeholder string: JSON text} parsed, sanitized and merged before serialising."""
     if raw:
-        nonce = uuid.uuid4().hex
-
-        def set_path(obj, path, sentinel):
+        def set_path(obj, path, value):
             if not path or not isinstance(obj, dict) or path[0] not in obj:
                 raise ValueError(f"raw path {path!r} not found in payload")
             copy = dict(obj)
-            copy[path[0]] = sentinel if len(path) == 1 else set_path(obj[path[0]], path[1:], sentinel)
+            copy[path[0]] = value if len(path) == 1 else set_path(obj[path[0]], path[1:], value)
             return copy
 
         out_payload = payload
-        splices = []
         legacy = []
-        for index, (target, text) in enumerate(raw.items()):
+        for target, text in raw.items():
+            parsed_raw = _loads_sanitized(text)
             if isinstance(target, tuple):
-                sentinel = f"\x00raw:{nonce}:{index}"
-                out_payload = set_path(out_payload, target, sentinel)
-                splices.append((json.dumps(sentinel), text))
+                out_payload = set_path(out_payload, target, parsed_raw)
             else:
-                legacy.append((target, text))
+                legacy.append((target, parsed_raw))
         line = json.dumps(
             {"kind": kind, "payload": _sanitize_json(out_payload), "at": int(time.time() * 1000)},
             allow_nan=False,
         )
-        for needle, text in splices:
-            line = line.replace(needle, text, 1)
-        for placeholder, text in legacy:
+        for placeholder, parsed_raw in legacy:
             needle = json.dumps(placeholder)
             if line.count(needle) != 1:
                 raise ValueError(f"ambiguous raw placeholder {placeholder!r}")
-            line = line.replace(needle, text, 1)
+            line = line.replace(needle, json.dumps(parsed_raw, allow_nan=False), 1)
     else:
         line = json.dumps(
             {"kind": kind, "payload": _sanitize_json(payload), "at": int(time.time() * 1000)},
@@ -171,10 +183,8 @@ def emit(kind, payload, raw=None):
 
 
 def flat_matrix(text, key):
-    """The [[...]] matrix under `key` in a confidences file's text, as the text of one flat JSON list - and the
-    file's text with it replaced by null. The binaries write it as rows of two-decimal numbers, so cutting the
-    brackets out is the same list a parse, a flatten and a round produced, without the n^2 Python floats (95 ms of a
-    261-token job's 167 ms of result handling: the load, the flatten and round, the dump)."""
+    """The [[...]] matrix under `key` in a confidences file's text, as strict RFC 8259 JSON for one flat list - and
+    the file's text with it replaced by null."""
     match = re.search(rf'"{re.escape(key)}"\s*:\s*(\[\s*\[)', text)
     if match is None:
         return text, None
@@ -185,7 +195,14 @@ def flat_matrix(text, key):
     end = close.end()
     # (the rows' newlines out too: the protocol is a JSON object a line)
     inner = text[match.end(1):close.start()]
-    flat = "[" + _FLAT_STRIP_RE.sub("", inner).strip() + "]"
+    flat_raw = "[" + _FLAT_STRIP_RE.sub("", inner).strip() + "]"
+    try:
+        parsed = _loads_sanitized(flat_raw)
+    except ValueError:
+        return text, None
+    if not isinstance(parsed, list):
+        return text, None
+    flat = json.dumps(parsed, allow_nan=False)
     return text[:start] + "null" + text[end:], flat
 
 
@@ -388,9 +405,15 @@ BUILD_MARKER, BUILD_LOG = os.path.join(CUDA, "build.pid"), os.path.join(CUDA, "b
 def building():
     """Whether cuda/build.sh is running (its marker names a live pid)."""
     try:
-        os.kill(int(open(BUILD_MARKER).read().strip()), 0)
+        raw = _read_text(BUILD_MARKER).strip()
+        if not (raw and raw.isascii() and raw.isdigit()):
+            return False
+        pid = int(raw)
+        if not (0 < pid <= 2**31 - 1):
+            return False
+        os.kill(pid, 0)
         return True
-    except (OSError, ValueError):
+    except (OSError, ValueError, OverflowError):
         return False
 
 
@@ -407,7 +430,7 @@ def binary(port):
         emit("status", f"compiling the CUDA ports for this card (once a runtime) · {time.time() - started:.0f} s")
         time.sleep(3)
     if not os.access(path, os.X_OK):
-        said = open(BUILD_LOG).read()[-600:] if os.path.exists(BUILD_LOG) else ""
+        said = _read_text(BUILD_LOG)[-600:] if os.path.exists(BUILD_LOG) else ""
         raise Refused(f"cuda/cf-{port} is not built on this runtime - run cuda/build.sh"
                       + (f" (its last build said: {said.strip()})" if said.strip() else ""))
     return path
@@ -507,7 +530,7 @@ def emit_scores(meta, pae_path, passes):
     """An AF2 pass's confidences as the page's `scores` event: its pLDDT (per residue and mean), pTM, ipTM
     and PAE (a byte a pair, PAE / 0.125, base64)."""
     import base64
-    data = open(pae_path, "rb").read()
+    data = _read_bytes(pae_path)
     emit("scores", {**meta, "n": int(round(len(data) ** 0.5)), "paeU8": base64.b64encode(data).decode(),
                     "paeScale": 0.125, "passes": passes})
 
@@ -516,7 +539,7 @@ def emit_contacts(path, index, passes):
     """A pass's contact map as the page's `contacts` event: one byte a pair (probability * 255), base64 -
     68 KB for 261 tokens where float32 JSON would be ten times that."""
     import base64
-    data = open(path, "rb").read()
+    data = _read_bytes(path)
     n = int(round(len(data) ** 0.5))
     emit("contacts", {"n": n, "pass": index, "passes": passes, "u8": base64.b64encode(data).decode()})
 
@@ -572,18 +595,18 @@ class Server:
                     seen.add(name)
                     on_file(name, os.path.join(frames, name))
         while not os.path.exists(base + ".done"):
-            if self.ready is None and "serving" in open(self.log.name).read():
+            if self.ready is None and "serving" in _read_text(self.log.name):
                 self.ready = time.time()
             if self.proc.poll() is not None:
-                raise RuntimeError(f"the {self.key[0]} server exited: " + open(self.log.name).read()[-400:])
+                raise RuntimeError(f"the {self.key[0]} server exited: " + _read_text(self.log.name)[-400:])
             collect()
             time.sleep(0.005)
         collect()
         if self.ready is None:         # (up and done between two polls)
             self.ready = time.time()
         shutil.rmtree(frames, ignore_errors=True)
-        said = open(base + ".log").read()
-        if int(open(base + ".done").read().strip() or 1) != 0:
+        said = _read_text(base + ".log")
+        if _parse_done_code(base + ".done") != 0:
             thrown = [line for line in said.strip().splitlines() if line.strip()]
             # (a port that refuses says `Error: <sentence>`, as a featuriser does: the reader gets the sentence)
             sentence = next((line[7:] for line in thrown if line.startswith("Error: ")), None)
@@ -664,10 +687,10 @@ class MultiServer(Server):
                     seen.add(name)
                     on_file(name, os.path.join(frames, name))
         while not all(os.path.exists(base + ".done") for base, _ in jobs):
-            if self.ready is None and open(self.log.name).read().count("serving") >= len(self.lanes):
+            if self.ready is None and _read_text(self.log.name).count("serving") >= len(self.lanes):
                 self.ready = time.time()
             if self.proc.poll() is not None:
-                raise RuntimeError(f"the {self.key[0]} server exited: " + open(self.log.name).read()[-400:])
+                raise RuntimeError(f"the {self.key[0]} server exited: " + _read_text(self.log.name)[-400:])
             collect()
             time.sleep(0.005)
         collect()
@@ -675,9 +698,9 @@ class MultiServer(Server):
             self.ready = time.time()
         out = []
         for base, frames in jobs:
-            said = open(base + ".log").read()
+            said = _read_text(base + ".log")
             error = None
-            if int(open(base + ".done").read().strip() or 1) != 0:
+            if _parse_done_code(base + ".done") != 0:
                 thrown = [line for line in said.strip().splitlines() if line.strip()]
                 sentence = next((line[7:] for line in thrown if line.startswith("Error: ")), None)
                 error = Refused(sentence) if sentence is not None else RuntimeError("the fold failed: " + "\n".join(thrown[-4:]))
@@ -1100,7 +1123,7 @@ class Worker:
                 dev("waiting for the model to load", (server.ready - submitted) * 1000, begin=submitted)
             dev("the model loading onto the GPU, beside the steps above", (server.ready - server.started) * 1000, sub=True,
                 begin=server.started)
-            weights_line = re.search(r"^weights(?: up)?:? ([\d.]+) ms", open(server.log.name).read(), re.M)
+            weights_line = re.search(r"^weights(?: up)?:? ([\d.]+) ms", _read_text(server.log.name), re.M)
             if weights_line:
                 dev("of which its weights", float(weights_line.group(1)), sub=True, begin=server.started)
         fold_began = max(submitted, server.ready)
@@ -1122,8 +1145,8 @@ class Worker:
         dev("reading the result (structure, PAE, contacts)", (time.time() - collect_started) * 1000, begin=collect_started)
         result["a3m"] = a3m
         if mode == "search" and os.path.exists(os.path.join(inputs, "search.a3m")):
-            result["a3m"] = open(os.path.join(inputs, "search.a3m")).read()
-        result["templates"] = [{"text": open(t["file"]).read(), "chainId": t["chainId"], "source": t["source"],
+            result["a3m"] = _read_text(os.path.join(inputs, "search.a3m"))
+        result["templates"] = [{"text": _read_text(t["file"]), "chainId": t["chainId"], "source": t["source"],
                                 "chain": t["chain"]} for t in named]
         export_said = "\n".join(log)
         for found in re.findall(r"template[^\n]*?(\d+)/(\d+) residues", export_said):
@@ -1153,8 +1176,8 @@ class Worker:
         tag = re.search(r"(\d+)-of-(\d+)", name)
         if name.startswith("pass-") and name.endswith(".pdb"):
             index, passes = int(tag.group(1)), int(tag.group(2))
-            emit("frame", open(path).read())
-            emit_scores(json.load(open(path[:-4] + ".json")), os.path.join(os.path.dirname(path), f"pae-{tag.group(0)}.u8"), passes)
+            emit("frame", _read_text(path))
+            emit_scores(_loads_sanitized(_read_text(path[:-4] + ".json")), os.path.join(os.path.dirname(path), f"pae-{tag.group(0)}.u8"), passes)
             emit("progress", 0.15 + 0.85 * (index + 1) / passes)
             emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · pass {index + 1}/{passes}")
         elif name.startswith("contacts-"):
@@ -1171,7 +1194,7 @@ class Worker:
             # (IntelliFold-2's scheduleTail 3, AF3's levels then a 0 - cuda/af3/src/sampler.cuh), so its 26th
             # frame of 25 steps read 1.028 and the bar went backwards to the result's 1.0
             steps = max(steps, step) if steps else steps
-            emit("frame", open(path).read())     # (superposed onto the first by the binary's writer)
+            emit("frame", _read_text(path))     # (superposed onto the first by the binary's writer)
             if steps:
                 emit("progress", 0.3 + 0.7 * step / steps)
                 emit("status", f"{family} on {NATIVE_NAME} ({self.device}) · diffusion {step}/{steps}")
@@ -1249,7 +1272,7 @@ class Worker:
             searched = os.path.join(WORK, "bioemu2-search.json")
             featurise([featuriser("msa-search"), searched, "--sequence=" + ":".join(proteins)], "searching", log, live)
             found = {}
-            for entry in json.load(open(searched))["sequences"]:
+            for entry in json.loads(_read_text(searched))["sequences"]:
                 body = entry["protein"]
                 found[body["sequence"].upper()] = (body.get("unpairedMsa") or "", body.get("pairedMsa") or "")
             paths = {"unpaired": [], "paired": []}
@@ -1287,15 +1310,30 @@ class Worker:
 
     def collect(self, pdb_path, family, port, job, seconds):
         stem = pdb_path[:-4]
-        pdb = open(pdb_path).read()
-        text = open(f"{stem}_confidences.json").read()
+        pdb = _read_text(pdb_path)
+        text = _read_text(f"{stem}_confidences.json")
         text, pae = flat_matrix(text, "pae")
         text, contacts = flat_matrix(text, "contact_probs")
-        confidences = json.loads(text)
-        summary = json.load(open(f"{stem}_summary_confidences.json"))
+        confidences = _loads_sanitized(text)
+        summary = _loads_sanitized(_read_text(f"{stem}_summary_confidences.json"))
         chain_ids = confidences["token_chain_ids"]
         res_ids = confidences["token_res_ids"]
         plddt = confidences.get("token_plddts") or ([0] if port == "bioemu2" else token_plddt(pdb_atoms(pdb), chain_ids, res_ids))
+
+        clean_plddt = []
+        finite_plddt = []
+        for v in plddt:
+            if v is None:
+                clean_plddt.append(None)
+                continue
+            fv = float(v)
+            if math.isfinite(fv):
+                rv = round(fv, 2)
+                clean_plddt.append(rv)
+                finite_plddt.append(rv)
+            else:
+                clean_plddt.append(None)
+        mean = round(sum(finite_plddt) / len(finite_plddt), 2) if finite_plddt else None
 
         raw = {}
         if pae is not None:
@@ -1303,8 +1341,8 @@ class Worker:
         if contacts is not None:
             raw[("confidence", "contactProbs")] = contacts
         confidence = {
-            "plddt": [round(float(v), 2) for v in plddt],
-            "meanPlddt": round(sum(plddt) / max(1, len(plddt)), 2),
+            "plddt": clean_plddt,
+            "meanPlddt": mean,
             "ptm": summary.get("ptm"),
             "predictedAlignedError": None,
             "contactProbs": None,
@@ -1312,7 +1350,6 @@ class Worker:
         if summary.get("iptm") is not None:
             confidence["iptm"] = summary["iptm"]
         confidence.update(chain_scores(summary))
-        mean = confidence["meanPlddt"]
         if port == "bioemu2":
             # 🔴 NO CONFIDENCE HEAD: the B-factors are zero, and the page says so rather than show a pLDDT of 0. Every
             # sample's structure goes back: the page lays them on the play bar and takes BioEmu2's physicality report
@@ -1321,7 +1358,7 @@ class Worker:
             samples = [pdb]
             k = 1
             while os.path.exists(f"{stem}_sample-{k}.pdb"):
-                samples.append(open(f"{stem}_sample-{k}.pdb").read())
+                samples.append(_read_text(f"{stem}_sample-{k}.pdb"))
                 k += 1
             return {
                 "native": NATIVE, "model": f"{NATIVE} {port}", "family": family, "pdb": pdb, "samples": samples,
@@ -1331,13 +1368,14 @@ class Worker:
                           f"{'' if len(samples) == 1 else 's'} · no confidence head",
                 "_raw": raw,
             }
+        plddt_note = f" · pLDDT {mean:.1f}" if mean is not None else ""
         return {
             "native": NATIVE, "model": f"{NATIVE} {port}", "family": family,
             "pdb": pdb, "confidence": confidence,
             "tokens": {"chainIds": chain_ids, "resIds": res_ids},
             "chains": polymer_chains(job["job"]), "msas": {},
             "atoms": len(pdb_atoms(pdb)),
-            "status": f"{family} on {NATIVE_NAME} ({self.device}) · done in {seconds:.1f} s · pLDDT {mean:.1f}",
+            "status": f"{family} on {NATIVE_NAME} ({self.device}) · done in {seconds:.1f} s{plddt_note}",
             "_raw": raw,
         }
 

@@ -51,17 +51,17 @@ def site_server(tmp_path, monkeypatch):
 
     monkeypatch.setattr(lf_server, "SITE", str(site))
 
-    def _start(token=None, local=True):
+    def _start(token=None, local=True, worker=None):
         lf_server.STOPPING.clear()
-        httpd = lf_server.serve(0, token=token, host="127.0.0.1", worker=None, gpu={}, local=local)
+        httpd = lf_server.serve(0, token=token, host="127.0.0.1", worker=worker, gpu={}, local=local)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         return httpd, httpd.server_address[1]
 
     started = []
 
-    def factory(token=None, local=True):
-        httpd, port = _start(token=token, local=local)
+    def factory(token=None, local=True, worker=None):
+        httpd, port = _start(token=token, local=local, worker=worker)
         started.append(httpd)
         return port
 
@@ -345,3 +345,70 @@ def test_server_json_sanitizes_non_finite_and_rejects_nan_post(site_server):
         p_status, _, p_raw = _raw_http(port, post)
         assert p_status == 400
         assert "non-finite JSON constant" in json.loads(p_raw)["error"]
+
+
+@pytest.mark.parametrize(
+    "headers,body,expected",
+    [
+        ("Content-Length: 13\r\nContent-Length: 999999999\r\n", b'{"op":"stop"}', 400),
+        ("Content-Length: 13\r\nContent-Length: 13\r\n", b'{"op":"stop"}', 400),
+        ("Content-Length: +13\r\n", b'{"op":"stop"}', 400),
+        ("Content-Length: 1_3\r\n", b'{"op":"stop"}', 400),
+        ("Content-Length: +1_3\r\n", b'{"op":"stop"}', 400),
+        ("Content-Length: -1\r\n", b"", 400),
+        ("Content-Length: \xd9\xa1\xd9\xa3\r\n", b'{"op":"stop"}', 400),
+        ("Content-Length: " + ("9" * 40) + "\r\n", b"", 413),
+        ("Transfer-Encoding: chunked\r\n", b"d\r\n{\"op\":\"stop\"}\r\n0\r\n\r\n", 501),
+        ("Transfer-Encoding: chunked\r\nContent-Length: 13\r\n", b'{"op":"stop"}', 400),
+    ],
+)
+def test_w5l_03_post_rejects_duplicate_non_rfc_content_length_and_chunked(site_server, headers, body, expected):
+    port = site_server(token=None, local=True)
+    req = (
+        f"POST /in HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+        f"Origin: http://127.0.0.1:{port}\r\nSec-Fetch-Site: same-origin\r\n"
+        f"Content-Type: application/json\r\n"
+    ).encode("latin1") + headers.encode("latin1") + b"\r\n" + body
+    status, _, _ = _raw_http(port, req)
+    assert status == expected
+
+
+def test_w5l_01_worker_read_unwedges_folding_on_malformed_stdout(monkeypatch):
+    import io as _io
+
+    monkeypatch.setattr(lf_server, "EVENTS", [])
+    monkeypatch.setattr(lf_server, "FOLDING", {"on": True})
+
+    w = lf_server.Worker.__new__(lf_server.Worker)
+    w.lock = threading.Lock()
+    w.seq = 0
+    proc = type("Proc", (), {"stdout": _io.StringIO('{"kind":"result","payload":{"pae":[nan]}}\n')})()
+    w.proc = proc
+
+    w._read(proc)
+    assert lf_server.FOLDING["on"] is False
+    assert any(ev.get("kind") == "result" and "malformed worker output" in ev.get("payload", {}).get("error", "")
+               for ev in lf_server.EVENTS)
+
+
+def test_w5l_01_post_fold_resets_folding_when_worker_fold_raises(site_server, monkeypatch):
+    class _BrokenWorker:
+        def fold(self, _payload):
+            raise BrokenPipeError("worker stdin closed")
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(lf_server, "FOLDING", {"on": False})
+    port = site_server(token=None, local=True, worker=_BrokenWorker())
+    body = b'{"op":"fold","payload":{}}'
+    req = (
+        f"POST /in HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+        f"Origin: http://127.0.0.1:{port}\r\nSec-Fetch-Site: same-origin\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
+    ).encode() + body
+    try:
+        _raw_http(port, req)
+    except Exception:
+        pass
+    assert lf_server.FOLDING["on"] is False

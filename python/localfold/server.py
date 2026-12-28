@@ -72,6 +72,10 @@ class _PayloadTooLarge(Exception):
     """POST body exceeds MAX_BODY."""
 
 
+class _NotImplementedError(Exception):
+    """Unsupported HTTP transfer framing."""
+
+
 def _is_loopback(host):
     if host.lower() == "localhost":
         return True
@@ -267,23 +271,55 @@ class Worker:
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
     def _read(self, proc):
-        for line in proc.stdout:
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if event.get("kind") in ("ready", "cuda-ready"):
-                continue
-            with self.lock:
-                event["seq"] = self.seq
-                self.seq += 1
-            push_event(event)
-        # ...a worker that died mid-fold must still end the fold.
-        with MAIL_LOCK:
-            folding = FOLDING["on"]
-        if folding and proc is self.proc:
-            push_event({"kind": "result", "seq": self.seq, "at": int(time.time() * 1000),
-                        "payload": {"error": "the native worker exited"}})
+        try:
+            for line in proc.stdout:
+                try:
+                    event = json.loads(line, parse_constant=_reject_non_finite)
+                except ValueError as cause:
+                    if line.strip():
+                        with MAIL_LOCK:
+                            folding = FOLDING["on"]
+                        if folding:
+                            with self.lock:
+                                seq = self.seq
+                                self.seq += 1
+                            push_event({
+                                "kind": "result",
+                                "seq": seq,
+                                "at": int(time.time() * 1000),
+                                "payload": {"error": f"malformed worker output: {cause}"},
+                            })
+                    continue
+                if not isinstance(event, dict):
+                    with MAIL_LOCK:
+                        folding = FOLDING["on"]
+                    if folding:
+                        with self.lock:
+                            seq = self.seq
+                            self.seq += 1
+                        push_event({
+                            "kind": "result",
+                            "seq": seq,
+                            "at": int(time.time() * 1000),
+                            "payload": {"error": "malformed worker output: event must be an object"},
+                        })
+                    continue
+                if event.get("kind") in ("ready", "cuda-ready"):
+                    continue
+                with self.lock:
+                    event["seq"] = self.seq
+                    self.seq += 1
+                push_event(event)
+        finally:
+            # ...a worker that died mid-fold (or failed mid-read) must still end the fold.
+            with MAIL_LOCK:
+                folding = FOLDING["on"]
+            if folding and proc is self.proc:
+                with self.lock:
+                    seq = self.seq
+                    self.seq += 1
+                push_event({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
+                            "payload": {"error": "the native worker exited"}})
 
     def fold(self, payload):
         with self.lock:
@@ -545,13 +581,22 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             )
 
         def _content_length(self):
-            raw_length = self.headers.get("Content-Length", "0")
-            try:
-                length = int(raw_length)
-            except ValueError:
+            transfer_encodings = self.headers.get_all("Transfer-Encoding") or []
+            raw_values = self.headers.get_all("Content-Length") or []
+            if transfer_encodings:
+                if raw_values:
+                    raise ValueError("Transfer-Encoding with Content-Length is not allowed")
+                raise _NotImplementedError("Transfer-Encoding is not supported")
+            if not raw_values:
+                return 0
+            if len(raw_values) > 1:
+                raise ValueError("duplicate Content-Length")
+            raw_length = raw_values[0].strip(" \t")
+            if not (raw_length and raw_length.isascii() and raw_length.isdigit()):
                 raise ValueError("invalid Content-Length")
-            if length < 0:
-                raise ValueError("negative Content-Length")
+            if len(raw_length.lstrip("0")) > 18:
+                raise _PayloadTooLarge(f"request body exceeds {MAX_BODY} bytes")
+            length = int(raw_length)
             if length > MAX_BODY:
                 raise _PayloadTooLarge(f"request body exceeds {MAX_BODY} bytes")
             return length
@@ -571,10 +616,14 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 return self._json(403, {"error": "cross-origin request refused"})
             try:
                 length = self._content_length()
+            except _NotImplementedError as cause:
+                self.close_connection = True
+                return self._json(501, {"error": str(cause)})
             except _PayloadTooLarge as cause:
                 self.close_connection = True
                 return self._json(413, {"error": str(cause)})
             except ValueError as cause:
+                self.close_connection = True
                 return self._json(400, {"error": str(cause)})
             ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
             if ctype != "application/json":
@@ -607,7 +656,14 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 if FOLDING["on"]:
                     return self._json(429, {"error": "one GPU, one fold: try again"})
                 FOLDING["on"] = True
-            worker.fold(body.get("payload") or {})
+            started = False
+            try:
+                worker.fold(body.get("payload") or {})
+                started = True
+            finally:
+                if not started:
+                    with MAIL_LOCK:
+                        FOLDING["on"] = False
             return self._json(200, {"ok": True, "backend": NATIVE})
 
     # 🔴 LOOPBACK, NOT EVERY INTERFACE. The tunnel client runs on this same
