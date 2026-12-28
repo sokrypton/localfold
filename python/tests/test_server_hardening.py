@@ -34,6 +34,7 @@ def site_server(tmp_path, monkeypatch):
     site = tmp_path / "site"
     site.mkdir()
     (site / "index.html").write_text("<html>ok</html>")
+    (site / "README.md").write_text("# readme\n")
     (site / ".git").mkdir()
     (site / ".git" / "config").write_text("[core]\nsecret=1\n")
     (site / "pyproject.toml").write_text("[project]\nname='localfold'\n")
@@ -79,6 +80,12 @@ def site_server(tmp_path, monkeypatch):
         ("/app/ok.txt", 200),
         ("/js/ok.txt", 200),
         ("/.git/config", 403),
+        ("/README.md", 403),
+        ("/;%2f..%2f.git%2fconfig", 403),
+        ("/;%2f..%2fREADME.md", 403),
+        ("//README.md", 403),
+        ("//pyproject.toml", 403),
+        ("/app/ok.txt;param", 403),
         ("/pyproject.toml", 403),
         ("/app/", 403),
         ("/js/", 403),
@@ -100,6 +107,8 @@ def test_static_serving_allowlist_blocks_secrets_listings_and_symlinks(site_serv
     [
         ("Content-Type: text/plain\r\n", 415),
         ("Content-Type: application/json\r\nOrigin: https://evil.example\r\n", 403),
+        ("Content-Type: application/json\r\nOrigin: http://[::1\r\n", 403),
+        ("Content-Type: application/json\r\nOrigin: http://127.0.0.1/extra\r\n", 403),
         ("Content-Type: application/json\r\nSec-Fetch-Site: cross-site\r\n", 403),
         ("Content-Type: text/plain\r\nOrigin: https://evil.example\r\n", 403),
     ],
@@ -198,15 +207,16 @@ def test_serve_cli_rejects_invalid_port_and_empty_token(argv):
 
 
 @pytest.mark.parametrize(
-    "host,expect_local,expect_token",
+    "host,expect_local",
     [
-        ("0.0.0.0", False, True),
-        ("::", False, True),
-        ("127.0.0.1", True, False),
-        ("localhost", True, False),
+        ("0.0.0.0", False),
+        ("::", False),
+        ("127.0.0.1", True),
+        ("::1", True),
+        ("localhost", True),
     ],
 )
-def test_serve_non_loopback_enforces_token_and_drops_local(tmp_path, monkeypatch, host, expect_local, expect_token):
+def test_serve_non_loopback_drops_local_so_server_enforces_token(tmp_path, monkeypatch, host, expect_local):
     captured = {}
     monkeypatch.setattr(lf_serve, "site_dir", lambda: str(tmp_path))
     monkeypatch.setattr(lf_serve, "featurisers", lambda _cache: str(tmp_path))
@@ -216,7 +226,36 @@ def test_serve_non_loopback_enforces_token_and_drops_local(tmp_path, monkeypatch
     lf_serve.main(["--host", host, "--port", "8710", "--weights-dir", str(tmp_path), "--no-open"])
     argv = captured["argv"]
     assert ("--local" in argv) is expect_local
-    assert ("--token" in argv) is expect_token
-    if expect_token:
-        token = argv[argv.index("--token") + 1]
-        assert len(token) >= 16
+    assert f"--host={host}" in argv
+    assert not any(arg.startswith("--token") for arg in argv)
+
+
+def test_serve_forwards_leading_dash_token_for_server_argparse(tmp_path, monkeypatch):
+    captured = {}
+    monkeypatch.setattr(lf_serve, "site_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(lf_serve, "featurisers", lambda _cache: str(tmp_path))
+    monkeypatch.setattr(lf_serve, "free_port", lambda _h, p: p)
+
+    def _capture_server_main():
+        captured["argv"] = list(os.sys.argv)
+
+    monkeypatch.setattr(lf_server, "main", _capture_server_main)
+    lf_serve.main(["--host", "127.0.0.1", "--port", "8710", "--weights-dir", str(tmp_path), "--no-open", "--token=-mysecret"])
+    argv = captured["argv"]
+    assert "--token=-mysecret" in argv
+    # Verify server.py's argparse accepts the forwarded argv without failing on leading '-'
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--port", type=int, default=8710)
+    p.add_argument("--token", default=None)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--native", action="store_true")
+    p.add_argument("--open", action="store_true")
+    p.add_argument("--local", action="store_true")
+    parsed = p.parse_args(argv[1:])
+    assert parsed.token == "-mysecret"
+
+
+def test_free_port_raises_gaierror_on_unresolvable_host():
+    with pytest.raises(socket.gaierror):
+        lf_serve.free_port("nonexistent.invalid.localfold.test", 8710)

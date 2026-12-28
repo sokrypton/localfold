@@ -12,9 +12,7 @@ The link is plain - no token: it is this machine's own server on loopback (`--to
 ends a fold; Ctrl-C stops the server.
 """
 import argparse
-import ipaddress
 import os
-import secrets
 import socket
 import sys
 
@@ -58,21 +56,13 @@ def featurisers(cache):
     return where
 
 
-def _is_loopback(host):
-    if host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 def free_port(host, wanted):
     """`wanted` if nothing holds it, else the next free one (a second `localfold serve`, an old one still up)."""
     if not 1 <= wanted <= 65535:
         raise ValueError(f"port must be between 1 and 65535, got {wanted}")
+    family = socket.AF_INET if not host else socket.getaddrinfo(host, wanted, type=socket.SOCK_STREAM)[0][0]
     for port in range(wanted, min(wanted + 50, 65536)):
-        with socket.socket() as probe:
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 probe.bind((host, port))
@@ -97,9 +87,6 @@ def main(argv=None):
     if arguments.token is not None and not arguments.token.strip():
         parser.error("--token must not be empty")
 
-    loopback = _is_loopback(arguments.host)
-    token = arguments.token if arguments.token is not None else (None if loopback else secrets.token_urlsafe(24))
-
     cache = os.path.abspath(os.path.expanduser(arguments.weights_dir))
     os.makedirs(cache, exist_ok=True)
     os.environ.update({
@@ -112,10 +99,11 @@ def main(argv=None):
     port = free_port(arguments.host, arguments.port)
     # (imported now: the server reads where it serves from the environment above)
     from . import server
+    loopback = server._is_loopback(arguments.host)
     sys.argv = ["localfold serve", "--native",
                 *(["--local"] if loopback else []),
-                "--host", arguments.host, "--port", str(port),
-                *(["--token", token] if token is not None else []),
+                f"--host={arguments.host}", "--port", str(port),
+                *([f"--token={arguments.token}"] if arguments.token is not None else []),
                 *([] if arguments.no_open else ["--open"])]
     server.main()
 

@@ -46,6 +46,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import socketserver
 import subprocess
 import sys
@@ -78,6 +79,15 @@ def _is_loopback(host):
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def _address_family(host):
+    if not host:
+        return socket.AF_INET
+    try:
+        return socket.AF_INET6 if ipaddress.ip_address(host).version == 6 else socket.AF_INET
+    except ValueError:
+        return socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)[0][0]
 
 
 NATIVE = "metal" if sys.platform == "darwin" else "cuda"
@@ -420,9 +430,11 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             return None
 
         def _static_path_allowed(self):
-            route = urllib.parse.urlparse(self.path).path
-            decoded = urllib.parse.unquote(route)
-            if "\x00" in decoded or "\\" in decoded:
+            raw = self.path.split("?", 1)[0].split("#", 1)[0]
+            if not raw.startswith("/") or raw.startswith("//"):
+                return False
+            decoded = urllib.parse.unquote(raw)
+            if "\x00" in decoded or "\\" in decoded or ";" in decoded:
                 return False
             parts = [part for part in decoded.split("/") if part]
             if any(part.startswith(".") or part == ".." for part in parts):
@@ -442,6 +454,12 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 return False
             if os.path.isdir(candidate):
                 return False
+            translated = os.path.realpath(self.translate_path(self.path))
+            if not parts:
+                if translated not in (site_real, candidate):
+                    return False
+            elif translated != candidate:
+                return False
             return True
 
         def send_head(self):
@@ -459,9 +477,20 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             origin = (self.headers.get("Origin") or "").strip()
             if not origin:
                 return True
-            parsed = urllib.parse.urlparse(origin)
+            try:
+                parsed = urllib.parse.urlparse(origin)
+            except ValueError:
+                return False
             host_header = (self.headers.get("Host") or "").strip().lower()
-            return bool(host_header) and parsed.scheme in ("http", "https") and parsed.netloc.lower() == host_header
+            return (
+                bool(host_header)
+                and parsed.scheme in ("http", "https")
+                and not parsed.path
+                and not parsed.params
+                and not parsed.query
+                and not parsed.fragment
+                and parsed.netloc.lower() == host_header
+            )
 
         def _content_length(self):
             raw_length = self.headers.get("Content-Length", "0")
@@ -527,15 +556,19 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             worker.fold(body.get("payload") or {})
             return self._json(200, {"ok": True, "backend": NATIVE})
 
-    socketserver.ThreadingTCPServer.allow_reuse_address = True
     # 🔴 LOOPBACK, NOT EVERY INTERFACE. The tunnel client runs on this same
     # machine and reaches the port over 127.0.0.1, so binding wider buys
     # nothing and offers the runtime's own network a GPU with an HTTP API on
     # it. `--host 0.0.0.0` is there for whoever has a reason; the default has
     # none.
-    httpd = socketserver.ThreadingTCPServer((host, port), Handler)
-    httpd.daemon_threads = True
-    return httpd
+    family = _address_family(host)
+
+    class _Server(socketserver.ThreadingTCPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+        address_family = family
+
+    return _Server((host, port), Handler)
 
 
 def main():
@@ -576,8 +609,9 @@ def main():
           flush=True)
     # One line, machine-readable, for the notebook cell that prints the handle.
     print("BACKEND " + json.dumps({"token": token, "gpu": gpu}), flush=True)
-    url = (f"http://{'127.0.0.1' if arguments.host in ('0.0.0.0', '') else arguments.host}:{bound_port}"
-           f"/index.html?backend=native" + (f"&t={token}" if token else ""))
+    display_host = "127.0.0.1" if arguments.host in ("0.0.0.0", "") else ("::1" if arguments.host == "::" else arguments.host)
+    url_host = f"[{display_host}]" if ":" in display_host else display_host
+    url = f"http://{url_host}:{bound_port}/index.html?backend=native" + (f"&t={token}" if token else "")
     print(f"open {url}", flush=True)
     if arguments.open:
         import webbrowser
