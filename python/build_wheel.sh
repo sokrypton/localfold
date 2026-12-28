@@ -18,7 +18,7 @@ rpath='$ORIGIN/../../nvidia/cu13/lib'
 # one port at a time: each compiles its architectures in parallel (nvcc --threads 0), and all at once would
 # hold ~3x the memory of a CI runner's worth
 for port in af3 af2 ef2 bioemu2; do
-  bash "$repo/cuda/build.sh" --archs="$archs" --rpath="$rpath" "$port" || { tail -30 /tmp/localfold-cuda-build.log >&2; exit 1; }
+  bash "$repo/cuda/build.sh" --archs="$archs" --rpath="$rpath" "$port" || { tail -30 "$repo/cuda/build.log" >&2; exit 1; }
 done
 bin="$here/localfold/bin"
 rm -f "$bin"/cf-*

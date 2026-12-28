@@ -249,7 +249,8 @@ def local_ccd():
     return [f"--ccd={path}"] if os.path.exists(path) else []
 
 
-BUILD_MARKER, BUILD_LOG = "/tmp/localfold-cuda-build", "/tmp/localfold-cuda-build.log"
+# cuda/build.sh keeps its pid and log beside itself (colabfold-cuda #757), not under fixed names in /tmp
+BUILD_MARKER, BUILD_LOG = os.path.join(CUDA, "build.pid"), os.path.join(CUDA, "build.log")
 
 
 def building():
