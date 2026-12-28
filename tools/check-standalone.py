@@ -126,7 +126,7 @@ def main():
             ("a steered propagation", "bioemu2", [f"--job={FIX}/bioemu2/6mrr.json", "--sampler=edm_gd",
                                                   f"--propagate-from={FIX}/bioemu2/6mrr-sample.pdb", "--lag-ns=1"], "runs unsteered"),
             ("a frame of another input", "bioemu2", [f"--sequence=WWWW", f"--propagate-from={FIX}/bioemu2/6mrr-sample.pdb",
-                                                     "--lag-ns=1"], "atom(s) of this input"),
+                                                     "--lag-ns=1"], "lacks a complete one-to-one atom mapping for this input"),
         ]:
             r = run([binary(port), *args, f"--out={work}/x.pdb"])
             said = r.stdout + r.stderr
