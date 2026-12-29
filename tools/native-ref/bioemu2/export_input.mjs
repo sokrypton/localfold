@@ -84,7 +84,7 @@ for (const code of needed) {
   if (STANDARD_COMPONENTS[code]) continue;
   if (CROSSLINKER_COMPONENTS[code]) continue;   // a crosslinker's bridge: built in, read by the featuriser itself
   if (userComponents.has(code)) { texts.set(code, userComponents.get(code)); continue; }
-  const fixture = join(here, "..", "..", "js", "tools", "fixtures", "ccd", `${code}.cif`);
+  const fixture = join(here, "..", "..", "..", "js", "tools", "fixtures", "ccd", `${code}.cif`);
   const cached = join(cacheDir, `${code}.cif`);
   if (existsSync(fixture)) { texts.set(code, readFileSync(fixture, "utf8")); continue; }
   if (existsSync(cached)) { texts.set(code, readFileSync(cached, "utf8")); continue; }
