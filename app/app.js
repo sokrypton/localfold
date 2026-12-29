@@ -3052,6 +3052,8 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     bonds: foldContext.bonds ?? [],
     // ...and so does a constraint
     constraints: foldContext.constraints ?? [],
+    // ...and a cyclic chain, whose relative position wraps: the same chains, a different trunk
+    cyclic: foldContext.polymerCyclic ?? null,
     alignment: alignmentBlocks === null ? null : cheapHash(JSON.stringify(alignmentBlocks)),
     // ...and a template: adding one to a fold just run reused the trunk without it, and the status line said it had been used.
     // (and a job's explicit residue mapping, which pairs the same file's residues differently)
@@ -3182,6 +3184,7 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     alignment: alignmentBlocks, maxMsaSequences, ligandCodes, modifications,
     chainKinds, reuse, bonds: foldContext.bonds, coordinationBonds: foldContext.coordinationBonds,
     constraints: foldContext.constraints, chainIds: foldContext.chainIds,
+    ...(foldContext.polymerCyclic === undefined ? {} : { polymerCyclic: foldContext.polymerCyclic }),
     ...(msaColumnKinds === undefined ? {} : { msaColumnKinds }),
     // 🔴 WHICH TOKENS THE VIEWER DRAWS, and the reason every matrix below goes
     // through it: a modified residue is one POSITION and ten TOKENS, so its
@@ -3753,6 +3756,8 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     modifications: modifications.map((one) => `${one.chain ?? 0}:${one.code}@${one.position}`),
     // ...and so does a declared bond: `token_bonds` reaches the trunk's pair
     bonds: declaredBonds,
+    // ...and so does a cyclic chain (the pair features' wrapped offset)
+    cyclic: foldContext.polymerCyclic ?? null,
     loops: recycleCount() + 1,
     plm: plmChoice(), languageModel: usesLanguageModel(),
     lmMask, maskSeed: lmMask > 0 ? randomSeed() : null,
@@ -3767,7 +3772,9 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     entities: { sequence, chainKinds, ligands, modifications: modifyWith,
                 ...(declaredBonds.length === 0 ? {} : { bonds: declaredBonds }),
                 // (a coordination bond: resolved and refused like a bond, read by no feature - featuriseProtein)
-                ...((foldContext.coordinationBonds ?? []).length === 0 ? {} : { coordinationBonds: foldContext.coordinationBonds }) },
+                ...((foldContext.coordinationBonds ?? []).length === 0 ? {} : { coordinationBonds: foldContext.coordinationBonds }),
+                // (a head-to-tail cyclic chain: featuriseForEsmfold2's cyclicPeriod)
+                ...(foldContext.polymerCyclic === undefined ? {} : { polymerCyclic: foldContext.polymerCyclic }) },
     // ...and which tokens the viewer will draw, so this path's contact map is
     // collapsed the way the AF3 one is. See viewerTokens.
     onBatch: (batch) => {
@@ -5021,6 +5028,10 @@ async function fold(event) {
     // it names, so editing the rows edits the bonds, and `expandEntities`
     // resolves the letters against the chain order the fold will actually see.
     const bonds = request.bonds ?? [];
+    // ...and which polymer chains are head-to-tail cyclic, one flag a chain in chain order (expandEntities'
+    // polymerCyclic, absent when none is): every model's relative position wraps at a cyclic chain's length. Named in
+    // each model's options below or dropped - CLAUDE.md's allow-list trap - so each call site names it.
+    const polymerCyclic = request.polymerCyclic;
     // 🔴 DECIDED BEFORE ANY NETWORK WORK, because the download starts here.
     // Nothing below changes it: the only reassignment of `chainKinds` is the
     // pasted-A3M branch, which runs only where `nucleicCount` is already zero
@@ -5373,6 +5384,8 @@ async function fold(event) {
       chainIds: request.chainIds ?? [],
       // ...and the pocket and contact constraints, off the rows the same way (read by boltz2 and chai-1 alone)
       constraints: request.constraints ?? [],
+      // ...and the cyclic chains (undefined: none)
+      polymerCyclic,
       // 🔴 THE FORM AS IT IS RIGHT NOW, which is what makes a restored fold
       // continuable: it rides into every prediction through the spread of
       // this object and into the session through jobMeta. Read HERE, at the
@@ -5535,6 +5548,7 @@ async function fold(event) {
     const af2Key = JSON.stringify({
       sequence, chainLengths, maxMsaSequences, maxExtraSequences, seed, tolerance,
       unified, family, alignment: cheapHash(alignmentForDriver),
+      cyclic: polymerCyclic ?? null,
       // ...the SOURCE rather than the slot: the slot is megabytes of float and
       // the text plus the chain is what decides every one of them.
       template: af2Template === undefined ? null
@@ -5830,7 +5844,9 @@ async function fold(event) {
           // ...and the template slot, which monomer.js forwards into
           // QueryOnlyTemplateGpu. `undefined` is a fully masked template, which
           // is what every fold on this page was before it.
-            resume, resumable: true, contacts: weights.distogram, template: af2Template?.slot, ...regime },
+            resume, resumable: true, contacts: weights.distogram, template: af2Template?.slot,
+            // (a head-to-tail cyclic chain: the feature builder's cyclicPeriod and cyclicChain, read by the embedder)
+            ...(polymerCyclic === undefined ? {} : { polymerCyclic }), ...regime },
           model.paeBreaks, onRecycle, runProgress);
 
       // 🔴 THE EARLIER PASSES COME BACK FOR THE ANIMATION. A continuation returns

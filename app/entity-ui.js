@@ -78,13 +78,16 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
     // ...and an alignment turned OFF, which changes what is folded as much as
     // either: the chain goes to the model with its query row alone.
     const noMsa = entity.type === "protein" && entity.msa === "none";
-    const total = count + (templated ? 1 : 0) + (noMsa ? 1 : 0);
+    // ...and a head-to-tail cyclic chain, whose residue offsets wrap: the same sequence, a different fold
+    const cyclic = entity.cyclic === true;
+    const total = count + (templated ? 1 : 0) + (noMsa ? 1 : 0) + (cyclic ? 1 : 0);
     if (total > 0) badge.dataset.count = String(total);
     else delete badge.dataset.count;
     const said = [];
     if (count > 0) said.push(`${count} modified residue${count === 1 ? "" : "s"}`);
     if (templated) said.push("a template");
     if (noMsa) said.push("no alignment");
+    if (cyclic) said.push("cyclic");
     // 🔴 AND THE ONE COMBINATION THAT CANNOT FOLD, ON THE CLOSED BUTTON. An
     // automatic template with the MSA not set to search has nothing to draw a
     // hit from, and the popup that says so is shut. The only way anyone found
@@ -236,6 +239,31 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         msaSection.append(msaLine);
         msaSection.append(msaNote);
         popup.append(msaSection);
+
+        // 🔴 A HEAD-TO-TAIL CYCLIC CHAIN, the same kind of thing again: set on ONE chain, changes what is folded (every
+        // model's relative position wraps at the chain's length - js/shared/af3/featurise/cyclic.js), invisible on the
+        // row. Stored only when on, as `cyclic: true` - the job file's own field - so the archive writes it back.
+        const shapeSection = document.createElement("div");
+        shapeSection.className = "entity-popup-section entity-popup-section-cyclic";
+        const shapeHeading = document.createElement("div");
+        shapeHeading.className = "entity-popup-title";
+        shapeHeading.textContent = "Shape";
+        shapeSection.append(shapeHeading);
+        const cyclicLabel = document.createElement("label");
+        cyclicLabel.className = "entity-popup-row entity-cyclic-label";
+        const cyclicBox = document.createElement("input");
+        cyclicBox.type = "checkbox";
+        cyclicBox.className = "entity-cyclic";
+        cyclicBox.checked = entity.cyclic === true;
+        cyclicBox.addEventListener("change", () => {
+          if (cyclicBox.checked) entity.cyclic = true;
+          else delete entity.cyclic;
+          refreshBadge();
+          notify();
+        });
+        cyclicLabel.append(cyclicBox, document.createTextNode(" Cyclic (head to tail)"));
+        shapeSection.append(cyclicLabel);
+        popup.append(shapeSection);
 
         entity.template ??= { source: "" };
         const template = entity.template;
@@ -521,6 +549,9 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
       // leaves the row permanently invalid with its reason behind a button that
       // the row no longer has.
       if (wasProtein && entity.type !== "protein") entity.modifications = [];
+      // ...and a cyclic chain stays cyclic between the polymers and not past them: a ligand cannot be one
+      // (entityProblem refuses it), and the flag would be a reason behind a button the row no longer has
+      if (!POLYMER_TYPES.includes(entity.type)) delete entity.cyclic;
       // 🔴 AND THE VALUE GOES WITH IT WHEN THE ROW CHANGES CATEGORY, BECAUSE
       // THE SAME TEXT IS A DIFFERENT MOLECULE ON THE OTHER SIDE. Switching a
       // CCD row holding `C` to SMILES gives methane where it meant cytidine

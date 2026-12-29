@@ -48,6 +48,7 @@ MEASURE = """(() => {
   if (row === null || row === undefined) return JSON.stringify({ error: 'no entity row' });
   const menu = row.querySelector('.entity-options');
   const out = [];
+  const before0 = { ...window.__entityList.read()[0] };
   const popup = () => document.querySelector('.entity-popup');
   if (popup() === null && menu !== null) menu.click();
   if (popup() === null) return JSON.stringify({ error: 'no popup opened' });
@@ -132,6 +133,38 @@ MEASURE = """(() => {
     // popup open on a row that still exists: `render()` replaced the one
     // this function captured.
     window.__entityList.set([before]);
+  }
+  // 🔴 AND THE CYCLIC BOX REACHES THE ROW, THE BADGE AND THE FOLD PATH. A head-to-tail cyclic chain is set behind the
+  // same button (`cyclic: true`, the job file's own field): ticked, the row must carry it and the closed button count
+  // it; `setChains` must keep it as it keeps the alignment override; and a row switched to a ligand must drop it, since
+  // a ligand cannot be cyclic and the reason would sit behind a button the row no longer has.
+  {
+    const popup = () => document.querySelector('.entity-popup');
+    if (popup() === null) document.querySelector('.entity-options')?.click();
+    if (popup() === null) document.querySelector('.entity-options')?.click();
+    const box = popup()?.querySelector('.entity-cyclic');
+    if (box === null || box === undefined) {
+      out.push({ kind: 'cyclic', found: false });
+      return JSON.stringify(out);
+    }
+    const countBefore = Number(document.querySelector('.entity-options')?.dataset.count ?? 0);
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    const ticked = window.__entityList.read()[0];
+    const badge = document.querySelector('.entity-options');
+    const row = { kind: 'cyclic', found: true, set: ticked.cyclic === true,
+                  badge: badge?.title ?? null,
+                  counted: Number(badge?.dataset.count ?? 0) === countBefore + 1 };
+    window.__entityList.setChains([ticked.value]);
+    row.kept = window.__entityList.read()[0].cyclic === true;
+    const type = document.querySelector('.entity-row .entity-type');
+    if (type !== null) {
+      type.value = 'ligand';
+      type.dispatchEvent(new Event('change', { bubbles: true }));
+      row.droppedOnLigand = window.__entityList.read()[0].cyclic === undefined;
+    }
+    window.__entityList.set([before0]);
+    out.push(row);
   }
   return JSON.stringify(out);
 })()"""
@@ -225,9 +258,10 @@ def main() -> int:
         menus = [row for row in measured if row.get("kind") == "menus"]
         survives = [row for row in measured if row.get("kind") == "survives"]
         replaced = [row for row in measured if row.get("kind") == "replaced"]
+        cyclic = [row for row in measured if row.get("kind") == "cyclic"]
         measured = [row for row in measured
                     if row.get("kind") not in ("typing", "menus",
-                                               "survives", "replaced")]
+                                               "survives", "replaced", "cyclic")]
         heights = [row["height"] for row in measured]
         widths = [row["width"] for row in measured]
         for row in measured:
@@ -251,6 +285,16 @@ def main() -> int:
         # pointer; 8px is about half a row and well under the 28px a whole one
         # costs.
         failed = False
+        for row in cyclic:
+            print(f"  cyclic   box {row['found']}  row {row.get('set')}  badge {row.get('badge')!r} (counted {row.get('counted')})"
+                  f"  kept by setChains {row.get('kept')}  dropped on a ligand row {row.get('droppedOnLigand')}")
+            if not (row["found"] and row.get("set") and row.get("counted") and "cyclic" in (row.get("badge") or "")
+                    and row.get("kept") and row.get("droppedOnLigand")):
+                print("FAIL: the cyclic box does not reach the row, the badge and the fold path")
+                failed = True
+        if not cyclic:
+            print("FAIL: the cyclic arm did not run")
+            failed = True
         if spread > 8:
             print(f"FAIL: the popup moves {spread}px between sources")
             failed = True

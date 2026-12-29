@@ -1662,7 +1662,10 @@ def main():
                 type: e.type, value: e.value, copies: e.copies,
                 modifications: (e.modifications ?? []).map(
                   (m) => m.code + '@' + m.position),
-                template: e.template?.kind ?? 'none' }));
+                template: e.template?.kind ?? 'none',
+                // (a head-to-tail cyclic chain: the job file's `cyclic`, which the server dialect cannot hold - a
+                // cyclic job is archived open, and must come back cyclic rather than linear)
+                cyclic: e.cyclic === true }));
               return JSON.stringify({
                 status: document.getElementById('status-message')?.textContent ?? '',
                 zipBytes: bytes.length,
