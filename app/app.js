@@ -3054,7 +3054,9 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
     constraints: foldContext.constraints ?? [],
     alignment: alignmentBlocks === null ? null : cheapHash(JSON.stringify(alignmentBlocks)),
     // ...and a template: adding one to a fold just run reused the trunk without it, and the status line said it had been used.
-    templates: templates.map(({ chain, kind, source, text }) => [chain, kind, source, text === undefined ? null : cheapHash(text)]),
+    // (and a job's explicit residue mapping, which pairs the same file's residues differently)
+    templates: templates.map(({ chain, kind, source, text, mapping }) =>
+      [chain, kind, source, text === undefined ? null : cheapHash(text), mapping ?? null]),
   });
   const cached = trunkCache?.key === trunkKey ? trunkCache.reusable : undefined;
   const reuse = cached !== undefined && cached.recycles <= recycles ? cached : undefined;
@@ -3360,7 +3362,9 @@ async function foldWithAf3(chains, alignment, alignmentBlocks, signal, ligandCod
       // it: a fold with a ligand or a modified residue has more tokens than
       // residues, so the archive's own fallback refused it.
       tokens: result.batch === undefined ? undefined
-        : tokenLayoutFrom(result.batch.asymId, result.batch.residueIndex),
+        // (the chains the structure is WRITTEN under: rosettafold3 regroups a covalently bonded ligand's asymId into its
+        // chain's model unit, and the PDB names it by outputAsymId - js/shared/af3/structure/pdb.js outputChains)
+        : tokenLayoutFrom(result.batch.outputAsymId ?? result.batch.asymId, result.batch.residueIndex),
       ...foldContext,
     }, family);
     void rememberSessionWhenSettled(lastPrediction);
@@ -3745,8 +3749,8 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
   const trunkKey = JSON.stringify({
     family: chosenFamily(), chains, chainKinds, ligandCodes,
     // A modification changes what is folded, so a trunk cached for the plain
-    // chain is not this fold's.
-    modifications: modifications.map((one) => `${one.code}@${one.position}`),
+    // chain is not this fold's - nor one with it on another chain.
+    modifications: modifications.map((one) => `${one.chain ?? 0}:${one.code}@${one.position}`),
     // ...and so does a declared bond: `token_bonds` reaches the trunk's pair
     bonds: declaredBonds,
     loops: recycleCount() + 1,
@@ -4467,6 +4471,14 @@ async function foldOnBackend({ chains, chainKinds, ligandCodes, modifications,
   // said, and resolve it the way this page does.
   const { entities, controls } = formInputs();
   const request = { entities, controls };
+  // 🔴 A JOB'S EXPLICIT TEMPLATE MAPPING (queryIndices/templateIndices) DOES NOT CROSS TO THE NATIVE BACKEND: the job
+  // written below carries no template, and the worker's resolve-templates hands the exporters the file alone, which they
+  // then align themselves - the same structure paired residue by residue differently from what the job asked for, in
+  // silence. Refused until the mapping travels (reported in sokrypton/localfold #30, #31).
+  if (entities.some((entity) => entity.template?.mapping !== undefined && templateKind(entity.template) !== "none")) {
+    throw new Error("a template with an explicit residue mapping (the job's queryIndices) folds on this machine only -"
+      + " the native backend would align the structure itself");
+  }
   const label = MODEL_LABELS[family] ?? family;
   // 🔴 EVERY REMOTE FOLD IS A CUDA FOLD (remoteBackendChoice), HANDED THE JOB AS
   // AlphaFold 3 JSON, written by the same module that writes the archive's
@@ -5133,8 +5145,10 @@ async function fold(event) {
     for (const template of request.templates ?? []) {
       const kind = templateKind(template);
       const source = (template.source ?? "").trim();
+      // (and a job's explicit residue mapping, which buildTemplate takes in place of its own alignment - dropped here,
+      // AlphaFold 2 aligned the job's template itself, unsaid)
       const common = { chain: template.chain, spanChains: template.spanChains === true,
-                       origin: template.origin };
+                       origin: template.origin, ...(template.mapping === undefined ? {} : { mapping: template.mapping }) };
       if (kind === "search") {
         // Resolved after the search, which is when the hits exist.
         templateSources.push({ ...common, auto: true });
@@ -5525,7 +5539,8 @@ async function fold(event) {
       // the text plus the chain is what decides every one of them.
       template: af2Template === undefined ? null
         : cheapHash(templateSources.map((source) =>
-          `${source.chain ?? ""}\u0000${source.text}\u0000${source.chainId ?? ""}`).join("\u0001")),
+          `${source.chain ?? ""}\u0000${source.text}\u0000${source.chainId ?? ""}`
+          + `\u0000${source.mapping === undefined ? "" : JSON.stringify(source.mapping)}`).join("\u0001")),
     });
     // 🔴 AND A SWEEP IS NEVER A CONTINUATION. The cache holds ONE model's trunk
     // under a key naming that model, so resuming a five-model run would replay
