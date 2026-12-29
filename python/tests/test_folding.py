@@ -43,7 +43,7 @@ def test_json_jobs_are_not_prepared_by_default(runtime):
 
 
 @pytest.mark.parametrize('options', [dict(samples=0), dict(recycles=-1), dict(seed=True), dict(steps=1.5),
-    dict(seeds=[]), dict(seeds=[1, 1]), dict(seed=1, seeds=[2]), dict(prepared='a\nb'), dict(model='af3')])
+    dict(seeds=[]), dict(seeds=[1, 1]), dict(seed=1, seeds=[2]), dict(prepared='a\nb'), dict(prepared='a\x00b'), dict(model='af3')])
 def test_invalid_options_never_launch(runtime, monkeypatch, options):
     with bridge.ModelRunner('af3', runtime, bin_dir=runtime) as runner:
         monkeypatch.setattr(bridge.subprocess, 'Popen', lambda *a, **k: pytest.fail('invalid request launched'))
@@ -127,3 +127,43 @@ main()
     result = subprocess.run([sys.executable, '-c', script, '--help'], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert 'localfold af3' in result.stdout
+
+
+@pytest.mark.parametrize('filename', ['result.cif', 'result.cif.gz', 'result.mmcif.zst', 'result.pdb.xz'])
+def test_compressed_output_prepared_stem(runtime, filename):
+    with bridge.ModelRunner('af3', runtime, bin_dir=runtime) as runner:
+        output = runtime / filename
+        runner.fold(runtime / 'input.cif', output, seed=7)
+        flags = json.loads(output.read_text())
+        assert flags['prepared'] == str(runtime / 'result_input.cif')
+
+
+def test_start_ready_regex_matches_native_and_rejects_incidental_serving(tmp_path):
+    # Matches exact common.cuh / metal/core/host.cpp format: "<port>: serving <dir>"
+    good = tmp_path / 'cf-af3'
+    good.write_text(f'#!{sys.executable}\n' + '''
+import sys, time
+from pathlib import Path
+flags = dict(arg[2:].partition('=')[::2] for arg in sys.argv[1:])
+d = Path(flags['serve'])
+print(f"af3: serving {d}", flush=True)
+while not (d / '~quit.job').exists():
+    time.sleep(0.005)
+''')
+    good.chmod(0o755)
+    with bridge.ModelRunner('af3', tmp_path, bin_dir=tmp_path, timeout=2) as runner:
+        runner.start()
+        assert runner.process is not None and runner.process.poll() is None
+
+    # Rejects incidental "serving" word in unrelated log output.
+    bad_dir = tmp_path / 'bad'
+    bad_dir.mkdir()
+    bad = bad_dir / 'cf-af3'
+    bad.write_text(f'#!{sys.executable}\n' + '''
+print("loading weights from /tmp/serving/model", flush=True)
+print("not serving yet", flush=True)
+''')
+    bad.chmod(0o755)
+    with bridge.ModelRunner('af3', bad_dir, bin_dir=bad_dir, timeout=1) as runner:
+        with pytest.raises(RuntimeError, match='Native worker stopped or timed out'):
+            runner.start()

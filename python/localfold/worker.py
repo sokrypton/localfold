@@ -108,6 +108,21 @@ FEATURISE = os.environ.get("LOCALFOLD_FEATURISE_DIR") or os.path.join(REPO, NATI
 OUT = sys.stdout
 
 
+def _read_text(path):
+    with open(path) as handle:
+        return handle.read()
+
+
+def _parse_done_code(path):
+    raw = _read_text(path).strip()
+    if not re.fullmatch(r"-?[0-9]+", raw):
+        return 1
+    try:
+        return int(raw)
+    except ValueError:
+        return 1
+
+
 def emit(kind, payload, raw=None):
     """raw: {placeholder string: JSON text} spliced in for the placeholder after serialising (a result's matrices,
     passed through as the binary wrote them - see collect)"""
@@ -399,11 +414,15 @@ class Server:
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
         self.log = open(os.path.join(self.dir, "server.log"), "w")
-        self.started = time.time()
-        self.ready = None              # when it said it was serving: its weights are up
-        self.reported = False          # (its load time in the report once, with the fold that waited for it)
-        self.proc = subprocess.Popen([*command, f"--serve={self.dir}"], cwd=REPO, stdout=self.log,
-                                     stderr=subprocess.STDOUT, preexec_fn=die_with_parent)
+        try:
+            self.started = time.time()
+            self.ready = None              # when it said it was serving: its weights are up
+            self.reported = False          # (its load time in the report once, with the fold that waited for it)
+            self.proc = subprocess.Popen([*command, f"--serve={self.dir}"], cwd=REPO, stdout=self.log,
+                                         stderr=subprocess.STDOUT, preexec_fn=die_with_parent)
+        except BaseException:
+            self.log.close()
+            raise
         # 🔴 NOT WAITED FOR: the worker starts a model's server BEFORE it featurises the job, so the CUDA
         # context, the weights' upload and AF2's and ESMFold2's warm-up fold (--warm: every kernel, weight copy
         # and cuBLAS plan loaded) run beside the exporter or the MSA search; a job dropped meanwhile is taken
@@ -433,18 +452,18 @@ class Server:
                     seen.add(name)
                     on_file(name, os.path.join(frames, name))
         while not os.path.exists(base + ".done"):
-            if self.ready is None and "serving" in open(self.log.name).read():
+            if self.ready is None and "serving" in _read_text(self.log.name):
                 self.ready = time.time()
             if self.proc.poll() is not None:
-                raise RuntimeError(f"the {self.key[0]} server exited: " + open(self.log.name).read()[-400:])
+                raise RuntimeError(f"the {self.key[0]} server exited: " + _read_text(self.log.name)[-400:])
             collect()
             time.sleep(0.005)
         collect()
         if self.ready is None:         # (up and done between two polls)
             self.ready = time.time()
         shutil.rmtree(frames, ignore_errors=True)
-        said = open(base + ".log").read()
-        if int(open(base + ".done").read().strip() or 1) != 0:
+        said = _read_text(base + ".log")
+        if _parse_done_code(base + ".done") != 0:
             thrown = [line for line in said.strip().splitlines() if line.strip()]
             # (a port that refuses says `Error: <sentence>`, as a featuriser does: the reader gets the sentence)
             sentence = next((line[7:] for line in thrown if line.startswith("Error: ")), None)
@@ -454,14 +473,18 @@ class Server:
         return said
 
     def close(self):
-        if self.proc.poll() is None:
-            with open(os.path.join(self.dir, "quit.tmp"), "w") as handle:
-                handle.write("quit\n")
-            os.rename(os.path.join(self.dir, "quit.tmp"), os.path.join(self.dir, "~quit.job"))
-            try:
-                self.proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        try:
+            if self.proc.poll() is None:
+                with open(os.path.join(self.dir, "quit.tmp"), "w") as handle:
+                    handle.write("quit\n")
+                os.rename(os.path.join(self.dir, "quit.tmp"), os.path.join(self.dir, "~quit.job"))
+                try:
+                    self.proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+        finally:
+            self.log.close()
 
 
 class MultiServer(Server):
@@ -482,11 +505,15 @@ class MultiServer(Server):
             os.makedirs(where)
             command += (["::"] if i else []) + [*lane[1:], f"--serve={where}"]
         self.log = open(os.path.join(self.dir, "server.log"), "w")
-        self.started = time.time()
-        self.ready = None
-        self.reported = False
-        self.proc = subprocess.Popen(command, cwd=REPO, stdout=self.log, stderr=subprocess.STDOUT,
-                                     preexec_fn=die_with_parent)
+        try:
+            self.started = time.time()
+            self.ready = None
+            self.reported = False
+            self.proc = subprocess.Popen(command, cwd=REPO, stdout=self.log, stderr=subprocess.STDOUT,
+                                         preexec_fn=die_with_parent)
+        except BaseException:
+            self.log.close()
+            raise
         self.count = 0
 
     def fold_all(self, inputs, flags, live=None, on_file=None):
@@ -517,10 +544,10 @@ class MultiServer(Server):
                     seen.add(name)
                     on_file(name, os.path.join(frames, name))
         while not all(os.path.exists(base + ".done") for base, _ in jobs):
-            if self.ready is None and open(self.log.name).read().count("serving") >= len(self.lanes):
+            if self.ready is None and _read_text(self.log.name).count("serving") >= len(self.lanes):
                 self.ready = time.time()
             if self.proc.poll() is not None:
-                raise RuntimeError(f"the {self.key[0]} server exited: " + open(self.log.name).read()[-400:])
+                raise RuntimeError(f"the {self.key[0]} server exited: " + _read_text(self.log.name)[-400:])
             collect()
             time.sleep(0.005)
         collect()
@@ -528,9 +555,9 @@ class MultiServer(Server):
             self.ready = time.time()
         out = []
         for base, frames in jobs:
-            said = open(base + ".log").read()
+            said = _read_text(base + ".log")
             error = None
-            if int(open(base + ".done").read().strip() or 1) != 0:
+            if _parse_done_code(base + ".done") != 0:
                 thrown = [line for line in said.strip().splitlines() if line.strip()]
                 sentence = next((line[7:] for line in thrown if line.startswith("Error: ")), None)
                 error = Refused(sentence) if sentence is not None else RuntimeError("the fold failed: " + "\n".join(thrown[-4:]))
@@ -538,15 +565,19 @@ class MultiServer(Server):
         return out
 
     def close(self):
-        if self.proc.poll() is None:
-            for where in self.lanes:                  # (each lane's thread ends at its own quit; the process when all have)
-                with open(os.path.join(where, "quit.tmp"), "w") as handle:
-                    handle.write("quit\n")
-                os.rename(os.path.join(where, "quit.tmp"), os.path.join(where, "~quit.job"))
-            try:
-                self.proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        try:
+            if self.proc.poll() is None:
+                for where in self.lanes:                  # (each lane's thread ends at its own quit; the process when all have)
+                    with open(os.path.join(where, "quit.tmp"), "w") as handle:
+                        handle.write("quit\n")
+                    os.rename(os.path.join(where, "quit.tmp"), os.path.join(where, "~quit.job"))
+                try:
+                    self.proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+        finally:
+            self.log.close()
 
 
 # "All 5": the sweep's other models, folded beside the one asked for and answered from here when their jobs come
@@ -555,8 +586,10 @@ SWEEP_MAX_RESIDUES = 400     # (past this a fold fills the card alone: 1.19x at 
 
 
 def sweep_key(job):
-    """What makes two of a sweep's jobs the same fold but for the model: everything the page sent but the family."""
+    """What makes two of a sweep's jobs the same fold but for the model: everything the page sent and the base family."""
     picked = {k: v for k, v in job.items() if k != "family"}
+    family = job.get("family") or (job.get("controls") or {}).get("model-family", "")
+    picked["base_family"] = str(family).partition("-")[0]
     return hashlib.sha256(json.dumps(picked, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -616,6 +649,7 @@ class Worker:
         self.evict(key, everything=residues > self.LARGE)
         server = self.servers.pop(key, None)
         if server is not None and server.proc.poll() is not None:
+            server.close()
             server = None
         if server is None:
             emit("status", f"{key[1]} on {NATIVE_NAME} ({self.device}) · loading the weights onto the "
@@ -984,6 +1018,7 @@ class Worker:
     def replay(self, job, family, port, model):
         """A sweep's model answered from what was folded beside the first: its passes streamed as they were, its result."""
         at = time.time()
+        JOB_STARTED[0] = at
         emit("progress", 0.15)
         frames = self.sweep["frames"].get(model)
         if frames and streaming(job) and os.path.isdir(frames):
@@ -1160,7 +1195,7 @@ def chain_scores(summary):
 def main():
     clear_stale_work()
     import atexit                                  # (this worker's own directories, as it leaves)
-    atexit.register(lambda: [shutil.rmtree(p, ignore_errors=True) for p in (WORK, WORK + "-serve")])
+    atexit.register(lambda: [shutil.rmtree(p, ignore_errors=True) for p in (WORK, WORK + "-serve", WORK + "-sweep")])
     emit("ready", {"at": int(time.time() * 1000), "native": NATIVE})
     worker = Worker()
     for line in sys.stdin:

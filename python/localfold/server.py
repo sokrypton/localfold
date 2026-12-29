@@ -41,6 +41,7 @@ of origins cannot be written for a URL that changes every session.
 import argparse
 import hmac
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -59,6 +60,87 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.environ.get("LOCALFOLD_REPO") or os.path.normpath(os.path.join(HERE, "..", ".."))
 # ...and what is served: the checkout, or the wheel's built site
 SITE = os.environ.get("LOCALFOLD_SITE_DIR") or REPO
+
+# Only the public site's own assets are served statically; dotfiles, directory listings and symlink escapes are refused.
+STATIC_FILES = frozenset(("index.html", "dev.html", "favicon.ico"))
+STATIC_DIRS = frozenset(("app", "js"))
+MAX_BODY = 64 * 1024 * 1024
+
+
+class _PayloadTooLarge(Exception):
+    """POST body exceeds MAX_BODY."""
+
+
+class _NotImplementedError(Exception):
+    """Unsupported HTTP transfer framing."""
+
+
+def _is_loopback(host):
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _static_path_allowed(raw_path, translated_path=None):
+    """Only allow the shipped top-level pages and files under app/ or js/, without escaping each root."""
+    url_path = raw_path.split("?", 1)[0].split("#", 1)[0]
+    if not url_path.startswith("/") or url_path.startswith("//"):
+        return False
+    if url_path != url_path.rstrip():
+        return False
+    try:
+        unquoted = urllib.parse.unquote(url_path, errors="surrogatepass")
+    except UnicodeDecodeError:
+        unquoted = urllib.parse.unquote(url_path)
+    if (
+        "\\" in unquoted
+        or unquoted.startswith("//")
+        or unquoted != unquoted.rstrip()
+        or any(ord(ch) < 32 or ord(ch) == 127 or 0xD800 <= ord(ch) <= 0xDFFF for ch in unquoted)
+    ):
+        return False
+    parts = [p for p in unquoted.split("/") if p]
+    if any(p in (".", "..") or p.startswith(".") or os.path.dirname(p) for p in parts):
+        return False
+    if not parts:
+        if unquoted != "/":
+            return False
+        allowed_root = os.path.realpath(SITE)
+        target = os.path.join(SITE, "index.html")
+    elif len(parts) == 1:
+        if unquoted.endswith("/") or parts[0] not in STATIC_FILES:
+            return False
+        allowed_root = os.path.realpath(SITE)
+        target = os.path.join(SITE, parts[0])
+    else:
+        if unquoted.endswith("/") or parts[0] not in STATIC_DIRS:
+            return False
+        # Resolve the allowed directory root itself so a symlinked js/ checkout works while escapes out of it fail.
+        allowed_root = os.path.realpath(os.path.join(SITE, parts[0]))
+        target = os.path.join(SITE, *parts)
+    real = os.path.realpath(target)
+    try:
+        if os.path.commonpath([allowed_root, real]) != allowed_root:
+            return False
+    except ValueError:
+        return False
+    if os.path.isdir(real):
+        return False
+    if not parts and not os.path.isfile(real):
+        return False
+    if translated_path is not None:
+        if not parts:
+            if os.path.realpath(translated_path) != allowed_root:
+                return False
+            if os.path.realpath(os.path.join(translated_path, "index.html")) != real:
+                return False
+        else:
+            if translated_path.endswith("/") or os.path.realpath(translated_path) != real:
+                return False
+    return True
 
 
 NATIVE = "metal" if sys.platform == "darwin" else "cuda"
@@ -228,23 +310,41 @@ class Worker:
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
     def _read(self, proc):
+        malformed = False
         for line in proc.stdout:
             try:
                 event = json.loads(line)
             except ValueError:
-                continue
+                malformed = True
+                break
+            if not isinstance(event, dict):
+                malformed = True
+                break
             if event.get("kind") in ("ready", "cuda-ready"):
                 continue
             with self.lock:
+                if proc is not self.proc:
+                    return
                 event["seq"] = self.seq
                 self.seq += 1
             push_event(event)
-        # ...a worker that died mid-fold must still end the fold.
-        with MAIL_LOCK:
-            folding = FOLDING["on"]
-        if folding and proc is self.proc:
-            push_event({"kind": "result", "seq": self.seq, "at": int(time.time() * 1000),
-                        "payload": {"error": "the native worker exited"}})
+        # ...a worker that died or emitted malformed output mid-fold must still end the fold.
+        with self.lock:
+            if proc is not self.proc:
+                return
+            with MAIL_LOCK:
+                folding = FOLDING["on"]
+            if malformed:
+                self.proc = None
+            seq = self.seq if folding else None
+            if folding:
+                self.seq += 1
+        if malformed:
+            kill_group(proc)
+        if folding:
+            message = "the native worker emitted malformed output" if malformed else "the native worker exited"
+            push_event({"kind": "result", "seq": seq, "at": int(time.time() * 1000),
+                        "payload": {"error": message}})
 
     def fold(self, payload):
         with self.lock:
@@ -319,7 +419,42 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             self.send_header("Content-Length", str(len(body)))
             self._cors()
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _host_allowed(self):
+            # When unauthenticated on loopback, refuse non-loopback Host headers (DNS rebinding),
+            # checking hostname only so SSH port-forwarding (e.g. Host: localhost:9000 -> :8710) still works.
+            if not (local and token is None):
+                return True
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) != 1:
+                return False
+            raw = hosts[0].strip()
+            if not raw or any(ch.isspace() or ch in "@/" for ch in raw):
+                return False
+            if raw.startswith("["):
+                match = re.fullmatch(r"\[([^\]]+)\](?::([0-9]{1,5}))?", raw)
+                if not match:
+                    return False
+                host_part, port_part = match.group(1), match.group(2)
+            elif ":" in raw:
+                host_part, _, port_part = raw.partition(":")
+                if ":" in port_part or not re.fullmatch(r"[0-9]{1,5}", port_part):
+                    return False
+            else:
+                host_part, port_part = raw, None
+            if port_part is not None:
+                if len(port_part) > 5 or not port_part.isascii() or not port_part.isdigit():
+                    return False
+                port_num = int(port_part)
+                if not 1 <= port_num <= 65535:
+                    return False
+            return _is_loopback(host_part)
+
+        def list_directory(self, path):
+            self._json(403, {"error": "forbidden"})
+            return None
 
         def _authorised(self):
             if token is None:           # (a local server started without one: the reader's own machine, on loopback)
@@ -331,9 +466,18 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
             return hmac.compare_digest(given, token)
 
         def do_OPTIONS(self):
+            if not self._host_allowed():
+                return self._json(403, {"error": "host"})
             self.send_response(204)
             self._cors()
             self.end_headers()
+
+        def do_HEAD(self):
+            if not self._host_allowed():
+                return self._json(403, {"error": "host"})
+            if not _static_path_allowed(self.path, self.translate_path(self.path)):
+                return self._json(403, {"error": "forbidden"})
+            return super().do_HEAD()
 
         def _since(self):
             asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -343,6 +487,8 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 return 0
 
         def do_GET(self):
+            if not self._host_allowed():
+                return self._json(403, {"error": "host"})
             route = urllib.parse.urlparse(self.path).path
             if route in ("/down", "/health") and not self._authorised():
                 return self._json(403, {"error": "token"})
@@ -394,13 +540,39 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                                         # released ESMFold2-Fast and ESMFold2, from local exports (metal/dev/METAL.md)
                                         "models": native_models() if worker is not None else [],
                                         "gpu": gpu})
+            if not _static_path_allowed(self.path, self.translate_path(self.path)):
+                return self._json(403, {"error": "forbidden"})
             return super().do_GET()
 
+        def _content_length(self):
+            te = self.headers.get_all("Transfer-Encoding") or []
+            cls = self.headers.get_all("Content-Length") or []
+            if te and cls:
+                raise ValueError("conflicting Transfer-Encoding and Content-Length")
+            if te:
+                raise _NotImplementedError("Transfer-Encoding is not supported")
+            if len(cls) > 1:
+                raise ValueError("multiple Content-Length headers")
+            if not cls:
+                return 0
+            raw = cls[0].strip()
+            if not re.fullmatch(r"[0-9]+", raw):
+                raise ValueError("invalid Content-Length")
+            length = int(raw)
+            if length > MAX_BODY:
+                raise _PayloadTooLarge(f"body exceeds {MAX_BODY} bytes")
+            return length
+
         def _body(self):
-            length = int(self.headers.get("Content-Length", "0"))
-            return json.loads(self.rfile.read(length) or b"{}")
+            length = self._content_length()
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("JSON body must be an object")
+            return body
 
         def do_POST(self):
+            if not self._host_allowed():
+                return self._json(403, {"error": "host"})
             route = urllib.parse.urlparse(self.path).path
             if route != "/in":
                 return self._json(404, {"error": "no such route"})
@@ -408,6 +580,10 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 return self._json(403, {"error": "token"})
             try:
                 body = self._body()
+            except _PayloadTooLarge as cause:
+                return self._json(413, {"error": str(cause)})
+            except _NotImplementedError as cause:
+                return self._json(501, {"error": str(cause)})
             except ValueError as cause:
                 return self._json(400, {"error": f"not JSON: {cause}"})
             op = body.get("op")
@@ -432,7 +608,12 @@ def serve(port, token, host="127.0.0.1", worker=None, gpu=None, local=False):
                 if FOLDING["on"]:
                     return self._json(429, {"error": "one GPU, one fold: try again"})
                 FOLDING["on"] = True
-            worker.fold(body.get("payload") or {})
+            try:
+                worker.fold(body.get("payload") or {})
+            except Exception:
+                with MAIL_LOCK:
+                    FOLDING["on"] = False
+                raise
             return self._json(200, {"ok": True, "backend": NATIVE})
 
     socketserver.ThreadingTCPServer.allow_reuse_address = True
@@ -466,7 +647,8 @@ def main():
     # (http://127.0.0.1:8710/index.html?backend=native). Anything else on this machine that can reach loopback - a
     # page open in the browser included - can then ask it for a fold; Colab's port is reachable from outside, so a
     # runtime keeps its token.
-    token = arguments.token or (None if arguments.local else secrets.token_urlsafe(24))
+    token = arguments.token or (None if (arguments.local and _is_loopback(arguments.host))
+                                else secrets.token_urlsafe(24))
     worker = Worker() if arguments.native else None
     gpu = gpu_info()
     httpd = serve(arguments.port, token, arguments.host, worker, gpu, local=arguments.local)

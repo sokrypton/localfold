@@ -49,8 +49,8 @@ def _flags(options):
                 raise ValueError('seeds must not contain duplicates')
             value = ','.join(map(str, seeds))
         flag = '--' + key + ('' if value is True else '=' + str(value))
-        if '\n' in flag or '\r' in flag:
-            raise ValueError('Native arguments cannot contain newlines')
+        if '\n' in flag or '\r' in flag or '\x00' in flag:
+            raise ValueError('Native arguments cannot contain newlines or NUL bytes')
         flags.append(flag)
     if options.get('seed') is not None and options.get('seeds') is not None:
         raise ValueError('Pass either seed or seeds, not both')
@@ -65,6 +65,17 @@ def _is_cif(path):
             name = name[:-len(ext)]
             break
     return name.endswith(('.cif', '.mmcif'))
+
+
+def _output_stem(path: Path) -> str:
+    """Output filename stem with optional compression suffix (.gz/.zst/.xz) stripped before the structure suffix."""
+    name = path.name
+    lower = name.lower()
+    for ext in ('.gz', '.zst', '.xz'):
+        if lower.endswith(ext):
+            name = name[:-len(ext)]
+            break
+    return Path(name).stem
 
 
 class ModelRunner:
@@ -151,7 +162,8 @@ class ModelRunner:
                 return
             self.process = subprocess.Popen(self.command, stdout=self.log, stderr=subprocess.STDOUT)
             deadline = time.monotonic() + self.timeout
-            while not re.search(r'(?:^|\s)serving(?:\s|$)', self.log_path.read_text(errors='replace')):
+            ready = re.compile(rf'(?m)^(?:serving|[a-z0-9._-]+: serving {re.escape(str(self.directory))})\s*$')
+            while not ready.search(self.log_path.read_text(errors='replace')):
                 if self.process.poll() is not None or time.monotonic() >= deadline:
                     detail = self.log_path.read_text(errors='replace')[-4000:]
                     self._reset_worker()
@@ -166,7 +178,7 @@ class ModelRunner:
         # A CIF job is always prepared (its annotations need it); a JSON job folds as `cf-<port> --job` does unless the
         # caller asks for prepared=, since preparing a JSON job is a separate, stricter path.
         if _is_cif(source):
-            options.setdefault('prepared', output.with_name(output.stem + '_input.cif'))
+            options.setdefault('prepared', output.with_name(_output_stem(output) + '_input.cif'))
         command = [str(self.binary), f'--server={self.directory}',
                    *_flags(dict(job=Path(source).resolve(), out=output, **options))]
         with tempfile.TemporaryFile(mode='w+') as log:
