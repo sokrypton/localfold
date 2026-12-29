@@ -3749,6 +3749,7 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     modifications: modifications.map((one) => `${one.code}@${one.position}`),
     // ...and so does a declared bond: `token_bonds` reaches the trunk's pair
     bonds: declaredBonds,
+    ...(foldContext.proteinContexts === undefined ? {} : { proteinContexts: foldContext.proteinContexts }),
     loops: recycleCount() + 1,
     plm: plmChoice(), languageModel: usesLanguageModel(),
     lmMask, maskSeed: lmMask > 0 ? randomSeed() : null,
@@ -3763,7 +3764,8 @@ async function foldWithEsmfold2(chains, chainKinds, ligandCodes, signal, modelLo
     entities: { sequence, chainKinds, ligands, modifications: modifyWith,
                 ...(declaredBonds.length === 0 ? {} : { bonds: declaredBonds }),
                 // (a coordination bond: resolved and refused like a bond, read by no feature - featuriseProtein)
-                ...((foldContext.coordinationBonds ?? []).length === 0 ? {} : { coordinationBonds: foldContext.coordinationBonds }) },
+                ...((foldContext.coordinationBonds ?? []).length === 0 ? {} : { coordinationBonds: foldContext.coordinationBonds }),
+                ...(foldContext.proteinContexts === undefined ? {} : { proteinContexts: foldContext.proteinContexts }) },
     // ...and which tokens the viewer will draw, so this path's contact map is
     // collapsed the way the AF3 one is. See viewerTokens.
     onBatch: (batch) => {
@@ -5359,6 +5361,8 @@ async function fold(event) {
       chainIds: request.chainIds ?? [],
       // ...and the pocket and contact constraints, off the rows the same way (read by boltz2 and chai-1 alone)
       constraints: request.constraints ?? [],
+      // ...and each cropped protein chain's full-length sequence context for PLM embeddings (ESM2 / ESM-C)
+      ...(request.proteinContexts === undefined ? {} : { proteinContexts: request.proteinContexts }),
       // 🔴 THE FORM AS IT IS RIGHT NOW, which is what makes a restored fold
       // continuable: it rides into every prediction through the spread of
       // this object and into the session through jobMeta. Read HERE, at the
