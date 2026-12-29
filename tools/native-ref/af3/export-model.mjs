@@ -286,6 +286,7 @@ if (sequence !== "") {
     ...(kinds === "" ? {} : { chainKinds: kinds.split(",") }),
     ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }),
     ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }),
+    ...(jobRequest?.polymerCyclic === undefined ? {} : { polymerCyclic: jobRequest.polymerCyclic }),
     // (each chain's id, which rf3 numbers its units by: colabfold-cpp af3_export.h hands featuriseProtein chainIds)
     ...(jobRequest?.chainIds === undefined ? {} : { chainIds: jobRequest.chainIds }),
   }).batch;
@@ -507,6 +508,15 @@ if (dialect.protenixTemplateSlots === true && slots.length > 1) {
   const { protenixSlotPadding } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
   protenixSlotPadding(slots.map((one) => one.slot), batch.asymId).forEach((slot, k) => { slots[k].slot = slot; });
 }
+// opendde_v2 (unknownMasked): a masked unknown polymer token carries no template atoms and, at a protein one, the UNK
+// restype (20) - in every real slot and, below, in every empty one (colabfold-cpp af3_export.h; js/cpu/af3/trunk/template.js)
+let maskedTokens = [], maskedNucleic = null;
+if (dialect.unknownMasked === true) {
+  const { unknownMaskedTokens, isNucleicOf, maskUnknownTemplateSlot } = await import(`${repo}/js/shared/af3/featurise/template-input.js`);
+  maskedTokens = unknownMaskedTokens(batch);
+  maskedNucleic = isNucleicOf(batch);
+  for (const one of slots) one.slot = maskUnknownTemplateSlot(one.slot, maskedTokens, maskedNucleic);
+}
 // rf3's chirality term reads the stereocentres - four dense atom slots and an ideal improper
 // dihedral each - as the page's fold does (js/webgpu/af3/fold.js)
 if (dialect.chiralCentres === true) {
@@ -552,6 +562,8 @@ if (dialect.chiralCentres === true) {
     const empty = TEMPLATES - slots.length, gap = dialect.emptyTemplateAatype ?? null;
     // (openbind0: every empty slot GAP, not the first alone - templateGapWhereNoAtoms)
     if (empty > 0 && dialect.templateGapWhereNoAtoms === true) passes.push({ repeat: empty, emptyAatype: 21 });
+    // (opendde_v2: with no template at all, every empty slot GAP, not the first alone - emptyTemplateGapAll)
+    else if (empty > 0 && slots.length === 0 && dialect.emptyTemplateGapAll === true) passes.push({ repeat: empty, emptyAatype: 21 });
     else if (empty > 0 && gap !== null && (slots.length === 0 || dialect.protenixTemplateSlots !== true)) {
       passes.push({ repeat: 1, emptyAatype: gap });
       if (empty > 1) passes.push({ repeat: empty - 1, emptyAatype: 0 });
@@ -576,7 +588,11 @@ if (dialect.chiralCentres === true) {
     add(`template.${k}.aatype`, real ? Int32Array.from(pass.slot.aatype, (v, token) =>
       (coveredChains !== null && !coveredChains.has(batch.asymId[token]) ? 0
         : (dialect.chaiTemplates === true || dialect.templateGapWhereNoAtoms === true) && !residueCovered(token) ? 21 : v))
-      : (pass.aatype ?? new Int32Array(batch.tokens).fill(pass.emptyAatype ?? 0)));
+      : (pass.aatype ?? (() => {
+        const aatype = new Int32Array(batch.tokens).fill(pass.emptyAatype ?? 0);
+        for (const t of maskedTokens) if (!maskedNucleic[t]) aatype[t] = 20;   // (opendde_v2: a masked protein token UNK)
+        return aatype;
+      })()));
     if (fused) {
       // the feature columns sparse - a row's nonzero (column, value) pairs, K the most any row has, the rest -1 - and
       // scattered back on the device into the dense matrix the projection reads: dense they were 108 floats a pair

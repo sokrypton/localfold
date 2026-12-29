@@ -369,6 +369,7 @@ for (const name of ["res_type", "residue_index", "asym_id", "entity_id", "sym_id
                     "element", "name_encoding", "token_idx_at_atom", "ref_space_uid", "atom_pad_mask", "atom_mask"]) {
   int(name, f[name]);
 }
+if (f.cyclic_period !== undefined) int("cyclic_period", f.cyclic_period);   // (a job with a cyclic chain)
 for (const name of ["deletion_mean", "profile", "token_bonds", "contact_threshold", "deletion_value",
                     "template_coords", "charge", "coords_cond"]) {
   flt(name, f[name]);

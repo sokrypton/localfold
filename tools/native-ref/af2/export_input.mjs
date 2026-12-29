@@ -73,6 +73,7 @@ let sequence = option("sequence", "").trim().toUpperCase();
 const jobTemplates = [];
 let jobChainIds = [];                  // (the job's chain ids, for chain_ids.txt)
 let jobSeed = 0;                       // (the job's first modelSeed, unless --seed names one: colabfold-cpp 2c72d3a)
+let polymerCyclic;                     // the job's cyclic chains (colabfold-cpp af2_export.h)
 if (option("job", "") !== "") {
   if (sequence !== "") throw new Error("--job and --sequence both name the input");
   const { jobFromJson, liftJobTemplates } = await import("../../../js/fold/input/job-json.js");
@@ -100,6 +101,7 @@ if (option("job", "") !== "") {
   }
   sequence = request.sequence;
   jobChainIds = request.chainIds;
+  polymerCyclic = request.polymerCyclic;
 }
 const a3mPath = option("a3m", "");
 if (sequence === "" && a3mPath === "") throw new Error("--sequence or --a3m names the input");
@@ -198,6 +200,14 @@ flt("seq_mask", first.seqMask);
 int("asym_id", first.asymId ?? new Int32Array(L));
 int("entity_id", first.entityId ?? new Int32Array(L));
 int("sym_id", first.symId ?? new Int32Array(L));
+// a cyclic chain: ColabFold's add_cyclic_offset, written as the AF3 lineage writes it - each residue its chain's period
+// and its chain (a monomer's chains are told apart by a residue gap, not an asym id)
+if (polymerCyclic?.includes(true)) {
+  if (polymerCyclic.length !== chains.length) throw new Error("cyclic chains: the job's chains are not the fold's");
+  int("cyclic_period", chains.flatMap((chain, c) => [...chain].map(() => (polymerCyclic[c] ? chain.length : 0))));
+  int("cyclic_chain", chains.flatMap((chain, c) => [...chain].map(() => c)));
+  console.log("cyclic chains: the relative offset wraps head to tail");
+}
 features.forEach((f, k) => {
   if (f.msaFeatures.length !== f.msaSequences * L * 49) throw new Error("msa_feat is not [N, L, 49]");
   flt(`f${k}/msa_feat`, f.msaFeatures);

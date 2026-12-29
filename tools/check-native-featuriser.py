@@ -51,9 +51,10 @@ METALC_BAD_ENDPOINTS = [("no-atom", [["A", 8, "XX"], ["B", 1, "ZN"]]), ("past-en
 # where both twins could accept a job together that colabfold-jax refuses
 MUST_REFUSE = {**{f"{prefix}metalc-{bad}": None for prefix in ("bond-", "ef2-", "bioemu2-") for bad, _ in METALC_BAD_ENDPOINTS},
                "bond-no-residue": None, "bioemu2-bond-no-residue": None,
-               "bond-adjacent-polymer-metalc": {"opendde", "protenix2", "rosettafold3", "mol1"},
+               "bond-adjacent-polymer-metalc": {"opendde", "opendde_v2", "protenix2", "rosettafold3", "mol1"},
                **{f"cpp127-{n}-refused": None for n in ("rna-template", "template-index-0", "template-index-1", "template-index-2")}}
-AF3_FAMILIES = ["af3", "openbind0", "opendde", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1", "mol1"]
+# (opendde_v2: OpenDDE 2.0.0, a variant over opendde - variants.h; its two template rules in export-model.mjs)
+AF3_FAMILIES = ["af3", "openbind0", "opendde", "opendde_v2", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1", "mol1"]
 
 
 # BioEmu2's numbering and merged-alignment cases (colabfold-cpp #57): inputs made here, into WORK
@@ -173,6 +174,8 @@ def frame_cases():
 
 
 
+MUST_REFUSE.update({f"constraint-{tag}-refused": None for tag in ("max-1e39", "max-1e308", "residue-0")})
+MUST_REFUSE.update({n: None for n in ("cyclic-ligand-refused", "cyclic-copy-refused", "cyclic-bool-refused", "bioemu2-cyclic-ligand-refused")})
 MUST_REFUSE.update({f"bioemu2-frame-{name}": None for name, _, _ in frame_cases() if name.endswith("-refused")})
 
 # BioEmu2's numbered job (colabfold-cpp #57): residueNumbering labels the output, modelResidueNumbering crops chain A
@@ -339,6 +342,14 @@ def cases():
         ("unknown-residues", "af3", job("t", [protein("A", "MKTXAYIAKQRX")]), [], AF3_FAMILIES),
         # every family's rule for declared bonds (featurise.js declaredPolymerBonds): a disulfide within a chain, an
         # adjacent pair (left to the chain by protenix), a cross-chain one, and a modified residue's bond to a ligand
+        # constraints (boltz2 and chai1 read them): a bound past float32's largest, which became inf and restrained nothing,
+        # and a residue 0, both refused (colabfold-jax #77). (No accepted case: the JavaScript exporter writes no constraint
+        # features, so the two would part at the native side's batch.contactConditioning)
+        *[(f"constraint-{tag}", "af3", job("t", [protein("A", "MKTAYIAKQR"), protein("B", "GSKELAAKLG")],
+                                           constraints=[{"contact": {"token1": ["A", t1], "token2": ["B", 2], "maxDistance": d}},
+                                                        {"pocket": {"binder": "A", "contacts": [["B", 4], ["B", 6]], "maxDistance": 10}}]),
+           [], ["boltz2", "chai1"]) for tag, t1, d in (("max-1e39-refused", 3, 1e39), ("max-1e308-refused", 3, 1e308),
+                                                       ("residue-0-refused", 0, 8))],
         ("bond-rules", "af3", job("t", [protein("A", "CKTCYSAKC", modifications=[{"ptmType": "SEP", "ptmPosition": 6}]),
                                         protein("B", "CRSC"), {"ligand": {"id": "C", "ccdCodes": ["GOL"]}}],
                                   bondedAtomPairs=[[["A", 1, "SG"], ["A", 4, "SG"]], [["A", 1, "C"], ["A", 2, "N"]],
@@ -374,7 +385,7 @@ def cases():
         ("dna-unknown-protenix", "af3", job("t", [protein("A", "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE"),
                                                   {"dna": {"id": "B", "sequence": "ACGNTAGC"}},
                                                   {"rna": {"id": "C", "sequence": "ACGNUAGC"}}]), [],
-         ["protenix2", "mol1", "opendde"]),
+         ["protenix2", "mol1", "opendde", "opendde_v2"]),
         # (round two: a free standard residue - an amino acid, a nucleotide, their unknowns - beside a protein. The
         # Protenix family makes it one token of its residue's restype, as Protenix 2.0.0 and OpenDDE 1.1.0 do; rf3
         # atomises it and types every atom by its residue name, as atomworks does; the rest keep it a ligand)
@@ -710,6 +721,8 @@ def cases():
     ]
     out += [
         ("af2-6mrr", "af2", job("t", [protein("A", SEQ_6MRR)]), [], AF2),
+        # an unknown residue X reaches AF2 as DeepMind's index 20 (UNK), not ALA or VAL (colabfold-jax #74)
+        ("af2-unknown-x", "af2", job("t", [protein("A", "MKTXAYIAKQRX")]), [], AF2),
         ("af2-6mrr-msa", "af2", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={m6}", "--seed=7", "--recycles=2"], AF2),
         ("af2-6mrr-shallow", "af2", job("t", [protein("A", SEQ_6MRR)]), [f"--a3m={m6}", "--max-msa=16", "--max-extra=40"], AF2),
         ("af2-deep", "af2", job("t", [protein("A", caj)]), [f"--a3m={deep}"], ["monomer"]),
@@ -905,10 +918,34 @@ def cases():
             ("bioemu2-steering-crop", "bioemu2", CROPPED, ["--steering"], B),
             ("bioemu2-crop", "bioemu2", CROPPED, [], B)]
     out.append(("bioemu2-steering-glycan", "bioemu2", os.path.join(FIX, "glycan-standalone.json"), ["--steering"], B))
+    # head-to-tail cyclic chains (colabfold-cpp featurise/cyclic.h, js/shared/af3/featurise/cyclic.js): an entry's
+    # `"cyclic": true` and the job's `cyclicChains`, a cyclic chain beside a linear one and a ligand, a modified residue
+    # inside a ring (its atom tokens share one residue index, so the period stays the residue count), and the refusals
+    SFTI, KALATA = "GRCTKSIPPICFPD", "CGETCVGGTCNTPGCTCSWPVCTRNGLPV"
+    cyc = lambda chain, seq, **extra: protein(chain, seq, cyclic=True, **extra)
+    out += [
+        ("cyclic-sfti", "af3", job("t", [cyc("A", SFTI)]), ["--seed=1"], AF3_FAMILIES),
+        ("cyclic-mixed", "af3", job("t", [cyc("A", KALATA), protein("B", SEQ_6MRR), {"rna": {"id": "C", "sequence": "GGACUUCGG"}},
+                                          {"ligand": {"id": "D", "ccdCodes": ["GOL"]}}], cyclicChains=["C"]), ["--seed=1"], AF3_FAMILIES),
+        ("cyclic-sep", "af3", job("t", [cyc("A", SFTI, modifications=[{"ptmType": "SEP", "ptmPosition": 6}])]), ["--seed=1"], AF3_FAMILIES),
+        ("cyclic-copies", "af3", job("t", [protein(["A", "B"], SFTI)], cyclicChains=["A", "B"]), ["--seed=1"], AF3_FAMILIES),
+        ("cyclic-ligand-refused", "af3", job("t", [protein("A", SFTI), {"ligand": {"id": "B", "ccdCodes": ["GOL"]}}],
+                                             cyclicChains=["B"]), [], ["af3"]),
+        ("cyclic-copy-refused", "af3", job("t", [protein(["A", "B"], SFTI)], cyclicChains=["A"]), [], ["af3"]),
+        ("cyclic-bool-refused", "af3", job("t", [protein("A", SFTI, cyclic="yes")]), [], ["af3"]),
+        ("af2-cyclic", "af2", job("t", [cyc("A", KALATA)]), [], ["monomer", "multimer"]),
+        ("af2-cyclic-complex", "af2", job("t", [cyc("A", SFTI), protein("B", SEQ_6MRR)]), [], ["monomer", "multimer"]),
+        ("ef2-cyclic", "ef2", job("t", [cyc("A", KALATA), protein("B", SEQ_6MRR)], cyclicChains=["B"]), [], ["ef2"]),
+        ("ef2-cyclic-sep", "ef2", job("t", [cyc("A", SFTI, modifications=[{"ptmType": "SEP", "ptmPosition": 6}])]), [], ["ef2"]),
+        ("bioemu2-cyclic", "bioemu2", job("t", [cyc("A", KALATA), protein("B", SEQ_6MRR)], cyclicChains=["B"]), [], ["bioemu2"]),
+        ("bioemu2-cyclic-sep", "bioemu2", job("t", [cyc("A", SFTI, modifications=[{"ptmType": "SEP", "ptmPosition": 6}])]), [], ["bioemu2"]),
+        ("bioemu2-cyclic-ligand-refused", "bioemu2", job("t", [protein("A", SFTI), {"ligand": {"id": "B", "ccdCodes": ["GOL"]}}],
+                                                         cyclicChains=["B"]), [], ["bioemu2"]),
+    ]
     if os.path.isdir(AF3_EXAMPLES):
         for name in sorted(os.listdir(AF3_EXAMPLES)):
             if name.endswith(".json"):
-                out.append((f"example-{name[:-5]}", "af3", os.path.join(AF3_EXAMPLES, name), [], ["af3", "boltz2", "rosettafold3", "protenix2", "opendde", "openbind0", "intellifold2"]))
+                out.append((f"example-{name[:-5]}", "af3", os.path.join(AF3_EXAMPLES, name), [], ["af3", "boltz2", "rosettafold3", "protenix2", "opendde", "opendde_v2", "openbind0", "intellifold2"]))
                 out.append((f"ef2-example-{name[:-5]}", "ef2", os.path.join(AF3_EXAMPLES, name), [], ["ef2"]))
                 out.append((f"bioemu2-example-{name[:-5]}", "bioemu2", os.path.join(AF3_EXAMPLES, name), [], ["bioemu2"]))
     return out

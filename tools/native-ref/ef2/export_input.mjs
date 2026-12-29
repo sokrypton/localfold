@@ -109,7 +109,8 @@ const request = { sequence,
   ...(ligands.length === 0 ? {} : { ligands }),
   ...(modifications.length === 0 ? {} : { modifications }),
   ...(jobRequest?.bonds === undefined ? {} : { bonds: jobRequest.bonds }),
-  ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }) };
+  ...(jobRequest?.coordinationBonds === undefined ? {} : { coordinationBonds: jobRequest.coordinationBonds }),
+  ...(jobRequest?.polymerCyclic === undefined ? {} : { polymerCyclic: jobRequest.polymerCyclic }) };
 const f = featuriseForEsmfold2(request);
 const lm = languageModelInput(f);
 const T = f.tokens, A = f.atoms;
@@ -120,6 +121,7 @@ const flt = (name, v) => entries.push(["t", name, v instanceof Float32Array ? v 
 int("residue_index", f.residueIndex); int("token_index", f.tokenIndex); int("asym_id", f.asymId);
 int("entity_id", f.entityId); int("sym_id", f.symId); int("mol_type", f.molType);
 int("res_type", f.residueType); int("input_ids", f.inputIds);
+if (f.cyclicPeriod) int("cyclic_period", f.cyclicPeriod);
 // the page's contact rule (js/webgpu/esmfold2/distogram.js): per pair, how many distogram bins lie under
 // its threshold - for the 128-bin distogram both published checkpoints carry, stamped, so the binary
 // refuses them against any other
