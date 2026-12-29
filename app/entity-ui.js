@@ -115,7 +115,9 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
   // job name used to come from when this was one textarea holding the record.
   let pastedHeader = null;
 
+  let dismissPopup = null;
   const render = () => {
+    dismissPopup?.();
     painters = [];
     rowsContainer.replaceChildren(...entities.map((entity, index) => row(entity, index)));
     notify();
@@ -132,9 +134,13 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
   // Repainting the highlight of a row from outside it, when the popup changes
   // the modification list.
   const entityPaint = new WeakMap();
-  let closePopup = null;
+  const closePopup = () => {
+    if (dismissPopup === null) return;
+    dismissPopup();
+    render();
+  };
   const openModifications = (anchor, entity, index) => {
-    if (closePopup !== null) { closePopup(); return; }
+    if (dismissPopup !== null) { closePopup(); return; }
     const popup = document.createElement("div");
     popup.className = "entity-popup";
     popup.setAttribute("role", "dialog");
@@ -172,7 +178,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
       shut.title = "Close";
       shut.setAttribute("aria-label", "Close");
       shut.innerHTML = '<i class="fa-solid fa-xmark"></i>';
-      shut.addEventListener("click", () => closePopup?.());
+      shut.addEventListener("click", () => closePopup());
       head.append(title, shut);
       popup.append(head);
 
@@ -507,12 +513,11 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
     // `popup.contains(target)` was false, and the popup closed itself every
     // time "Add modification" was pressed. In the capture phase the target is
     // still where it was clicked.
-    const onKey = (event) => { if (event.key === "Escape") closePopup?.(); };
-    closePopup = () => {
+    const onKey = (event) => { if (event.key === "Escape") closePopup(); };
+    dismissPopup = () => {
+      dismissPopup = null;
       popup.remove();
       document.removeEventListener("keydown", onKey);
-      closePopup = null;
-      render();
     };
     document.addEventListener("keydown", onKey);
   };
@@ -544,11 +549,15 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
       const wasProtein = entity.type === "protein";
       const from = entity.type;
       entity.type = type.value;
-      // 🔴 THE MODIFICATIONS GO WITH THE TYPE. They are amino-acid modifications
-      // resolved through the amino-acid table, so carrying them onto a DNA row
-      // leaves the row permanently invalid with its reason behind a button that
-      // the row no longer has.
-      if (wasProtein && entity.type !== "protein") entity.modifications = [];
+      // 🔴 PROTEIN-ONLY OPTIONS GO WITH THE TYPE. Modifications, templates and
+      // per-chain alignment overrides live on protein rows alone, so carrying
+      // them onto a DNA or ligand row leaves the row permanently invalid or
+      // carrying stale state behind a button that the row no longer has.
+      if (wasProtein && entity.type !== "protein") {
+        entity.modifications = [];
+        delete entity.template;
+        delete entity.msa;
+      }
       // ...and a cyclic chain stays cyclic between the polymers and not past them: a ligand cannot be one
       // (entityProblem refuses it), and the flag would be a reason behind a button the row no longer has
       if (!POLYMER_TYPES.includes(entity.type)) delete entity.cyclic;

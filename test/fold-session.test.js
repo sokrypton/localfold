@@ -10,7 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "../js/test/harness.js";
-import { jobMeta } from "../app/fold-session.js";
+import { clearSession, jobMeta } from "../app/fold-session.js";
 import { buildFoldArchive } from "../js/fold/output/fold-archive.js";
 
 function prediction(chainLengths = [4, 4]) {
@@ -273,5 +273,91 @@ describe("the form a session puts back", () => {
       jobMeta({ stem: "s", model: "AlphaFold 3",
                 prediction: prediction([2]), inputs })));
     expect(meta.inputs).toEqual(inputs);
+  });
+});
+
+describe("template preservation in saved sessions", () => {
+  it("preserves chainId on templates and carries it into a restored archive", () => {
+    const pred = {
+      ...prediction([4]),
+      templates: [
+        { text: "ATOM      1  CA  ALA D   1       0.000   0.000   0.000\nEND\n",
+          chain: 0, chainId: "D", source: "1brs_D", origin: { status: "live" } },
+        { text: "ATOM      1  CA  ALA A   1       0.000   0.000   0.000\nEND\n",
+          chain: 1, source: "uploaded.pdb" },
+      ],
+    };
+    const meta = JSON.parse(JSON.stringify(jobMeta({
+      stem: "af3_tpl", model: "AlphaFold 3", prediction: pred, sequence: "ACDE",
+    })));
+    expect(meta.templates).toEqual([
+      { text: pred.templates[0].text, chain: 0, chainId: "D", source: "1brs_D" },
+      { text: pred.templates[1].text, chain: 1, source: "uploaded.pdb" },
+    ]);
+    expect("chainId" in meta.templates[1]).toBe(false);
+
+    const files = buildFoldArchive({
+      stem: "af3_tpl", model: "AlphaFold 3", settings: { seed: 0 },
+      entities: [{ type: "protein", value: "ACDE", copies: 1 }],
+      prediction: prediction([4]), templates: meta.templates,
+    });
+    const index = JSON.parse(files.get("templates/af3_tpl_templates.json"));
+    expect(index[0].structureChain).toBe("D");
+    expect(index[1].structureChain).toBe(null);
+    expect(files.get("README.md").includes("- templates: 2 used")).toBe(true);
+  });
+
+  it("leaves templates undefined when the model has no template control", () => {
+    const ef2 = jobMeta({
+      stem: "ef2_1", model: "ESMFold2",
+      prediction: { ...prediction([4]), templates: undefined }, sequence: "ACDE",
+    });
+    expect(ef2.templates).toBe(undefined);
+    const ef2Readme = buildFoldArchive({
+      stem: "ef2_1", model: "ESMFold2", settings: { seed: 0 },
+      entities: [{ type: "protein", value: "ACDE", copies: 1 }],
+      prediction: prediction([4]), templates: ef2.templates,
+    }).get("README.md");
+    expect(ef2Readme.includes("- templates:")).toBe(false);
+
+    const af3Empty = jobMeta({
+      stem: "af3_1", model: "AlphaFold 3",
+      prediction: { ...prediction([4]), templates: [] }, sequence: "ACDE",
+    });
+    expect(af3Empty.templates).toEqual([]);
+    const af3Readme = buildFoldArchive({
+      stem: "af3_1", model: "AlphaFold 3", settings: { seed: 0 },
+      entities: [{ type: "protein", value: "ACDE", copies: 1 }],
+      prediction: prediction([4]), templates: af3Empty.templates,
+    }).get("README.md");
+    expect(af3Readme.includes("- templates: none")).toBe(true);
+  });
+});
+
+describe("clearSession error handling", () => {
+  it("closes the database and resolves to false if db.transaction throws", async () => {
+    const previous = globalThis.indexedDB;
+    let closed = false;
+    globalThis.indexedDB = {
+      open: () => {
+        const request = {};
+        queueMicrotask(() => {
+          request.result = {
+            close: () => { closed = true; },
+            transaction: () => { throw new Error("NotFoundError"); },
+          };
+          request.onsuccess?.();
+        });
+        return request;
+      },
+    };
+    try {
+      const ok = await clearSession();
+      expect(ok).toBe(false);
+      expect(closed).toBe(true);
+    } finally {
+      if (previous === undefined) delete globalThis.indexedDB;
+      else globalThis.indexedDB = previous;
+    }
   });
 });
