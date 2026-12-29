@@ -436,7 +436,7 @@ def unresolved_imports(root: Path) -> list[str]:
     return sorted(problems)
 
 
-def drop_unreferenced_vendor() -> None:
+def drop_unreferenced_vendor() -> set[Path]:
     """Leave a vendored bundle out of the site when no shipped page loads it.
 
     🔴 620 KB WAS ONCE PUBLISHED FOR PAGES THAT WERE NOT IN THE SITE.
@@ -456,9 +456,10 @@ def drop_unreferenced_vendor() -> None:
     subdirectory, and SOURCE.md names every bundle by definition, so reading the
     .md would make every file look referenced.
     """
+    dropped: set[Path] = set()
     vendor = OUT / "app" / "vendor"
     if not vendor.is_dir():
-        return
+        return dropped
     served = []
     for path in OUT.rglob("*"):
         if path.is_file() and path.suffix in {".html", ".js", ".css"} \
@@ -472,8 +473,32 @@ def drop_unreferenced_vendor() -> None:
             continue
         size = path.stat().st_size
         path.unlink()
+        dropped.add(path.relative_to(OUT))
         print(f"   left out {path.name} ({size / 1024:.0f} KiB):"
               " no page in this site loads it")
+    return dropped
+
+
+def js_parity_errors(root: Path = ROOT, out: Path = OUT, dropped: set[Path] | None = None) -> list[str]:
+    """Compare published .js files in `out` against authored source files in `root` for every copied tree."""
+    dropped = dropped or set()
+    errors: list[str] = []
+    for tree in DIRECTORIES:
+        published = {p.relative_to(out / tree) for p in (out / tree).rglob("*.js")}
+        # (the parts RELATIVE to the tree: a checkout that itself sits under a dot-directory - a worktree in
+        # .claude/worktrees - had every file excluded and the build refused all 96 as "not a source file")
+        authored = {p.relative_to(root / tree) for p in (root / tree).rglob("*.js")
+                    if not any(part.startswith(".") for part in p.relative_to(root / tree).parts)
+                    and (Path(tree) / p.relative_to(root / tree)) not in dropped}
+        if not authored:
+            errors.append(f"source tree {tree}/ has no .js files")
+            continue
+        if published != authored:
+            for p in sorted(str(p) for p in published - authored):
+                errors.append(f"dist/{tree} carries {p}, which is not a source file")
+            for p in sorted(str(p) for p in authored - published):
+                errors.append(f"dist/{tree} is missing {p}")
+    return errors
 
 
 def build(include_model: bool, local_bundles: bool = True) -> int:
@@ -495,7 +520,7 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
             return 1
         shutil.copytree(source, OUT / name, ignore=IGNORE)
 
-    drop_unreferenced_vendor()
+    dropped_vendor = drop_unreferenced_vendor()
 
     # 🔴 WHAT THE SITE IS SERVING, ANSWERABLE FROM OUTSIDE IT. "Is it live?"
     # used to be answered by eye - fetch a file, squint at its bytes - and got
@@ -605,18 +630,11 @@ def build(include_model: bool, local_bundles: bool = True) -> int:
     # `copytree`. Nothing imported them so nothing broke, and that is exactly
     # why it needs asserting rather than watching - a stray file in the deploy
     # has no symptom until it is somebody's stale code on the internet.
-    for tree in ("shared", "cpu", "webgpu"):
-        published = {p.relative_to(OUT / tree) for p in (OUT / tree).rglob("*.js")}
-        # (the parts RELATIVE to the tree: a checkout that itself sits under a dot-directory - a worktree in
-        # .claude/worktrees - had every file excluded and the build refused all 96 as "not a source file")
-        authored = {p.relative_to(ROOT / tree) for p in (ROOT / tree).rglob("*.js")
-                    if not any(part.startswith(".") for part in p.relative_to(ROOT / tree).parts)}
-        if published != authored:
-            for p in sorted(str(p) for p in published - authored):
-                print(f"dist/{tree} carries {p}, which is not a source file", file=sys.stderr)
-            for p in sorted(str(p) for p in authored - published):
-                print(f"dist/{tree} is missing {p}", file=sys.stderr)
-            return 1
+    parity_errors = js_parity_errors(ROOT, OUT, dropped_vendor)
+    if parity_errors:
+        for err in parity_errors:
+            print(err, file=sys.stderr)
+        return 1
 
     # 🔴 AND THE PAGE MUST NOT OFFER A MODEL THE SITE CANNOT SERVE, so the BUILD
     # takes the option out rather than a person remembering to. See
