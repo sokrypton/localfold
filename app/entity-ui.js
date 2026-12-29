@@ -265,6 +265,9 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
         kindMenu.value = kind;
         kindMenu.addEventListener("change", () => {
           template.kind = kindMenu.value;
+          // (a job's explicit residue mapping belongs to the file it came with: kept, it paired a structure the user
+          // chose afterwards residue by residue as the job paired its own - localfold #30)
+          delete template.mapping;
           // 🔴 CHANGING THE SOURCE CLEARS WHAT THE OLD ONE HELD. A PDB id left
           // behind under "AlphaFold DB" is a source the user cannot see and did
           // not choose, and an uploaded file left behind under "PDB entry" is
@@ -400,6 +403,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
             if (chosen === undefined) return;
             template.filename = chosen.name;
             template.text = await chosen.text();
+            delete template.mapping;
             delete template.status;
             draw();
             notify();
@@ -412,6 +416,7 @@ export function createEntityList(rowsContainer, addButton, options = {}) {
           chain.setAttribute("aria-label", "Which chain of the file");
           chain.addEventListener("input", () => {
             template.source = chain.value;
+            delete template.mapping;
             notify();
           });
           const line = document.createElement("div");

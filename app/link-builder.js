@@ -180,7 +180,9 @@ export function buildLinkField(entity, readEntities, changed) {
     if (!(end.residue > 0)) takeLoneResidue();
     menu.setAttribute("aria-label", `${label} chain`);
     residue.addEventListener("input", () => {
-      const n = Number.parseInt(residue.value, 10);
+      // (digits only: parseInt read "12abc" as residue 12 - localfold #30)
+      const text = residue.value.trim();
+      const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
       end.residue = Number.isInteger(n) && n > 0 ? n : null;
       refresh();
       write();
