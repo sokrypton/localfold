@@ -265,17 +265,32 @@ if (templateSpecs.length > 0 || searchChains.length > 0 || jobTemplates.length >
   const aat = new Int32Array(L), pos = new Float32Array(L * 37 * 3);
   const msk = new Float32Array(L * 37);
   specs.forEach((spec, k) => {
-    const [path0, chains0] = spec.split(":");
-    const parts = spec === "" ? [] : spec.includes("@") ? spec.split("+").map((part) => {
-      const [where, at] = part.split("@"); const cut = where.lastIndexOf(":");
-      const chain = Number(at ?? "");
+    const splitPathChain = (text) => {
+      const cut = text.lastIndexOf(":");
+      const slash = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"));
+      return cut > slash ? [text.slice(0, cut), text.slice(cut + 1)] : [text, ""];
+    };
+    const atIndex = (text) => {
+      const cut = text.lastIndexOf("@");
+      const slash = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"));
+      return cut > slash ? cut : -1;
+    };
+    const splitParts = spec === "" ? [] : spec.split("+");
+    const hasAtSpec = splitParts.some((part) => atIndex(part) >= 0);
+    const parts = spec === "" ? [] : hasAtSpec ? splitParts.map((part) => {
+      const atCut = atIndex(part);
+      const where = atCut < 0 ? part : part.slice(0, atCut);
+      const at = atCut < 0 ? "" : part.slice(atCut + 1);
+      const chain = /^\d+$/.test(at) ? Number(at) : NaN;
       if (!Number.isInteger(chain) || chain < 0 || chain > 2147483647) {
-        throw new Error(`--template: "@${at ?? ""}" is not a chain number, from 0 (as in a.pdb:A@0+b.pdb:A@1)`);
+        throw new Error(`--template: "@${at}" is not a chain number, from 0 (as in a.pdb:A@0+b.pdb:A@1)`);
       }
-      // (a part with no ":" is a path alone, as af2_export.h reads it: slice(0, -1) dropped its last character)
-      return cut < 0 ? { path: where, chain: undefined, at: chain }
-        : { path: where.slice(0, cut), chain: where.slice(cut + 1) || undefined, at: chain };
-    }) : (chains0 ?? "").split("+").map((c, at) => ({ path: path0, chain: c || undefined, at }));
+      const [path, templateChain] = splitPathChain(where);
+      return { path, chain: templateChain || undefined, at: chain };
+    }) : (() => {
+      const [path0, chains0] = splitPathChain(spec);
+      return chains0.split("+").map((c, at) => ({ path: path0, chain: c || undefined, at }));
+    })();
     const jobParts = (jobTemplates[0] ?? []).map((t) => ({ text: t.text, at: t.chain, mapping: t.mapping, label: t.label }));
     const all = [...parts.map((p) => ({ ...p, text: readFileSync(p.path, "utf8") })), ...searchParts, ...jobParts];
     const taken = new Set();
