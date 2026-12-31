@@ -12,6 +12,7 @@ The link is plain - no token: it is this machine's own server on loopback (`--to
 ends a fold; Ctrl-C stops the server.
 """
 import argparse
+import errno
 import os
 import socket
 import sys
@@ -56,16 +57,31 @@ def featurisers(cache):
     return where
 
 
-def free_port(host, wanted):
-    """`wanted` if nothing holds it, else the next free one (a second `localfold serve`, an old one still up)."""
-    for port in range(wanted, wanted + 50):
+def free_port(host: str, wanted: int) -> int:
+    """`wanted` if nothing holds it (or an OS-assigned ephemeral port when `wanted == 0`), else the next free one."""
+    if isinstance(wanted, bool) or not isinstance(wanted, int) or wanted < 0 or wanted > 65535:
+        sys.exit(f"localfold serve: invalid port {wanted!r} (must be 0-65535)")
+    if wanted == 0:
+        with socket.socket() as probe:
+            try:
+                probe.bind((host, 0))
+                return probe.getsockname()[1]
+            except socket.gaierror as exc:
+                sys.exit(f"localfold serve: cannot resolve host {host!r}: {exc}")
+            except OSError as exc:
+                sys.exit(f"localfold serve: cannot bind {host!r}:0: {exc}")
+    for port in range(wanted, min(wanted + 50, 65536)):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 probe.bind((host, port))
                 return port
-            except OSError:
-                continue
+            except socket.gaierror as exc:
+                sys.exit(f"localfold serve: cannot resolve host {host!r}: {exc}")
+            except OSError as exc:
+                if exc.errno == errno.EADDRINUSE:
+                    continue
+                sys.exit(f"localfold serve: cannot bind {host!r}:{port}: {exc}")
     sys.exit(f"localfold serve: no free port from {wanted}")
 
 
