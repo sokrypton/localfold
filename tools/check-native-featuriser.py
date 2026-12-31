@@ -52,6 +52,7 @@ METALC_BAD_ENDPOINTS = [("no-atom", [["A", 8, "XX"], ["B", 1, "ZN"]]), ("past-en
 MUST_REFUSE = {**{f"{prefix}metalc-{bad}": None for prefix in ("bond-", "ef2-", "bioemu2-") for bad, _ in METALC_BAD_ENDPOINTS},
                "bond-no-residue": None, "bioemu2-bond-no-residue": None,
                "bond-adjacent-polymer-metalc": {"opendde", "opendde_v2", "protenix2", "rosettafold3", "mol1"},
+               "constraint-accepted": set(),  # empty set: every listed family must accept
                **{f"cpp127-{n}-refused": None for n in ("rna-template", "template-index-0", "template-index-1", "template-index-2")}}
 # (opendde_v2: OpenDDE 2.0.0, a variant over opendde - variants.h; its two template rules in export-model.mjs)
 AF3_FAMILIES = ["af3", "openbind0", "opendde", "opendde_v2", "boltz2", "protenix2", "intellifold2", "rosettafold3", "chai1", "mol1"]
@@ -342,9 +343,12 @@ def cases():
         ("unknown-residues", "af3", job("t", [protein("A", "MKTXAYIAKQRX")]), [], AF3_FAMILIES),
         # every family's rule for declared bonds (featurise.js declaredPolymerBonds): a disulfide within a chain, an
         # adjacent pair (left to the chain by protenix), a cross-chain one, and a modified residue's bond to a ligand
-        # constraints (boltz2 and chai1 read them): a bound past float32's largest, which became inf and restrained nothing,
-        # and a residue 0, both refused (colabfold-jax #77). (No accepted case: the JavaScript exporter writes no constraint
-        # features, so the two would part at the native side's batch.contactConditioning)
+        # constraints (boltz2 and chai1 read them): an accepted contact + pocket pair, plus a bound past float32's
+        # largest (which became inf and restrained nothing) and a residue 0, both refused (colabfold-jax #77).
+        ("constraint-accepted", "af3", job("t", [protein("A", "MKTAYIAKQR"), protein("B", "GSKELAAKLG")],
+                                           constraints=[{"contact": {"token1": ["A", 3], "token2": ["B", 2], "maxDistance": 8}},
+                                                        {"pocket": {"binder": "A", "contacts": [["B", 4], ["B", 6]], "maxDistance": 10}}]),
+         [], ["boltz2", "chai1"]),
         *[(f"constraint-{tag}", "af3", job("t", [protein("A", "MKTAYIAKQR"), protein("B", "GSKELAAKLG")],
                                            constraints=[{"contact": {"token1": ["A", t1], "token2": ["B", 2], "maxDistance": d}},
                                                         {"pocket": {"binder": "A", "contacts": [["B", 4], ["B", 6]], "maxDistance": 10}}]),
