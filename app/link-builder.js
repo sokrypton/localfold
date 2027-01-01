@@ -112,8 +112,14 @@ export function buildLinkField(entity, readEntities, changed) {
   const parts = linkParts(type, entity.value, rowChains(readEntities()));
   const field = element("div", `entity-link entity-link-${type}`);
   field.setAttribute("role", "group");
-  field.setAttribute("aria-label", { bond: "Bond between two residues", contact: "Contact: two residues within a distance",
-    pocket: "Pocket: a chain held near listed residues", crosslink: "Crosslink between two residues" }[type]);
+  const ariaLabel = {
+    bond: "Bond between two residues",
+    contact: "Contact: two residues within a distance",
+    pocket: "Pocket: a chain held near listed residues",
+    crosslink: "Crosslink between two residues",
+    modification: "Modification of a residue",
+  }[type];
+  if (ariaLabel !== undefined) field.setAttribute("aria-label", ariaLabel);
 
   const write = () => {
     entity.value = linkText(type, parts);
