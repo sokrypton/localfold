@@ -20,8 +20,10 @@ export function updateScoresCard(confidence) {
   }
   box.style.display = "flex";
   // (null is no number either: a result's JSON writes an absent score as null, and Number(null) read it as 0.00 -
-  // localfold #30)
-  const real = (value) => value !== undefined && value !== null && Number.isFinite(Number(value));
+  // localfold #30; blank strings and booleans similarly coerce to 0/1 under Number())
+  const real = (value) =>
+    (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) &&
+    Number.isFinite(Number(value));
   const set = (id, value, digits) => {
     const node = document.getElementById(id);
     if (node) node.textContent = real(value) ? Number(value).toFixed(digits) : "-";
@@ -40,8 +42,9 @@ export function updateScoresCard(confidence) {
 
   // AlphaFold-Multimer's ranking score, which is what orders a set of
   // predictions rather than describing one.
-  const ranking = confidence.multimerScore
-    ?? (real(confidence.iptm) && real(confidence.ptm)
+  const ranking = real(confidence.multimerScore)
+    ? confidence.multimerScore
+    : (real(confidence.iptm) && real(confidence.ptm)
       ? 0.8 * Number(confidence.iptm) + 0.2 * Number(confidence.ptm)
       : undefined);
   cell("metricMultimerCell", real(ranking));
@@ -63,15 +66,26 @@ export function updateScoresCard(confidence) {
  * @returns {() => void} stops the poll
  */
 export function followActiveFrame(source, interval = 50) {
-  let last;
+  let lastData;
+  let lastIndex;
+  let lastConfidence;
   const timer = setInterval(() => {
     try {
       const { renderer, object } = source();
       const data = renderer?.objectsData?.[object];
       const index = data?.currentFrame ?? renderer?.currentFrame;
-      if (index === undefined || index === last) return;
-      last = index;
-      updateScoresCard(data?.frames?.[index]?.confidence);
+      if (index == null || Number.isNaN(index)) {
+        lastData = undefined;
+        lastIndex = undefined;
+        lastConfidence = undefined;
+        return;
+      }
+      const confidence = data?.frames?.[index]?.confidence;
+      if (data === lastData && index === lastIndex && confidence === lastConfidence) return;
+      updateScoresCard(confidence);
+      lastData = data;
+      lastIndex = index;
+      lastConfidence = confidence;
     } catch { /* a viewer mid-rebuild is not worth a message every 50 ms */ }
   }, interval);
   return () => clearInterval(timer);
