@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "../js/test/harness.js";
 import { chainLetter, entitiesProblem, entityProblem, expandEntities, foldModificationRows, modificationRows, rowChains }
   from "../js/fold/input/entities.js";
-import { linkParts, linkText } from "../app/link-builder.js";
+import { buildLinkField, linkParts, linkText } from "../app/link-builder.js";
 
 const SEQ = "GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE";
 
@@ -109,5 +109,41 @@ describe("modification rows", () => {
     const chains = rowChains([{ type: "protein", value: "GSHMSKLE", copies: 1 }]);
     assert.equal(linkText("modification", linkParts("modification", "A5 SEP", chains)), "A5 SEP");
     assert.equal(linkText("modification", linkParts("modification", "", chains)), "A");
+  });
+
+  it("sets a non-empty aria-label on modification link fields", () => {
+    const prevDoc = globalThis.document;
+    const prevOption = globalThis.Option;
+    const makeEl = (tag) => {
+      const attrs = new Map();
+      const classes = new Set();
+      return {
+        tagName: tag.toUpperCase(),
+        children: [],
+        value: "",
+        textContent: "",
+        title: "",
+        classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.get(k); },
+        addEventListener() {},
+        append(...items) { this.children.push(...items); },
+        replaceChildren(...items) { this.children = items; },
+        focus() {},
+      };
+    };
+    globalThis.document = { createElement: makeEl };
+    globalThis.Option = function Option(text, value) {
+      return { text, value };
+    };
+    try {
+      const rows = [{ type: "protein", value: "GSHMSKLE", copies: 1 }];
+      const field = buildLinkField({ type: "modification", value: "A5 SEP" }, () => rows, () => {});
+      const label = field.getAttribute("aria-label");
+      assert.ok(label && label !== "undefined", `expected real aria-label, got ${label}`);
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.Option = prevOption;
+    }
   });
 });
