@@ -22,6 +22,12 @@
 
 import { devSourceIs } from "./dev-log.js";
 
+const POLL_INTERVAL_MS = 3_000;
+const HEALTH_TIMEOUT_MS = 10_000;
+const HEAD_TIMEOUT_MS = 10_000;
+const STOP_TIMEOUT_MS = 5_000;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
 /**
  * The broker is the server this page was served BY, so every route is relative.
  *
@@ -34,32 +40,175 @@ import { devSourceIs } from "./dev-log.js";
  */
 const TOKEN = new URLSearchParams(location.search).get("t") ?? "";
 // (no token on the reader's own machine: `localfold serve` asks for none)
-const door = (route, extra = "") =>
-  `${route}?t=${encodeURIComponent(TOKEN)}${extra}`.replace("?t=&", "?").replace(/\?t=$/, "");
-
-const ask = async (route, body) => {
-  const answer = await fetch(door(route), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  // 🔴 A REFUSAL CARRIES ITS REASON. "one GPU, one fold: try again" is the
-  // whole of what a reader needs to know, and `the broker answered 429` is
-  // the same event with the answer taken out of it.
-  const said = await answer.json().catch(() => ({}));
-  if (!answer.ok) {
-    throw new Error(said.error ?? `the broker answered ${answer.status}`);
-  }
-  return said;
+const door = (route, extra = "") => {
+  const suffix = extra.startsWith("&") || extra.startsWith("?") ? extra.slice(1) : extra;
+  const parts = [];
+  if (TOKEN !== "") parts.push(`t=${encodeURIComponent(TOKEN)}`);
+  if (suffix !== "") parts.push(suffix);
+  return parts.length > 0 ? `${route}?${parts.join("&")}` : route;
 };
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const isNonNegInt = (value) => Number.isSafeInteger(value) && value >= 0;
+
+const isStringArray = (value) =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const cancelBody = (answer) => {
+  try {
+    Promise.resolve(answer?.body?.cancel?.()).catch(() => {});
+  } catch (cause) { /* ignore non-standard response body cancel errors */ }
+};
+
+/**
+ * Run an async request + response body read under an optional timeout and/or caller AbortSignal.
+ * Keeps the timer and abort forwarding active until `fn` completes (including `answer.json()`).
+ */
+async function withRequestSignal({ signal, timeoutMs } = {}, fn) {
+  if (signal?.aborted) {
+    const err = new Error("request aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+  const useTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 && typeof AbortController === "function";
+  if (!useTimeout) return await fn(signal);
+
+  const controller = new AbortController();
+  let timer = null;
+  let onAbort = null;
+  if (signal != null && typeof signal.addEventListener === "function") {
+    onAbort = () => controller.abort();
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+  timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fn(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    if (signal != null && onAbort !== null && typeof signal.removeEventListener === "function") {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+const fetchWithSignal = (url, init, requestSignal) =>
+  fetch(url, requestSignal != null ? { ...init, signal: requestSignal } : init);
+
+const ask = (route, body, { signal, timeoutMs } = {}) =>
+  withRequestSignal({ signal, timeoutMs }, async (requestSignal) => {
+    const answer = await fetchWithSignal(
+      door(route),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      requestSignal,
+    );
+    // 🔴 A REFUSAL CARRIES ITS REASON. "one GPU, one fold: try again" is the
+    // whole of what a reader needs to know, and `the broker answered 429` is
+    // the same event with the answer taken out of it.
+    if (!answer.ok) {
+      const said = await answer.json().catch(() => null);
+      const reason = isPlainObject(said) && typeof said.error === "string" && said.error.trim() !== ""
+        ? said.error
+        : `the broker answered ${answer.status}`;
+      throw new Error(reason);
+    }
+    const said = await answer.json();
+    if (!isPlainObject(said)) {
+      throw new Error("the broker returned a malformed response");
+    }
+    return said;
+  });
+
+/** Validate and normalize a `/health` JSON object; returns `null` when malformed. */
+function parseHealthPayload(health) {
+  if (!isPlainObject(health) || health.ok !== true || health.error !== undefined) return null;
+  if (!isStringArray(health.backends)) return null;
+  if (health.gpu !== undefined && health.gpu !== null && !isPlainObject(health.gpu)) return null;
+  const gpu = health.gpu ?? {};
+  if (gpu.name !== undefined && gpu.name !== null && typeof gpu.name !== "string") return null;
+  if (health.busy !== undefined && typeof health.busy !== "boolean") return null;
+  if (health.colabRuntime !== undefined && typeof health.colabRuntime !== "boolean") return null;
+  if (health.local !== undefined && typeof health.local !== "boolean") return null;
+  if (health.native !== undefined && health.native !== null && typeof health.native !== "string") return null;
+  if (health.models !== undefined && !isStringArray(health.models)) return null;
+
+  const card = typeof gpu.name === "string" ? gpu.name.trim() : "";
+  const releases = health.colabRuntime === true;
+  const place = releases ? "Colab runtime" : health.local === true ? "Local server" : "Remote runtime";
+  const nativePort = health.native === "metal" ? "Metal" : "CUDA";
+  // (an older server says "cuda" for what this one calls "native")
+  const nativeOffered = health.backends.some((b) => b === "native" || b === "cuda");
+  const models = nativeOffered ? (health.models ?? []) : [];
+  return { card, releases, place, nativePort, nativeOffered, models };
+}
+
+/** Validate a `/down?head=1` response object. */
+function parseHeadPayload(data) {
+  if (!isPlainObject(data) || data.error !== undefined || !isNonNegInt(data.n)) {
+    throw new Error("the runtime returned a malformed stream head");
+  }
+  if (data.events !== undefined && (!Array.isArray(data.events) || !data.events.every(isPlainObject))) {
+    throw new Error("the runtime returned a malformed stream head");
+  }
+  if (data.folding !== undefined && typeof data.folding !== "boolean") {
+    throw new Error("the runtime returned a malformed stream head");
+  }
+  return data;
+}
+
+/** Validate a `/down?since=…` response object against the requested cursor `since`. */
+function parseEventsPayload(data, since) {
+  if (
+    !isPlainObject(data)
+    || data.error !== undefined
+    || !Array.isArray(data.events)
+    || !data.events.every(isPlainObject)
+    || !isNonNegInt(data.n)
+  ) {
+    throw new Error("the runtime returned a malformed event stream");
+  }
+  if (data.from !== undefined) {
+    if (
+      !isNonNegInt(data.from)
+      || data.from < since
+      || data.from > Math.max(data.n, since)
+      || data.events.length !== Math.max(0, data.n - data.from)
+    ) {
+      throw new Error("the runtime returned a malformed event stream");
+    }
+  } else if (data.events.length > data.n) {
+    throw new Error("the runtime returned a malformed event stream");
+  }
+  if (data.waits !== undefined && typeof data.waits !== "boolean") {
+    throw new Error("the runtime returned a malformed event stream");
+  }
+  if (data.folding !== undefined && typeof data.folding !== "boolean") {
+    throw new Error("the runtime returned a malformed event stream");
+  }
+  return data;
+}
+
+/** Validate a `/in` `shutdown` acknowledgement object; returns `null` when malformed or not stopping. */
+function parseShutdownPayload(data) {
+  if (!isPlainObject(data) || data.ok !== true || data.stopping !== true || data.error !== undefined) {
+    return null;
+  }
+  if (data.unassign !== undefined && typeof data.unassign !== "boolean") return null;
+  return { unassign: data.unassign };
+}
 
 export const nativeRole = () =>
   ["native", "colab"].includes(new URLSearchParams(location.search).get("backend")) ? "reader" : null;
 
 /**
- * Where a reader's fold runs: LocalFold's native CUDA ports on the runtime
+ * Where a reader's fold runs: LocalFold's native ports on the runtime
  * (python/localfold/worker.py), always. There is no choice on the page - a runtime the
- * notebook could not build CUDA on refuses the fold by saying so (see
+ * notebook could not build a native backend on refuses the fold by saying so (see
  * python/localfold/server.py), rather than folding somewhere slower in silence.
  */
 export const remoteBackendChoice = () => "native";
@@ -69,14 +218,19 @@ export const remoteBackendChoice = () => "native";
  */
 let nativeName = "CUDA";
 export const remoteBackendName = () => nativeName;
-// ...and whether a CUDA fold streams its intermediate results to this page while it runs (each trunk pass's
+// ...and whether a native fold streams its intermediate results to this page while it runs (each trunk pass's
 // contact map, the sampler's frames, AF2's passes with their scores) - the reader's choice, on the badge,
 // because it is this page that draws them. Measured at under 1% of a fold (python/localfold/worker.py).
 let liveChoice = true;
 export const remoteLiveChoice = () => liveChoice;
 
-/** Ask the runtime for something. Returns the command's sequence number. */
-export const remoteCommand = (op, payload) => ask("/in", { op, payload });
+/** Send a control command (`fold`, `stop`, `shutdown`) to the runtime broker. */
+export const remoteCommand = (op, payload) => {
+  if (typeof op !== "string" || op.trim() === "") {
+    return Promise.reject(new TypeError("remoteCommand op must be a non-empty string"));
+  }
+  return ask("/in", { op, payload });
+};
 
 /**
  * What the runtime has said since `since` - held by the broker until there is
@@ -85,19 +239,88 @@ export const remoteCommand = (op, payload) => ask("/in", { op, payload });
  * older one answers at once, and its reader must still pause between asks.
  */
 export async function remoteEvents(since, signal, waitMs = 8000) {
-  const answer = await fetch(door("/down", `&since=${since}&wait=${waitMs}`), { signal });
-  if (!answer.ok) throw new Error(`the runtime answered ${answer.status} while folding`);
-  return answer.json();
+  if (!isNonNegInt(since)) {
+    throw new RangeError("remoteEvents since must be a non-negative safe integer");
+  }
+  if (!isNonNegInt(waitMs)) {
+    throw new RangeError("remoteEvents waitMs must be a non-negative safe integer");
+  }
+  return await withRequestSignal({ signal }, async (requestSignal) => {
+    const answer = await fetchWithSignal(door("/down", `&since=${since}&wait=${waitMs}`), {}, requestSignal);
+    if (!answer.ok) {
+      cancelBody(answer);
+      throw new Error(`the runtime answered ${answer.status} while folding`);
+    }
+    return parseEventsPayload(await answer.json(), since);
+  });
+}
+
+function fetchHead(signal, timeoutMs) {
+  return withRequestSignal({ signal, timeoutMs }, async (requestSignal) => {
+    const answer = await fetchWithSignal(door("/down", "&head=1"), {}, requestSignal);
+    if (!answer.ok) {
+      cancelBody(answer);
+      throw new Error(`the runtime answered ${answer.status}`);
+    }
+    return parseHeadPayload(await answer.json());
+  });
 }
 
 /** ...and where the stream stands, without being handed it. */
 export async function remoteHead(signal) {
-  const answer = await fetch(door("/down", "&head=1"), { signal });
-  if (!answer.ok) throw new Error(`the runtime answered ${answer.status}`);
-  return answer.json();
+  return fetchHead(signal);
 }
 
 /* ------------------------------------------- ...and whose GPU this page is using */
+
+/** Show native-only `<option data-native-model>` items offered by this server, resetting hidden selections. */
+function syncNativeModelOptions(models) {
+  const offered = new Set(models);
+  const nativeOptions = Array.from(document.querySelectorAll("option[data-native-model]"));
+  for (const option of nativeOptions) {
+    option.hidden = !offered.has(option.dataset.nativeModel);
+  }
+  const selects = new Set(nativeOptions.map((option) => option.closest("select")).filter(Boolean));
+  for (const select of selects) {
+    const options = Array.from(select.options ?? []);
+    const current = select.selectedOptions?.[0]
+      ?? (Number.isInteger(select.selectedIndex) && select.selectedIndex >= 0 ? options[select.selectedIndex] : undefined)
+      ?? options.find((candidate) => candidate.value === select.value);
+    if (current === undefined || !current.hidden) continue;
+    // ...and one chosen (a link, a restored session) that this server does not have goes back to its select's
+    // default, with the change it would have fired - not left selected and invisible
+    const preferred = select.querySelector("option[selected]");
+    const fallback = (preferred && !preferred.hidden && !preferred.disabled ? preferred : null)
+      ?? options.find((candidate) => !candidate.hidden && !candidate.disabled);
+    if (fallback !== undefined && select.value !== fallback.value) {
+      select.value = fallback.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+}
+
+function buildStatusLine(releases, place) {
+  if (place === "Local server") {
+    return "The local fold server has been stopped and its GPU freed. This page is"
+      + " now showing what it already has; run `localfold serve` again to fold natively.";
+  }
+  return (releases
+    ? "The Colab runtime has been released - the machine is handed back"
+      + " and the notebook is disconnected."
+    // 🔴 AND WHERE IT CANNOT BE HANDED BACK, SAY WHAT IS LEFT TO DO.
+    // Reported as "hitting disconnect did not disconnect the runtime" -
+    // which is true of a runtime started before this existed, and of any
+    // host that is not Colab. A line that stops at "the service is
+    // stopped" leaves a reader thinking the machine went with it.
+    : "The fold service has been stopped and its GPU freed. This runtime"
+      + " cannot hand its machine back - if it is a Colab one, run the"
+      + " notebook's cell again to pick this up, or use Runtime >"
+      + " Disconnect and delete runtime.")
+    + " This page is now showing what it already has; the notebook's link"
+    + " starts a new one.";
+}
+
+let activeStop = null;
 
 /**
  * SAY THAT THIS PAGE IS FOLDING SOMEWHERE ELSE, AND OFFER THE WAY BACK.
@@ -118,6 +341,12 @@ export async function remoteHead(signal) {
  * asked until it answers once, for the card's name and what it offers.
  */
 function installNativeStatus() {
+  if (document.getElementById("native-status") !== null) return;
+  if (activeStop !== null) {
+    activeStop();
+    activeStop = null;
+  }
+
   devSourceIs("the remote runtime");
   const head = document.querySelector(".page-head-fold") ?? document.body;
   const badge = document.createElement("div");
@@ -140,7 +369,7 @@ function installNativeStatus() {
   // because a button that half-does what its name says is worse than one that
   // says what it does.
   leave.title = "Stop the fold service on the runtime and free its GPU. This"
-    + " page then folds in your browser. The notebook itself stays open -"
+    + " page keeps what it has already folded. The notebook itself stays open -"
     + " Runtime > Disconnect and delete runtime releases the machine.";
   // (hidden until /health says where the server is: on the reader's own machine it is not offered - the page's
   // own Stop ends a fold there, and the server is stopped where it was started, with Ctrl-C)
@@ -158,92 +387,107 @@ function installNativeStatus() {
   if (actions === null) head.append(slot);
   else head.insertBefore(slot, actions);
 
-  // 🔴 ASKED UNTIL IT ANSWERS, AND THEN NOT AGAIN: the card does not change while
-  // the service lives, and a single attempt at load lost the race often enough
-  // that the badge read "Colab runtime" with no card.
+  // 🔴 ASKED UNTIL IT ANSWERS ONCE, AND THEN NOT AGAIN: the card and offered
+  // backends do not change while the service lives, and a single attempt at
+  // load lost the race often enough that the badge read "Colab runtime" with
+  // no card. Tracking `healthLoaded` separately from `card` also stops
+  // CPU-only / GPU-less servers from re-polling `/health` forever.
+  let healthLoaded = false;
   let card = "";
   let releases = false;
   let place = "Remote runtime";
   let nativeOffered = null;
-  const nameTheCard = async () => {
-    if (card !== "") return;
+  let folding = false;
+  let beating = 0;
+  let misses = 0;
+  let stopped = false;
+  let beatInFlight = false;
+  let beatEpoch = 0;
+  let beatController = null;
+
+  const stopBeating = () => {
+    if (beating !== 0) clearInterval(beating);
+    beating = 0;
+    beatEpoch += 1;
+    if (beatController !== null) {
+      beatController.abort();
+      beatController = null;
+    }
+  };
+  activeStop = stopBeating;
+
+  const applyHealth = (parsed) => {
+    card = parsed.card;
+    releases = parsed.releases;
+    place = parsed.place;
+    nativeName = parsed.nativePort;
+    nativeOffered = parsed.nativeOffered;
+    leave.hidden = place === "Local server";
+    syncNativeModelOptions(parsed.models);
+
+    if (nativeOffered && !badge.querySelector(".native-live")) {
+      // 🔴 LIVE PREVIEW, ON THE PAGE AND NOT IN THE NOTEBOOK: it decides what this page draws, so it
+      // is set here, per fold, by whoever is watching
+      const live = document.createElement("label");
+      live.className = "native-live";
+      live.title = `Live preview: stream a ${nativeName} fold's intermediate results as it runs - each trunk`
+        + " pass's contact map, the sampler's frames, AlphaFold 2's passes with their scores. Off, the"
+        + " page shows the finished fold only. Measured at under 1% of a fold.";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      // 🔴 ON AT EVERY LOAD, NOT REMEMBERED: it was kept in localStorage, which is per ORIGIN, so a Colab runtime
+      // and `localfold serve` on 127.0.0.1 each kept their own - one page read Live on, the other off, with nothing
+      // to say why. Unchecking lasts for this visit.
+      box.checked = true;
+      liveChoice = true;
+      try { localStorage.removeItem("localfold.nativeLive"); localStorage.removeItem("localfold.colabLive"); }
+      catch (cause) { /* nothing was kept */ }
+      box.addEventListener("change", () => { liveChoice = box.checked; });
+      live.append(box, document.createTextNode(" Live"));
+      badge.insertBefore(live, leave);
+    }
+    leave.title = releases
+      ? "Stop folding here and release this Colab machine: the service"
+        + " stops, its GPU is freed and the runtime is unassigned. This page"
+        + " keeps what it has already folded."
+      : "Stop the fold service on the runtime and free its GPU. This page"
+        + " keeps what it has already folded.";
+    // ...and the timing report is headed with it, because the rows in it
+    // were recorded on that card and not on this one.
+    if (card !== "") devSourceIs(`the ${place.toLowerCase()} · ${card} · ${nativeName}`);
+  };
+
+  const nameTheCard = async (signal, myEpoch) => {
+    if (healthLoaded || stopped || myEpoch !== beatEpoch) return;
     try {
-      const health = await (await fetch(door("/health"))).json();
-      const gpu = health.gpu ?? {};
-      card = gpu.name ?? "";
-      // 🔴 AND WHETHER DISCONNECT RELEASES THE MACHINE OR ONLY STOPS THE
-      // SERVICE ON IT. On Colab it is both; on a runtime somebody is hosting
-      // by hand there is no machine to hand back, and a button that promises
-      // one either way is wrong half the time.
-      releases = health.colabRuntime === true;
-      // ...and WHERE it is: Colab, this reader's own machine (`localfold serve`, which says so), or a runtime
-      // somebody hosts
-      place = releases ? "Colab runtime" : health.local === true ? "Local server" : "Remote runtime";
-      leave.hidden = place === "Local server";
-      if (health.native === "metal") nativeName = "Metal";
-      // 🔴 NO CUDA, NO FOLD - AND THE BADGE SAYS SO BEFORE THE READER TRIES. The
-      // notebook builds the CUDA ports on every runtime it starts; one with no
-      // NVIDIA card (a TPU, a CPU runtime) offers none, and the broker refuses
-      // the fold with the same sentence.
-      // (an older server says "cuda" for what this one calls "native")
-      nativeOffered = (health.backends ?? []).some((b) => b === "native" || b === "cuda");
-      // ...and the models only a native port folds - biohub's released ESMFold2-Fast and ESMFold2, on ESM-C 6B,
-      // from local exports (metal/dev/METAL.md): their options are in the page, hidden, and shown where this server
-      // says it has them (/health's `models`)
-      const offered = new Set(nativeOffered ? health.models ?? [] : []);
-      for (const option of document.querySelectorAll("option[data-native-model]")) {
-        option.hidden = !offered.has(option.dataset.nativeModel);
-        // ...and one chosen (a link, a restored session) that this server does not have goes back to its select's
-        // default, with the change it would have fired - not left selected and invisible
-        const select = option.closest("select");
-        if (option.hidden && select?.value === option.value) {
-          select.value = select.querySelector("option[selected]")?.value ?? select.options[0].value;
-          select.dispatchEvent(new Event("change", { bubbles: true }));
+      const raw = await withRequestSignal({ signal, timeoutMs: HEALTH_TIMEOUT_MS }, async (requestSignal) => {
+        const answer = await fetchWithSignal(door("/health"), {}, requestSignal);
+        if (stopped || myEpoch !== beatEpoch || !answer.ok) {
+          cancelBody(answer);
+          return null;
         }
-      }
-      if (nativeOffered && !badge.querySelector(".native-live")) {
-        // 🔴 LIVE PREVIEW, ON THE PAGE AND NOT IN THE NOTEBOOK: it decides what this page draws, so it
-        // is set here, per fold, by whoever is watching
-        const live = document.createElement("label");
-        live.className = "native-live";
-        live.title = `Live preview: stream a ${nativeName} fold's intermediate results as it runs - each trunk`
-          + " pass's contact map, the sampler's frames, AlphaFold 2's passes with their scores. Off, the"
-          + " page shows the finished fold only. Measured at under 1% of a fold.";
-        const box = document.createElement("input");
-        box.type = "checkbox";
-        // 🔴 ON AT EVERY LOAD, NOT REMEMBERED: it was kept in localStorage, which is per ORIGIN, so a Colab runtime
-        // and `localfold serve` on 127.0.0.1 each kept their own - one page read Live on, the other off, with nothing
-        // to say why. Unchecking lasts for this visit.
-        box.checked = true;
-        liveChoice = true;
-        try { localStorage.removeItem("localfold.nativeLive"); localStorage.removeItem("localfold.colabLive"); }
-        catch (cause) { /* nothing was kept */ }
-        box.addEventListener("change", () => { liveChoice = box.checked; });
-        live.append(box, document.createTextNode(" Live"));
-        badge.insertBefore(live, leave);
-      }
-      leave.title = releases
-        ? "Stop folding here and release this Colab machine: the service"
-          + " stops, its GPU is freed and the runtime is unassigned. This page"
-          + " keeps what it has already folded."
-        : "Stop the fold service on the runtime and free its GPU. This page"
-          + " keeps what it has already folded.";
-      // ...and the timing report is headed with it, because the rows in it
-      // were recorded on that card and not on this one.
-      if (card !== "") devSourceIs(`the ${place.toLowerCase()} · ${card} · ${nativeName}`);
+        return await answer.json();
+      });
+      if (raw === null || stopped || myEpoch !== beatEpoch) return;
+      const parsed = parseHealthPayload(raw);
+      if (parsed === null) return;
+      healthLoaded = true;
+      applyHealth(parsed);
     } catch (cause) { /* the pulse below is what matters; this is its name */ }
   };
 
-  let folding = false;
-  let beating = 0;
   // 🔴 AND THE PULSE STOPS WHEN THERE IS NOTHING LEFT TO ASK. The badge polled
   // every three seconds for the life of the tab, so after Disconnect it went
   // on knocking at a service that was shutting down - 403, then 500 after
   // 500, in a console a reader was reading to find out whether Disconnect had
   // worked. Two ways to stop: being told (below), and a handful of failures
   // in a row, which is the runtime having gone without being told.
-  let misses = 0;
   const beat = async () => {
+    if (stopped || beatInFlight) return;
+    beatInFlight = true;
+    const myEpoch = beatEpoch;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    beatController = controller;
     // 🔴 COUNTED WHERE IT HAPPENS. A wrapper on `window.fetch` was the
     // obvious way to watch this from outside and it measured ZERO while the
     // badge was visibly updating - so what a gate (or a reader in the
@@ -251,45 +495,66 @@ function installNativeStatus() {
     // about whether the pulse is running.
     window.__nativeBeats = (window.__nativeBeats ?? 0) + 1;
     try {
-      await nameTheCard();
-      const head2 = await remoteHead();
-      folding = !!head2.folding;
+      await nameTheCard(controller?.signal, myEpoch);
+      if (stopped || myEpoch !== beatEpoch) return;
+      const head2 = await fetchHead(controller?.signal, HEAD_TIMEOUT_MS);
+      if (stopped || myEpoch !== beatEpoch) return;
+      folding = head2.folding === true;
       misses = 0;
       badge.dataset.state = "live";
       said.textContent = `${place}${card ? ` · ${card}` : ""}`
         + (nativeOffered === false ? " · no native backend" : ` · ${nativeName}`);
       leave.textContent = folding ? "Stop & disconnect" : "Disconnect";
     } catch (cause) {
+      if (stopped || myEpoch !== beatEpoch) return;
       badge.dataset.state = "gone";
       said.textContent = `${place} · unreachable`;
       misses += 1;
       if (misses >= 3) stopBeating();
+    } finally {
+      if (beatController === controller) beatController = null;
+      beatInFlight = false;
     }
   };
 
-  const stopBeating = () => {
-    if (beating !== 0) clearInterval(beating);
-    beating = 0;
-  };
   void beat();
-  beating = setInterval(() => void beat(), 3000);
+  beating = setInterval(() => void beat(), POLL_INTERVAL_MS);
 
   leave.addEventListener("click", async () => {
+    if (stopped) return;
+    stopped = true;
     leave.disabled = true;
+    // 🔴 STOP THE PULSE IMMEDIATELY, BEFORE ASKING THE SERVER TO SHUT DOWN,
+    // so no heartbeat fires against a dying server or resolves late to corrupt
+    // the disconnected badge.
+    stopBeating();
     // 🔴 THE FOLD FIRST, THEN THE SERVICE, so nothing is left finishing a fold
     // nobody will read.
-    if (folding) await remoteCommand("stop", null).catch(() => {});
-    await remoteCommand("shutdown", null).catch(() => {});
+    if (folding) await ask("/in", { op: "stop", payload: null }, { timeoutMs: STOP_TIMEOUT_MS }).catch(() => {});
+    const shutdown = await ask("/in", { op: "shutdown", payload: null }, { timeoutMs: SHUTDOWN_TIMEOUT_MS })
+      .then(parseShutdownPayload, () => null);
+    if (shutdown === null) {
+      stopped = false;
+      leave.disabled = false;
+      leave.textContent = "Retry disconnect";
+      badge.dataset.state = "gone";
+      said.textContent = `${place} · disconnect failed`;
+      const line = document.getElementById("status-message");
+      if (line !== null) {
+        line.textContent = "Could not confirm that the runtime stopped. Click Retry disconnect or stop it from the runtime.";
+      }
+      return;
+    }
+    if (typeof shutdown.unassign === "boolean") {
+      releases = shutdown.unassign;
+      if (releases) place = "Colab runtime";
+    }
     // 🔴 AND THIS PAGE DOES NOT RELOAD, because the server it was served BY is
     // the thing that just stopped. Everything it needs is already here: the
     // bundle, the viewer, and weights that come from huggingface rather than
     // from the runtime - so dropping the parameters with `replaceState` is the
     // whole of coming home. A navigate would have asked a dead server for the
     // page and got nothing.
-    // 🔴 THE PULSE FIRST, THEN THE URL. Both orders leave the same page, and
-    // only this one leaves a quiet console: the service is on its way down
-    // and there is nothing left to ask it.
-    stopBeating();
     history.replaceState({}, "", location.pathname);
     // 🔴 THE PAGE DOES NOT START FOLDING HERE INSTEAD. The reader ended the
     // service; a page that quietly took the work over would be answering a
@@ -312,27 +577,7 @@ function installNativeStatus() {
     gone.textContent = releases ? "Colab runtime · released" : `${place} · stopped`;
     badge.append(dot2, gone);
     const line = document.getElementById("status-message");
-    if (line !== null) {
-      line.textContent = (releases
-        ? "The Colab runtime has been released - the machine is handed back"
-          + " and the notebook is disconnected."
-        // 🔴 AND WHERE IT CANNOT BE HANDED BACK, SAY WHAT IS LEFT TO DO.
-        // Reported as "hitting disconnect did not disconnect the runtime" -
-        // which is true of a runtime started before this existed, and of any
-        // host that is not Colab. A line that stops at "the service is
-        // stopped" leaves a reader thinking the machine went with it.
-        : "The fold service has been stopped and its GPU freed. This runtime"
-          + " cannot hand its machine back - if it is a Colab one, run the"
-          + " notebook's cell again to pick this up, or use Runtime >"
-          + " Disconnect and delete runtime.")
-        + " This page is now showing what it already has; the notebook's link"
-        + " starts a new one.";
-      // ...and on the reader's own machine there is no notebook: the command is what starts it again
-      if (place === "Local server") {
-        line.textContent = "The local fold server has been stopped and its GPU freed. This page is"
-          + " now showing what it already has; run `localfold serve` again to fold natively.";
-      }
-    }
+    if (line !== null) line.textContent = buildStatusLine(releases, place);
   });
 }
 
